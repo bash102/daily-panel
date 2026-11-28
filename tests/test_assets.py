@@ -17,6 +17,21 @@ def test_chimes_are_deterministic_and_valid(tmp_path):
         assert 0.2 < w.getnframes() / 48000 < 0.5
 
 
+def test_chime_peaks_match_the_bring_up_level():
+    # PEAK_DBFS (-2), chosen by ear on the box speaker. The click's 1 ms attack
+    # overlaps its decay, so it peaks ~1.2 dB lower (-3.2 dBFS): that is the
+    # sound the owner approved. Never above PEAK_DBFS (speech peaks -1.5 dBTP),
+    # never back near the too-quiet -10 dBFS.
+    import array
+    import io
+    import math
+
+    for make in (assets.click_wav, assets.beep_wav):
+        with wave.open(io.BytesIO(make())) as w:
+            peak = max(abs(s) for s in array.array("h", w.readframes(w.getnframes())))
+        assert assets.PEAK_DBFS - 1.5 < 20 * math.log10(peak / 32767) <= assets.PEAK_DBFS + 0.01
+
+
 def test_ensure_repairs_a_changed_file(tmp_path):
     p = assets.ensure_chimes(tmp_path)[assets.CLICK]
     p.write_bytes(b"junk")
