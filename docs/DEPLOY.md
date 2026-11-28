@@ -16,7 +16,7 @@ Everything runs as the pi-ops **service user, `bash102`** (pi-ops hardcodes that
 | `~/.config/zozobox/env` | Secrets: the pi-ops `env_file`, mode `600`. Template: `deploy/env.example`. |
 | `~/.local/share/zozobox` | All data: the SQLite store, media, soundboard, chimes, locks, the setup token, `supervisor-state.json`. |
 | `app-zozobox.service` | The one unit, rendered by `git-deploy` from [`deploy/pi.toml`](../deploy/pi.toml). Logs: `journalctl -u app-zozobox`. |
-| `https://<pi>.<tailnet>.ts.net:8792/` | The parent dashboard, over Tailscale only (`tailscale serve`, set up by `git-deploy`). |
+| `https://raspberryfly.tailaba449.ts.net:8792/` | The parent dashboard, over Tailscale only (`tailscale serve`, set up by `git-deploy`). |
 
 The unit runs `python -m zozobox.run`, a small supervisor ([`zozobox/run.py`](../zozobox/run.py)) that starts everything else as child processes. Each child's log lines are prefixed with its name (`engine: ...`, `dashboard: ...`).
 
@@ -40,17 +40,17 @@ Limits the supervisor puts on its jobs, because the unit is one cgroup:
 - **Clock.** Nightly, catch-up and bootstrap decisions wait until the clock is NTP-synchronized (the Pi 3 has no RTC); the journal says so while it waits. `ZOZOBOX_REQUIRE_TIME_SYNC=0` turns that off.
 - **Code on disk.** `git-deploy` rebases the clone **before** it installs and restarts the unit. While that install runs, or when it fails (`install-failed`) or the health check fails (`unhealthy`) and the app is blocked, the old supervisor is still running on the new files. It notices (the clone's git HEAD changed since it started), starts **no new jobs** and logs `code changed on disk since start`; crashed children are still restarted so the box keeps working (they import the new code). Fix the cause, then `git-deploy unblock daily-panel` and `git-deploy sync daily-panel`, which restarts the unit.
 
-## 1. Which Pi
+## 1. Target Pi: `raspberryfly`
 
-The box needs **the Pi it is physically wired to**: the Raspberry Pi 3 with the buttons, the LED driver, the handset, the speaker and the printer. pi-ops' README describes the Pi `raspberryfly` (Debian 13 arm64, service user `bash102`, webhook at `https://raspberryfly.tailaba449.ts.net/hooks/sync`). If the box's Pi is not `raspberryfly`, **bootstrap pi-ops on the box's Pi first**, following pi-ops' README and `bootstrap.sh`: Tailscale up with Funnel for `/hooks`, `sudo sh bootstrap.sh` from a pi-ops checkout, and `/etc/git-webhook/env`. Every `raspberryfly` URL below then becomes that Pi's tailnet name.
+The box runs on **`raspberryfly`**, the pi-ops Pi (Debian 13 arm64, service user `bash102`, webhook at `https://raspberryfly.tailaba449.ts.net/hooks/sync`). pi-ops is already bootstrapped there, so no pi-ops setup is needed. The buttons, the PCA9685 LED driver, the handset, the speaker DAC and the QL-800 must all be wired to `raspberryfly`: its GPIO header, its I2C bus and its USB ports.
 
-**The service user must be `bash102`.** pi-ops hardcodes it: `bootstrap.sh` creates `/etc/git-webhook` with group `bash102` (it fails without that group), its `git-mirror-sync`, `git-deploy-commit` and `git-webhook` units run `User=bash102`, and `git-deploy` (running as that user) renders the app unit's `User=` from whoever runs it. So create `bash102` on the box's Pi, with passwordless sudo for `systemctl` and `tailscale` (git-deploy runs `sudo systemctl daemon-reload/enable/restart` and `sudo tailscale serve` from the webhook and the timers, without a terminal). Another user name would need changes in pi-ops, which this project does not make. `host-setup.sh` warns if you pass any other `--user`.
+**The service user must be `bash102`.** pi-ops hardcodes it: `bootstrap.sh` creates `/etc/git-webhook` with group `bash102` (it fails without that group), its `git-mirror-sync`, `git-deploy-commit` and `git-webhook` units run `User=bash102`, and `git-deploy` (running as that user) renders the app unit's `User=` from whoever runs it. On `raspberryfly` that user already exists, with the passwordless sudo for `systemctl` and `tailscale` that pi-ops needs (git-deploy runs `sudo systemctl daemon-reload/enable/restart` and `sudo tailscale serve` from the webhook and the timers, without a terminal). Another user name would need changes in pi-ops, which this project does not make. `host-setup.sh` warns if you pass any other `--user`.
 
-On a 1 GB Pi 3 the box alone is capped at `memory_max = "600M"`. That figure is an **estimate, not a measurement** (see [`deploy/pi.toml`](../deploy/pi.toml)). Because one OOM kill stops the whole unit (above), measure it during bring-up: after a nightly run and a mood run, `systemctl show -p MemoryPeak app-zozobox` (and `-p MemoryCurrent`) give the unit's peak. Keep `memory_max` at least 25% above the peak (it is a `deploy/pi.toml` change, merged to `main`), and keep `ZOZOBOX_JOB_MEMORY_MB` below `memory_max` minus what the engine, dashboard and sync use together. If you do put the box on a Pi that already runs other pi-ops apps (`raspberryfly` runs dsdigest with a 700M cap and emporia-data with 300M), their caps add up to more than the RAM; a dedicated Pi for the box is strongly preferred.
+On a 1 GB Pi 3 the box alone is capped at `memory_max = "600M"`. That figure is an **estimate, not a measurement** (see [`deploy/pi.toml`](../deploy/pi.toml)). Because one OOM kill stops the whole unit (above), measure it during bring-up: after a nightly run and a mood run, `systemctl show -p MemoryPeak app-zozobox` (and `-p MemoryCurrent`) give the unit's peak. Keep `memory_max` at least 25% above the peak (it is a `deploy/pi.toml` change, merged to `main`), and keep `ZOZOBOX_JOB_MEMORY_MB` below `memory_max` minus what the engine, dashboard and sync use together. **Shared host:** `raspberryfly` also runs dsdigest (700M cap) and emporia-data (300M cap). On a 1 GB Pi 3 the three caps add up to more than the RAM, so an OOM kill can hit any of them. Measure all three units' `MemoryPeak` during bring-up. If the total is close to physical RAM, lower `ZOZOBOX_JOB_MEMORY_MB` and `memory_max`, or add swap (zram).
 
 Before you start:
 
-- **OS:** Raspberry Pi OS Lite (64-bit) or Debian 13 arm64. Raspberry Pi OS is easier: it has `python3-lgpio`, `raspi-config` and the GPIO and I2C groups. On plain Debian, `host-setup.sh` creates what is missing (below).
+- **OS:** `raspberryfly` runs Debian 13 arm64. If it is plain Debian rather than Raspberry Pi OS, `host-setup.sh` creates what is missing: the GPIO and I2C groups and udev rules, I2C in `config.txt`, and the `lgpio` build fallback (below).
 - **Time zone:** set the Pi's time zone to the box's (`sudo timedatectl set-timezone America/New_York`). The nightly run uses it (or set `ZOZOBOX_TZ` in the env file). Quiet hours, the box day and the grandma review window use the box's own **Time zone setting on the dashboard** (step 8), which you set to the same zone.
 - **Clock:** `timedatectl` should show `System clock synchronized: yes`. The Pi 3 has no RTC. Plain Debian has no `fake-hwclock`; `systemd-timesyncd` saves the time in `/var/lib/systemd/timesync/clock` and restores it at boot, so after a power cut the clock starts at the last saved time until NTP syncs (Raspberry Pi OS also has `fake-hwclock`). Make sure an NTP client runs (`systemd-timesyncd` or `chrony`): the supervisor holds the nightly run, its catch-up and the bootstrap until the clock is synchronized.
 - **Ports:** the box uses `127.0.0.1:8791` and serves the dashboard on tailnet port `8792`. On the pi-ops Pi, `8000`/`8443` (dsdigest) and `8787`/`8788` (emporia-data) are already taken; `443` is the public Funnel for `/hooks` and is never used for apps.
@@ -164,7 +164,7 @@ git-deploy status daily-panel
 
 ## 7. GitHub webhook
 
-So that merges deploy at once (the 10-minute timer catches up otherwise), add a webhook to the GitHub repo: payload URL `https://raspberryfly.tailaba449.ts.net/hooks/sync` (the Pi's Funnel URL, if the box's Pi is a different one), **content type `application/json`**, the secret from `/etc/git-webhook/env`, **push events only**. Only pushes to `main` trigger a sync.
+So that merges deploy at once (the 10-minute timer catches up otherwise), add a webhook to the GitHub repo: payload URL `https://raspberryfly.tailaba449.ts.net/hooks/sync`, **content type `application/json`**, the secret from `/etc/git-webhook/env`, **push events only**. Only pushes to `main` trigger a sync.
 
 ## 8. First run: password, bootstrap, approvals
 
@@ -175,7 +175,7 @@ cat ~/.local/share/zozobox/dashboard-setup-token
 journalctl -u app-zozobox -g setup        # the same token, in the dashboard's log
 ```
 
-From a tailnet device, open `https://<pi>.<tailnet>.ts.net:8792/setup?token=<token>` and choose the password. The token file is deleted once the password is set.
+From a tailnet device, open `https://raspberryfly.tailaba449.ts.net:8792/setup?token=<token>` and choose the password. The token file is deleted once the password is set.
 
 **Content bootstrap.** Once both AI keys are in the env file, the supervisor notices that the fixed phrases are missing (about a minute after start) and runs `python -m zozobox.content bootstrap` by itself: the phrases, the evergreen fallbacks and the soundboard starter pack. Follow it with `journalctl -u app-zozobox -g bootstrap -f`. It respects the spend cap; if it stops early, the supervisor tries again after 12 hours while phrases are still missing. To run it now instead, see "Run content by hand" under Operating.
 
@@ -201,7 +201,7 @@ The engine looks for each fixed phrase in the content store first. If it isn't t
 
 ## 9. Dashboard access: Tailscale only
 
-The dashboard binds `127.0.0.1:8791` only. `git-deploy` publishes it with `tailscale serve --https=8792`, so it is reachable **only from the tailnet**, over HTTPS with a real certificate, at `https://<pi>.<tailnet>.ts.net:8792/` (SPEC 8). It is not on the home LAN, and you should never open a router port for it. The session cookie is marked `Secure`.
+The dashboard binds `127.0.0.1:8791` only. `git-deploy` publishes it with `tailscale serve --https=8792`, so it is reachable **only from the tailnet**, over HTTPS with a real certificate, at `https://raspberryfly.tailaba449.ts.net:8792/` (SPEC 8). It is not on the home LAN, and you should never open a router port for it. The session cookie is marked `Secure`.
 
 - In the Tailscale admin console, **disable key expiry** for the Pi, so the box never drops off the tailnet while nobody is watching.
 - Limit access to the parents' devices with an ACL. For example, allow only `group:parents` to reach `tag:zozobox:8792`, and tag the Pi `tag:zozobox`. On a shared pi-ops Pi, scope the rule to port 8792 so it does not open the other apps.

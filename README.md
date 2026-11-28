@@ -59,7 +59,7 @@ The box's Pi runs it under **pi-ops** (the owner's Pi deployment system): `git-d
 3. Fill in `~/.config/zozobox/env` (API keys, worker URL and token) and adjust `~/.config/zozobox/box.toml`.
 4. Deploy the Cloudflare Worker and set up the Twilio number ([cloud/worker/README.md](cloud/worker/README.md)).
 5. `git-deploy install daily-panel`, check `git-deploy status daily-panel`, and add the GitHub webhook.
-6. Set the dashboard password at `https://<pi>.<tailnet>.ts.net:8792/setup?token=...` (Tailscale only). The content bootstrap runs by itself; approve the phrases on the dashboard.
+6. Set the dashboard password at `https://raspberryfly.tailaba449.ts.net:8792/setup?token=...` (Tailscale only). The content bootstrap runs by itself; approve the phrases on the dashboard.
 7. Bring up the hardware with the checklist in [docs/BRINGUP.md](docs/BRINGUP.md).
 
 The unit runs the supervisor (`python -m zozobox.run`), which starts the engine, the dashboard (`127.0.0.1:8791`) and sync, runs the nightly content at about 02:30 and mood reprocessing hourly, and restarts a crashed child with backoff. Data lives in `~/.local/share/zozobox`, never in the clone. Logs: `journalctl -u app-zozobox -f`.
