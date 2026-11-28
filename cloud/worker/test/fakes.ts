@@ -153,7 +153,7 @@ export const TEST_SETTINGS: Settings = {
   twilioAuthToken: "test-twilio-token",
   fromNumber: "+15550001111",
   grandmaNumber: "+15550002222",
-  parentNumber: "+15550003333",
+  parentNumbers: ["+15550003333"],
   pin: { globalLimit: 10 },
 };
 
