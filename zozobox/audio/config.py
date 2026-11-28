@@ -22,7 +22,7 @@ class CardConfig:
     # Mixer control for volume, e.g. "PCM", "Speaker", "Headphone". None = no
     # hardware volume control (the ceiling must then be set in asound.conf).
     mixer_control: str | None = "PCM"
-    max_fraction: float = 0.6  # hearing-safe ceiling, 0..1 of mixer range
+    max_fraction: float = 0.6  # hearing-safe ceiling, 0..1 on amixer's mapped (-M) scale
     # Named PCM from /etc/asound.conf to play through instead of plughw, e.g.
     # "zozobox_handset" (deploy/asound.conf: plug -> softvol hard cap -> dmix
     # -> hw). The mixer ceiling above still applies to `card`.
@@ -62,7 +62,7 @@ class AudioConfig:
         default_factory=lambda: CardConfig(card="Phone", mixer_control="PCM", max_fraction=0.5)
     )
     speaker: CardConfig = field(
-        default_factory=lambda: CardConfig(card="Device", mixer_control="PCM", max_fraction=0.7)
+        default_factory=lambda: CardConfig(card="Headphones", mixer_control="PCM", max_fraction=0.7)
     )
     mic: MicConfig = field(default_factory=MicConfig)
     default_volume: float = 0.7  # dashboard volume until the store says otherwise

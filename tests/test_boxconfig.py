@@ -68,7 +68,7 @@ printer_retry_s = 10
     assert cfg.box.leds.trim[Btn.BLUE] == 0.8 and cfg.box.leds.trim[Btn.RED] == 1.0
     assert cfg.audio.handset.card == "POP" and cfg.audio.handset.mixer_control is None
     assert cfg.audio.handset.max_fraction == 0.35
-    assert cfg.audio.speaker.card == "Device"
+    assert cfg.audio.speaker.card == "Headphones"
     assert cfg.audio.mic.speech_dbfs == -45.0
     assert cfg.printer.identifier.endswith("000123")
     assert cfg.engine.mood_record_s == 6.0 and cfg.engine.click == Path("/x/click.wav")
