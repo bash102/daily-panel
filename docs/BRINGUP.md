@@ -104,7 +104,9 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 
 **Worked example: the handset at bring-up.** The owner chose the level by ear, playing a -16 LUFS speech clip at raw `PCM 90%`, which is -3.74 dB (raw 132 of 147). On the mapped scale that is `p = (10^((-3.74 + 0.94)/60) - 0.349) / 0.651 = (0.898 - 0.349) / 0.651 = 0.84`, so `max_fraction = 0.84`. Going forward: `0.84 x (1 - 0.349) + 0.349 = 0.896`, then `60 x log10(0.896) - 0.94 = -3.81 dB`, which rounds to the -3.74 dB step. With `default_volume = 1.0` (the owner wants the handset at its maximum), the total digital gain is `-12.0 + -3.74 = -15.7 dB`. A -16 LUFS asset reaches the earpiece DAC at about -31.7 LUFS, with peaks at or below `-1.5 - 15.7 = -17.2 dBFS`. At the template's old `default_volume = 0.7`, the handset would have played at `p = 58%` (-9.3 dB), 5.6 dB quieter.
 
-**The speaker.** `max_fraction = 0.7` gives `60 x log10(0.7) + 4.00 = -5.29 dB`, and with the `-6 dB` cap that is `-11.3 dB` into the external amp. The jack's mixer can go **above** unity (+4 dB), and **the amp's gain knob comes after every cap**: set the knob, mark or tape it, and only then calibrate. Turning the knob later undoes the calibration.
+**The speaker.** The jack's mixer can go **above** unity (+4 dB), and **the amp's gain knob comes after every cap**. At first, `max_fraction = 0.7` (`60 x log10(0.7) + 4.00 = -5.29 dB`) plus the `-6 dB` cap gave `-11.3 dB` into the amp. That was audible only with the amp knob at maximum, where the amp's gain also raised the noise. Better gain staging is to send the most signal the Pi can give without clipping and turn the amp down. So the cap is now `0 dB` and `max_fraction = 0.85`: `60 x log10(0.85) + 4.00 = -0.23 dB` (measured: -0.23 dB). That is 11 dB more, and a -1.5 dBTP asset peaks at -1.7 dBFS, so nothing clips. Going higher would clip: `max_fraction = 1.0` is +4 dB. **With the cap at 0 dB, the taped amp knob is the speaker's only loudness limit**: set it by ear for speech at Zozo's usual distance, tape it, and then do the dBA check. Turning the knob later undoes the calibration.
+
+**Chimes.** The click (2 kHz, 40 ms, 8 ms decay) and the beep (880 Hz, 300 ms) peak at `PEAK_DBFS = -2 dBFS` (`zozobox/assets.py`), level with the speech peaks. At the earlier -10 dBFS (and a 25 ms click) they were too quiet on the speaker. The owner compared -6, -4 and -2 dBFS by ear and chose -2.
 
 **Digital gain is not dBA.** The numbers above fix the signal level. How loud it is depends on the earpiece's sensitivity and the amp, and the only way to know that is the meter below. The by-ear choice is a starting point; the 75-80 dBA check is still required (SPEC 5).
 
@@ -174,10 +176,23 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 - [ ] Slap all four buttons with a flat hand, repeatedly, for 30 s. The box never crashes or locks up, and plays at most about one thing per second, without stacking sounds.
 - [ ] Slap during each experience: during a print (the card still prints, or the next press replays), during the grandma recording (the reply is saved and the slapped button starts), and during the mood question.
 - [ ] Yank the handset cord gently and knock the box: nothing comes loose, and the cord holds.
+- [ ] Knock the box while speech plays on the speaker: no crackle or hiss bursts from the 3.5 mm plug. It needs strain relief (a cable tie, or a right-angle plug); an oxidized or loose contact makes hiss and hum.
 - [ ] Pull the power plug while it is playing, then plug it back in. The box boots, the engine starts, and the data is intact: yesterday's prints and messages are still on the dashboard.
 - [ ] Afterwards, `journalctl -u app-zozobox -g '^engine:.*(Traceback|ERROR)'` shows nothing unexpected. Note anything odd in docs/PLAN.md.
 
 When everything here is ticked, set M11 to done in [PLAN.md](PLAN.md). Remember to resume deploys if you paused them (`git-deploy resume daily-panel`).
+
+## 14. Sound design: revisit later
+
+The bring-up settings were chosen by ear to get the box working. Come back to these once Zozo has used it for a few weeks:
+
+- [ ] **dBA check, both outputs** (step 5), with a meter. The handset (`max_fraction 0.84`) and the speaker (taped amp knob) were set by ear; at most 80 dBA is still required.
+- [ ] **Speaker noise.** If hiss is noticeable in a quiet room at night, fit a USB DAC (cleaner and louder than the Pi jack, so the amp knob can come down); for hum, a 3.5 mm ground-loop isolator. Then redo the speaker settings in "Volume math".
+- [ ] **Chimes.** The click is only "audible" at -3.2 dBFS peak. Try a brighter click (about 3 kHz), a two-tone tick, or a slightly longer one, and watch whether Zozo notices her presses. Check the beep is friendly, not startling.
+- [ ] **Speaker vs. handset balance.** One dashboard volume scales both (`default_volume 1.0`, the handset at its max). If the speaker is too loud whenever the handset is right (or the reverse), set each output's `max_fraction` instead of the slider.
+- [ ] **Speech loudness.** Every asset is -16 LUFS. Check that stories, letters, grandma messages and the soundboard feel equally loud on both outputs, and that no clip is harsh at the top of the jack's range.
+- [ ] **Mic.** Re-check the threshold with Zozo's real voice at her distance (step 6). Keep `Auto Gain Control` off unless quiet takes keep getting lost.
+- [ ] **Handset pick-up button.** It produced no events in the bring-up test. Decide whether a hook switch (SPEC) is worth adding.
 
 ## Bring-up log: raspberryfly, 2026-11-28
 
@@ -190,6 +205,7 @@ What was found and changed on the real Pi. Owner-side values that are not in the
 - **Speaker without dmix:** dmix on `hw:CARD=Headphones` hangs on the first write (stock `dmix:CARD=Headphones` too, with any period/buffer size, `slowptr` or `hw_ptr_alignment`), while `hw` and `plughw` play fine. The card has 8 firmware-mixed subdevices, and three overlapping `aplay`s through softvol -> hw all completed. `deploy/asound.conf` now has no speaker dmix.
 - **Handset:** card `Phone`, playback 2 ch at 44.1/48 kHz S16_LE/S24_3LE, capture 2 ch at 48 kHz S16_LE. Controls: `PCM`, `Mic`, `Auto Gain Control` (off). At raw `PCM 30%` with the -12 dB cap it was inaudible at 10 cm; it became audible at about raw 45%. **The owner picked raw 90% (-3.74 dB) as the level**, which is `max_fraction = 0.84` plus `default_volume = 1.0` (see "Volume math"). **SPL check pending.**
 - **Mic:** `Mic` capture at 147/147 (-0.94 dB), AGC off. Normal speech into the handset gave a mean of -30.5 dBFS and a peak of -5.7 dBFS (no clipping), with a noise floor of about -72 dBFS. That is about 40 dB of SNR, well clear of the default `speech_dbfs = -40`.
+- **Speaker:** the jack -> externally powered amp. Software was raised to the maximum without clipping (cap `max_dB 0.0`, `max_fraction = 0.85`, -0.23 dB; see "Volume math"), and the amp knob was set by ear for speech and taped. Speech is loud enough at a knob position with acceptable hiss. The chimes were too quiet at -10 dBFS and now peak at -2 dBFS (owner's pick of -6/-4/-2). **Hiss:** most of it came from an oxidized 3.5 mm plug/jack contact (a poor ground). Reseating the plug a few times cut it a lot. Use contact cleaner and keep the plug strain-relieved (step 13). If hiss comes back, a USB DAC (the Pi jack is a noisy output) or a 3.5 mm ground-loop isolator (for hum) are the fixes. Tell them apart by unplugging the cable at the amp input, then at the Pi end.
 - **Pick-up button:** it appears as `Native Union POP Phone` on `event2` (`kbd`), but **no events were seen** during an 8 s press test. v1 ignores it.
 - **Pending:** handset and speaker dBA calibration, PCA9685, LEDs and buttons (not wired yet), printer, and the rest of this checklist.
 

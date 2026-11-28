@@ -352,7 +352,11 @@ def test_asound_conf_caps_both_outputs():
         assert re.search(rf"pcm\.{name}\s*\{{", text)
         block = text[text.index(f"pcm.{name}_capped"):]
         block = block[:block.index("\n}")]
-        assert "type softvol" in block and re.search(r"max_dB\s+-\d", block)
+        assert "type softvol" in block
+        max_db = float(re.search(r"max_dB\s+(-?[\d.]+)", block).group(1))
+        # The handset cap is the earpiece's hearing-safety backstop: it must cut.
+        # The speaker's limit is the taped amp knob, so 0 dB is allowed, a boost never.
+        assert max_db < 0 if name == "zozobox_handset" else max_db <= 0
     assert text.count("{") == text.count("}")
 
 

@@ -6,11 +6,14 @@ The app calls `ensure_chimes(<data_dir>/chimes)` at startup, so a fresh box
 always has them. The same code always produces the same bytes (stdlib only,
 no randomness), and a file is rewritten only when its bytes differ.
 
-- click: a short, soft 2 kHz tick (25 ms) played on every accepted press.
-- beep: a gentle 880 Hz tone (300 ms) before the grandma reply records.
+- click: a short 2 kHz tick (40 ms, 8 ms decay) played on every accepted press.
+- beep: an 880 Hz tone (300 ms) before the grandma reply records.
 
-Both are 48 kHz 16-bit mono like every other asset, and deliberately quiet
-(peak about -10 dBFS): they play on the box speaker, under its ceiling.
+Both are 48 kHz 16-bit mono like every other asset, with a peak of PEAK_DBFS
+(-2 dBFS; the click's attack overlaps its decay, so it peaks at -3.2): just
+under the speech assets' -1.5 dBTP, so they sit at the same level on the box
+speaker's ceiling. They play on the speaker only (Output.SPEAKER). Chosen by ear at bring-up (docs/BRINGUP.md);
+at the earlier -10 dBFS and 25 ms they were too quiet on the Pi jack + amp.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from pathlib import Path
 RATE = 48000
 CLICK = "click.wav"
 BEEP = "beep.wav"
+PEAK_DBFS = -2.0
+_AMP = 10 ** (PEAK_DBFS / 20)
 
 
 def _wav(samples: list[float]) -> bytes:
@@ -39,13 +44,13 @@ def _wav(samples: list[float]) -> bytes:
 
 
 def click_wav() -> bytes:
-    n = int(0.025 * RATE)
+    n = int(0.040 * RATE)
     out = []
     for i in range(n):
         t = i / RATE
         attack = min(1.0, i / (0.001 * RATE))  # 1 ms ramp: no pop
-        env = attack * math.exp(-t / 0.004)
-        out.append(0.32 * env * math.sin(2 * math.pi * 2000 * t))
+        env = attack * math.exp(-t / 0.008)
+        out.append(_AMP * env * math.sin(2 * math.pi * 2000 * t))
     return _wav(out)
 
 
@@ -56,7 +61,7 @@ def beep_wav() -> bytes:
     for i in range(n):
         env = min(1.0, i / fade, (n - 1 - i) / fade)
         t = i / RATE
-        out.append(0.30 * env * math.sin(2 * math.pi * 880 * t))
+        out.append(_AMP * env * math.sin(2 * math.pi * 880 * t))
     return _wav(out)
 
 

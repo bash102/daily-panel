@@ -57,7 +57,8 @@ alsa_pcm = "zozobox_handset"
 # Its mixer tops out at +4 dB. CALIBRATE with the amp gain fixed.
 card = "Headphones"
 mixer_control = "PCM"
-max_fraction = 0.7
+# raspberryfly: 0.85 = -0.2 dB on the jack (it tops out at +4 dB, which clips).
+max_fraction = 0.85
 alsa_pcm = "zozobox_speaker"
 
 [audio.mic]
