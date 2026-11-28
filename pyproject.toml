@@ -25,7 +25,8 @@ pi = [
   "python-multipart",
   "Pillow",
 ]
-dev = ["pytest>=8", "httpx", "fastapi", "jinja2", "python-multipart", "Pillow"]
+dev = ["pytest>=8", "httpx", "fastapi", "jinja2", "uvicorn", "python-multipart", "Pillow",
+       "anthropic>=2.14", "openai>=3.59", "brother_ql==0.9.4"]
 
 [project.scripts]
 zozobox-bench = "zozobox.bench:main"

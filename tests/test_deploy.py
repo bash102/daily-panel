@@ -152,7 +152,7 @@ def test_manifest_is_valid_for_pi_ops(gitdeploy, monkeypatch):
     assert f'ExecStart="{APP_DIR}/.venv/bin/python" "-m" "zozobox.run"' in unit
     assert f"EnvironmentFile=/home/{SERVICE_USER}/.config/zozobox/env" in unit
     assert 'Environment="ZOZOBOX_DASHBOARD_HOST=127.0.0.1"' in unit
-    assert "MemoryMax=600M" in unit and "Restart=on-failure" in unit
+    assert "MemoryMax=450M" in unit and "Restart=on-failure" in unit
     # The secrets file is outside the clone (pi-ops blocks it otherwise).
     env_file = manifest_mod.resolve_env_file(m)
     assert APP_DIR not in env_file.parents

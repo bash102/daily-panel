@@ -673,7 +673,7 @@ def test_settings_from_env():
     assert s.tz.key == "Europe/Paris"
     with pytest.raises(ValueError):
         Settings.from_env({"ZOZOBOX_NIGHTLY_AT": "25:00"})
-    assert s.job_memory_mb == 384 and s.require_time_sync
+    assert s.job_memory_mb == 256 and s.require_time_sync
     s = Settings.from_env({"ZOZOBOX_JOB_MEMORY_MB": "0", "ZOZOBOX_REQUIRE_TIME_SYNC": "0"})
     assert s.job_memory_mb == 0 and not s.require_time_sync
     with pytest.raises(ValueError):

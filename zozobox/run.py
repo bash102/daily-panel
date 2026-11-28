@@ -34,7 +34,7 @@ own <data dir>/.content.lock:
 Limits on the jobs, because the unit has one MemoryMax= and systemd's default
 OOMPolicy=stop: a kernel OOM kill of ANY process in the unit stops the whole
 unit (engine, dashboard and sync too) and Restart=on-failure starts it again.
-    - Each heavy job gets RLIMIT_DATA = ZOZOBOX_JOB_MEMORY_MB (384; 0 = none),
+    - Each heavy job gets RLIMIT_DATA = ZOZOBOX_JOB_MEMORY_MB (256; 0 = none),
       so it fails with MemoryError inside the job instead of tripping the
       cgroup's OOM killer.
     - Each heavy job's start is recorded (<job>_started, <job>_unfinished)
@@ -73,7 +73,7 @@ Other env knobs: ZOZOBOX_DASHBOARD_HOST (127.0.0.1), ZOZOBOX_DASHBOARD_PORT
 (8791), ZOZOBOX_DASHBOARD_PRINTER (brother), ZOZOBOX_DASHBOARD_SECURE_COOKIES
 (1: the dashboard is only reached over HTTPS through tailscale serve),
 ZOZOBOX_NIGHTLY_AT (02:30), ZOZOBOX_TZ (IANA zone for the nightly time;
-default the system time zone), ZOZOBOX_JOB_MEMORY_MB (384),
+default the system time zone), ZOZOBOX_JOB_MEMORY_MB (256),
 ZOZOBOX_REQUIRE_TIME_SYNC (1).
 
 SIGTERM/SIGINT: forwarded to every child, which get up to 25 s to finish
@@ -149,7 +149,7 @@ class Settings:
     prefix_output: bool = True
     job_nice: int = 10
     job_ionice: bool = True
-    job_memory_mb: int = 384  # RLIMIT_DATA for each heavy job; 0 = no limit
+    job_memory_mb: int = 256  # RLIMIT_DATA for each heavy job; 0 = no limit
     max_unfinished: int = 2   # starts without a finish before a job is held back
     require_time_sync: bool = True
     job_deadline_s: dict[str, float] = field(default_factory=lambda: {
