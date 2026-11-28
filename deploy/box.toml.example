@@ -46,13 +46,16 @@ card = "Phone"
 # device = 0
 # Mixer control from `amixer -c Phone scontrols`; "none" = no hardware control.
 mixer_control = "PCM"
-# Hearing-safe ceiling (fraction of the mixer range). CALIBRATE (docs/BRINGUP.md).
-max_fraction = 0.5
+# Hearing-safe ceiling, on amixer's mapped (-M) scale, not raw percent.
+# CALIBRATE (docs/BRINGUP.md, "Volume math"). raspberryfly: 0.84 = -3.7 dB.
+max_fraction = 0.84
 # Play through the softvol hard cap in /etc/asound.conf (recommended).
 alsa_pcm = "zozobox_handset"
 
 [audio.speaker]
-card = "Device"
+# The Pi's 3.5 mm jack (bcm2835 "Headphones") into the externally powered amp.
+# Its mixer tops out at +4 dB. CALIBRATE with the amp gain fixed.
+card = "Headphones"
 mixer_control = "PCM"
 max_fraction = 0.7
 alsa_pcm = "zozobox_speaker"

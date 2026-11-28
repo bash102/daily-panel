@@ -52,6 +52,62 @@ The `cd` and `LG_WD` matter: gpiozero's lgpio pin factory writes small notificat
 
 You need a sound level meter, or a calibrated meter app, set to dBA and slow response. The target is **75 to 80 dBA at the earpiece**, held against the meter as it would be against an ear. Do the box speaker at Zozo's usual distance.
 
+### Volume math
+
+Read this before changing any number below. Every output goes through the same chain, and **gains in dB add up**:
+
+```
+asset (-16 LUFS, true peak <= -1.5 dBTP)
+  -> softvol hard cap   max_dB in /etc/asound.conf        (fixed; the backstop)
+  -> dmix               handset only
+  -> hardware mixer     PCM on the card, set by the app   (max_fraction x dashboard volume)
+  -> earpiece           | speaker: 3.5 mm jack -> external amp (its gain knob) -> speaker
+```
+
+`output level = asset level + softvol gain + mixer gain (+ amp gain on the speaker)`
+
+**1. Softvol cap.** With its control at 100% (step 4), softvol attenuates by exactly `max_dB`. Measured at bring-up by playing a -30.1 dBFS 1 kHz tone through a softvol into a file: `max_dB -12` gave -12.0 dB and `max_dB -6` gave -6.0 dB. **`amixer` reads the controls back as -14.50 dB and -6.85 dB at 100%. That readback is wrong; trust `max_dB`.**
+
+**2. The app's mixer setting.** `zozobox/audio/alsa.py` (`volume_percent`, `amixer_cmd`) sets
+
+```
+p = floor(volume x max_fraction x 100)          applied as: amixer -M -c <card> sset PCM <p>%
+```
+
+`volume` is the dashboard volume, 0..1 (`[audio] default_volume` until the dashboard sets one). `max_fraction` is the ceiling, so the dashboard can only go below it.
+
+**3. `-M` is a mapped scale, not raw percent.** For a control whose dB range is wider than 24 dB, alsa-utils (`volume_mapping.c`) turns `p` into a gain as follows, then rounds to the nearest hardware step:
+
+```
+gain_dB = 60 x log10( p x (1 - m) + m ) + max_dB_hw        m = 10^((min_dB_hw - max_dB_hw) / 60)
+                                                            (m = 0 when the minimum is "mute")
+inverse:  p = (10^((gain_dB - max_dB_hw) / 60) - m) / (1 - m)
+```
+
+`60 x log10` is the cube root of the amplitude, so equal percent steps sound roughly equal. (Controls with a range of 24 dB or less are linear in dB instead.) Plain `amixer sset PCM 90%` (no `-M`) is **raw** percent of the integer range. It is a different number for the same gain, so never copy a raw percent into `max_fraction`.
+
+| Card (raspberryfly) | Control | Raw range | dB range | m |
+|---|---|---|---|---|
+| `Phone` (POP Phone handset) | `PCM` | 0..147 (0.19 dB/step) | -28.37 .. -0.94 dB | 10^(-27.43/60) = 0.349 |
+| `Headphones` (3.5 mm jack) | `PCM` | -10239..400 (0.01 dB/step) | mute .. **+4.00 dB** | 0 |
+
+Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs only by its 0.19 dB step):
+
+| `-M` % | Phone predicted | Phone actual | Headphones predicted | Headphones actual |
+|---|---|---|---|---|
+| 100 | -0.94 | -0.94 | +4.00 | +4.00 |
+| 84 | -3.81 | -3.74 | -0.54 | -0.54 |
+| 70 | -6.60 | -6.54 | -5.29 | -5.29 |
+| 58 | -9.26 | -9.34 | -10.19 | -10.19 |
+| 50 | -11.20 | -11.21 | -14.06 | -14.06 |
+| 35 | -15.28 | -15.31 | -23.36 | -23.36 |
+
+**Worked example: the handset at bring-up.** The owner chose the level by ear, playing a -16 LUFS speech clip at raw `PCM 90%`, which is -3.74 dB (raw 132 of 147). On the mapped scale that is `p = (10^((-3.74 + 0.94)/60) - 0.349) / 0.651 = (0.898 - 0.349) / 0.651 = 0.84`, so `max_fraction = 0.84`. Going forward: `0.84 x (1 - 0.349) + 0.349 = 0.896`, then `60 x log10(0.896) - 0.94 = -3.81 dB`, which rounds to the -3.74 dB step. With `default_volume = 1.0` (the owner wants the handset at its maximum), the total digital gain is `-12.0 + -3.74 = -15.7 dB`. A -16 LUFS asset reaches the earpiece DAC at about -31.7 LUFS, with peaks at or below `-1.5 - 15.7 = -17.2 dBFS`. At the template's old `default_volume = 0.7`, the handset would have played at `p = 58%` (-9.3 dB), 5.6 dB quieter.
+
+**The speaker.** `max_fraction = 0.7` gives `60 x log10(0.7) + 4.00 = -5.29 dB`, and with the `-6 dB` cap that is `-11.3 dB` into the external amp. The jack's mixer can go **above** unity (+4 dB), and **the amp's gain knob comes after every cap**: set the knob, mark or tape it, and only then calibrate. Turning the knob later undoes the calibration.
+
+**Digital gain is not dBA.** The numbers above fix the signal level. How loud it is depends on the earpiece's sensitivity and the amp, and the only way to know that is the meter below. The by-ear choice is a starting point; the 75-80 dBA check is still required (SPEC 5).
+
 - [ ] Use a real speech asset as the calibration clip, for example an evergreen story chunk: `ls ~/.local/share/zozobox/media/evergreen/story/*/chunk_0.wav | head -1`. Every asset is normalized to -16 LUFS, so speech is representative.
 - [ ] Run `bench audio --volume 1.0 --file <that clip>`. This plays at the **maximum** dashboard volume, which is the worst case.
 - [ ] Measure the earpiece. If it is louder than 80 dBA, first lower `max_dB` in the handset softvol block of `/etc/asound.conf` (the hard cap, in 3 dB steps), then fine-tune `[audio.handset].max_fraction`. Repeat until the peak is 80 dBA or less.
@@ -122,3 +178,18 @@ You need a sound level meter, or a calibrated meter app, set to dBA and slow res
 - [ ] Afterwards, `journalctl -u app-zozobox -g '^engine:.*(Traceback|ERROR)'` shows nothing unexpected. Note anything odd in docs/PLAN.md.
 
 When everything here is ticked, set M11 to done in [PLAN.md](PLAN.md). Remember to resume deploys if you paused them (`git-deploy resume daily-panel`).
+
+## Bring-up log: raspberryfly, 2026-11-28
+
+What was found and changed on the real Pi. Owner-side values that are not in the repo (they live in `~/.config/zozobox/box.toml` and `/etc/asound.conf`) are listed so a rebuild can restore them.
+
+- **Pi:** Raspberry Pi 3 Model B Plus Rev 1.3, 905 MB RAM plus 905 MB zram swap (zstd, priority 100). Debian 13 (trixie), kernel 6.18.50+rpt-rpi-v8, America/New_York, NTP synced. Shared with dsdigest, emporia-data and babyburn. Hence `memory_max = "450M"` and `ZOZOBOX_JOB_MEMORY_MB` 256 (PR #1); resize from MemoryPeak after a nightly run.
+- **SSH:** `ssh pi` (the Tailscale name) timed out; `ssh bash102@raspberryfly.local` worked.
+- **host-setup.sh:** installed 180 packages (ffmpeg pulls most of them, +682 MB). As dependencies, it also upgraded `libexpat1` and `zlib1g`. I2C was already on (`dtparam=i2c_arm=on`, `/dev/i2c-1`), so no reboot was needed. `i2cdetect` lives in `/usr/sbin` (use `sudo i2cdetect -y 1`). The bus was empty because the PCA9685 was not wired yet.
+- **USB:** QL-800 `04f9:209b`, POP Phone `2d1d:000f`, TP-Link Archer T3U Wi-Fi. There is no separate speaker DAC: the speaker is the Pi's 3.5 mm jack (`Headphones`) into an externally powered amp.
+- **Speaker without dmix:** dmix on `hw:CARD=Headphones` hangs on the first write (stock `dmix:CARD=Headphones` too, with any period/buffer size, `slowptr` or `hw_ptr_alignment`), while `hw` and `plughw` play fine. The card has 8 firmware-mixed subdevices, and three overlapping `aplay`s through softvol -> hw all completed. `deploy/asound.conf` now has no speaker dmix.
+- **Handset:** card `Phone`, playback 2 ch at 44.1/48 kHz S16_LE/S24_3LE, capture 2 ch at 48 kHz S16_LE. Controls: `PCM`, `Mic`, `Auto Gain Control` (off). At raw `PCM 30%` with the -12 dB cap it was inaudible at 10 cm; it became audible at about raw 45%. **The owner picked raw 90% (-3.74 dB) as the level**, which is `max_fraction = 0.84` plus `default_volume = 1.0` (see "Volume math"). **SPL check pending.**
+- **Mic:** `Mic` capture at 147/147 (-0.94 dB), AGC off. Normal speech into the handset gave a mean of -30.5 dBFS and a peak of -5.7 dBFS (no clipping), with a noise floor of about -72 dBFS. That is about 40 dB of SNR, well clear of the default `speech_dbfs = -40`.
+- **Pick-up button:** it appears as `Native Union POP Phone` on `event2` (`kbd`), but **no events were seen** during an 8 s press test. v1 ignores it.
+- **Pending:** handset and speaker dBA calibration, PCA9685, LEDs and buttons (not wired yet), printer, and the rest of this checklist.
+
