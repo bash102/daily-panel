@@ -52,6 +52,23 @@ def test_fake_build_and_close(tmp_path):
     assert led_backend.closed and set(led_backend.duty.values()) == {0}
 
 
+def test_box_toml_default_volume_seeds_the_store_once(tmp_path):
+    # [audio] default_volume is the volume until the dashboard sets one. The
+    # engine applies the store's volume, so it must be seeded from box.toml
+    # (it used to fall back to the store's hard-coded 0.7 and ignore box.toml).
+    import dataclasses
+
+    cfg = cfg_for(tmp_path)
+    cfg = dataclasses.replace(cfg, audio=dataclasses.replace(cfg.audio, default_volume=0.95))
+    a = App(cfg, fake=True, start_threads=False).build()
+    assert a.store.settings.volume == 0.95
+    a.store.settings.volume = 0.4  # the dashboard moved the slider
+    a.close()
+    b = App(cfg, fake=True, start_threads=False).build()
+    assert b.store.settings.volume == 0.4  # a restart never overrides the dashboard
+    b.close()
+
+
 def test_hardware_failures_degrade_and_printer_is_retried(tmp_path, monkeypatch):
     import zozobox.audio
     import zozobox.hw.pi as pi
