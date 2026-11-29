@@ -63,7 +63,7 @@ NAV = [
 FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
     "rejected": ("Rejected. It won't be served.", False),
-    "withheld_zozo": ("Withheld. Grandma won't get this message; the cloud is told on the next sync.", False),
+    "withheld_zozo": ("Withheld. Grandma-La won't get this message; the cloud is told on the next sync.", False),
     "withheld_grandma": ("Withheld. Zozo won't hear this message.", False),
     "withheld": ("Withheld.", False),
     "purged": ("Purged permanently from the box.", False),

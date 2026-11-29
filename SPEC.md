@@ -1,5 +1,7 @@
 # Zozo's Button Box — Specification (v1)
 
+> **Name:** Zozo's grandmother is called **Grandma-La**. Everything the box, the phone line, the texts and the dashboard say or show uses that name. "grandma" in code, file paths, config keys and secrets (`GRANDMA_NUMBER`, `recordings/grandma/`) is just the internal name.
+
 Interactive button box for Zoriaz ("Zozo"), age 2–3, running on a Raspberry Pi 3.
 Design principle: every interaction is a single press, and the box must survive slapping.
 

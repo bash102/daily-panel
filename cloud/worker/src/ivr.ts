@@ -80,7 +80,7 @@ export async function handlePin(d: Deps, p: URLSearchParams): Promise<Response> 
   const result = await d.pin.check(caller, digits);
   if (result === "ok") {
     await d.repo.markCallAuthed(callSid, caller, iso(d.now()));
-    return twimlResponse(menuTwiml(d, "Hi Grandma! Welcome."));
+    return twimlResponse(menuTwiml(d, "Hi Grandma-La! Welcome."));
   }
   if (result === "retry") {
     return twimlResponse(pinGather(d, "Hmm, that code didn't work. Please try again."));
