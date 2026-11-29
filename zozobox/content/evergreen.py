@@ -15,7 +15,8 @@ from dataclasses import dataclass
 
 PHRASE_TEXTS: dict[str, str] = {
     "say_hi_grandma": "Say hi to Grandma-La!",
-    "sleepy": "Shh, the box is sleeping. Night night!",
+    # "Night night" was mispronounced by the TTS; the hyphenated form is not.
+    "sleepy": "Shh, the box is sleeping. Night-night!",
     "printer_sleepy": "Oh! The printer is sleepy right now. Let's try again later.",
     "no_story_yet": "Your story is still being made. Come back soon!",
     "print_not_ready": "That one is not ready yet. Let's try the next one!",
@@ -30,6 +31,14 @@ PHRASE_TEXTS: dict[str, str] = {
     "praise_great_job": "Great job!",
     "praise_well_done": "Well done!",
     "praise_you_did_it": "You did it!",
+}
+
+# Per-phrase voice style overrides (default: openai_media.DEFAULT_VOICE_INSTRUCTIONS).
+# The quiet-hours line must sound sleepy, not cheerful.
+PHRASE_VOICE_INSTRUCTIONS: dict[str, str] = {
+    "sleepy": ("A soft, sing-song bedtime voice, like a gentle lullaby teacher tucking a "
+               "toddler in. Quiet, slow and soothing; 'night-night' sung softly, falling "
+               "gently to sleep."),
 }
 
 

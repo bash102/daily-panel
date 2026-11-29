@@ -304,12 +304,13 @@ class Pipeline:
         self._checkpoint()
         return res.data
 
-    def _tts(self, rel: str, text: str, purpose: str) -> str:
-        """TTS `text`, loudness-normalise into media/<rel> (WAV). Returns rel."""
+    def _tts(self, rel: str, text: str, purpose: str, instructions: str | None = None) -> str:
+        """TTS `text`, loudness-normalise into media/<rel> (WAV). Returns rel.
+        `instructions` overrides the voice style for this line (None = default)."""
         self._checkpoint()
         self.meter.ensure_budget(purpose)
         try:
-            res = self.clients.media.tts(text)
+            res = self.clients.media.tts(text, instructions=instructions)
         except MediaError as e:
             self.meter.record(e.usage, purpose)
             raise
@@ -871,7 +872,7 @@ class Pipeline:
                     continue
                 rel = f"phrases/{key}-{uuid.uuid4().hex[:8]}.wav"
                 try:
-                    self._tts(rel, text, "phrase_tts")
+                    self._tts(rel, text, "phrase_tts", eg.PHRASE_VOICE_INSTRUCTIONS.get(key))
                     self._checkpoint()
                     # Fixed, hand-written text: passed; approval per store default.
                     item = self.store.content.add("phrase", media={"audio": rel},
@@ -895,16 +896,20 @@ class Pipeline:
                 out[key] = "failed"
         return out
 
-    def _ensure_tts(self, rel: str, text: str, purpose: str) -> None:
-        if not self.store.media_exists(rel):
-            self._tts(rel, text, purpose)
+    def _ensure_tts(self, rel: str, text: str, purpose: str, force: bool = False) -> None:
+        if force or not self.store.media_exists(rel):
+            self._tts(rel, text, purpose)  # the normalizer replaces the file atomically
 
-    def bootstrap_evergreen(self) -> dict[str, str]:
+    def bootstrap_evergreen(self, *, force_audio: bool = False) -> dict[str, str]:
+        """Evergreen stories, coloring intros, letters and weather. `force_audio`
+        re-records every spoken clip in place (after a voice change); the
+        coloring art is kept."""
         out: dict[str, str] = {}
+        f = force_audio
         for s in eg.STORIES:
             try:
                 for (k, rel), text in zip(self.eg_story_media(s).items(), s.chunks):
-                    self._ensure_tts(rel, text, "evergreen_tts")
+                    self._ensure_tts(rel, text, "evergreen_tts", force=f)
                 out[f"story:{s.slug}"] = "ready"
             except SpendCapReached:
                 out[f"story:{s.slug}"] = "capped"
@@ -915,7 +920,7 @@ class Pipeline:
             key = f"coloring:{c.slug}"
             try:
                 media = self.eg_coloring_media(c)
-                self._ensure_tts(media["intro"], c.intro, "evergreen_tts")
+                self._ensure_tts(media["intro"], c.intro, "evergreen_tts", force=f)
                 if not self.store.media_exists(media["art"]):
                     if self._drawing("evergreen_coloring", c.subject, media["art"], 1,
                                      {"title": c.title, "evergreen_slug": c.slug,
@@ -933,9 +938,9 @@ class Pipeline:
             key = f"letter:{L}"
             try:
                 media = self.eg_letter_media(L)
-                self._ensure_tts(media["intro"], eg.letter_intro(L), "evergreen_tts")
+                self._ensure_tts(media["intro"], eg.letter_intro(L), "evergreen_tts", force=f)
                 for i, w in enumerate(words):
-                    self._ensure_tts(media[f"word_{i}"], eg.word_prompt_text(L, w), "evergreen_tts")
+                    self._ensure_tts(media[f"word_{i}"], eg.word_prompt_text(L, w), "evergreen_tts", force=f)
                 out[key] = "ready"
             except SpendCapReached:
                 out[key] = "capped"
@@ -947,7 +952,7 @@ class Pipeline:
                 key = f"weather:{icon}:{slug}"
                 try:
                     self._ensure_tts(self.eg_weather_rel(icon, hi), template_text(icon, hi)[1],
-                                     "evergreen_tts")
+                                     "evergreen_tts", force=f)
                     out[key] = "ready"
                 except SpendCapReached:
                     out[key] = "capped"
@@ -956,9 +961,10 @@ class Pipeline:
                     out[key] = "failed"
         return out
 
-    def bootstrap(self, *, force_phrases: bool = False) -> dict[str, Any]:
+    def bootstrap(self, *, force_phrases: bool = False,
+                  force_evergreen_audio: bool = False) -> dict[str, Any]:
         return {"phrases": self.bootstrap_phrases(force=force_phrases),
-                "evergreen": self.bootstrap_evergreen()}
+                "evergreen": self.bootstrap_evergreen(force_audio=force_evergreen_audio)}
 
     # ============================================================ status ====
 
@@ -1181,7 +1187,8 @@ def run_nightly(store, clients: Clients, clock: Callable[[], datetime] | None = 
 
 def run_bootstrap(store, clients: Clients, clock: Callable[[], datetime] | None = None, *,
                   config: ContentConfig | None = None, force_phrases: bool = False,
-                  soundboard: bool = False, force_soundboard: bool = False):
+                  soundboard: bool = False, force_soundboard: bool = False,
+                  force_evergreen_audio: bool = False):
     """Phrases + evergreen, and (with `soundboard`) the soundboard starter
     pack (zozobox.content.soundboard: content items, approval-gated)."""
     p = Pipeline(store, clients, clock, config)
@@ -1189,7 +1196,8 @@ def run_bootstrap(store, clients: Clients, clock: Callable[[], datetime] | None 
         if not got:
             return {"locked": True}
         p.sweep_orphans()
-        out = p.bootstrap(force_phrases=force_phrases)
+        out = p.bootstrap(force_phrases=force_phrases,
+                          force_evergreen_audio=force_evergreen_audio)
         if soundboard:
             from .soundboard import bootstrap_soundboard
 
