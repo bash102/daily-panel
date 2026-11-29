@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { handleRequest } from "../src/app";
+import { parseNumberList } from "../src/deps";
 import { verifyMediaToken } from "../src/mediaToken";
 import { makeWorld, TEST_SETTINGS, type World } from "./fakes";
 import { CALL, SID, twilioPost } from "./helpers";
@@ -150,6 +151,37 @@ describe("call flow", () => {
   });
 });
 
+describe("parent numbers", () => {
+  const P1 = "+15550003333";
+  const P2 = "+15550004444";
+  const lockOut = async (world: World) => {
+    for (const d of ["1111", "2222", "3333"]) await handleRequest(world.deps, await twilioPost("/twilio/pin", { ...CALL, Digits: d }));
+  };
+
+  it("parses PARENT_NUMBER as a comma-separated list", () => {
+    expect(parseNumberList(" +15550003333, +15550004444 ,,")).toEqual([P1, P2]);
+    expect(parseNumberList("+15550003333")).toEqual([P1]);
+    expect(parseNumberList("")).toEqual([]);
+  });
+
+  it("texts every parent on a lockout", async () => {
+    const two = makeWorld(undefined, { parentNumbers: [P1, P2] });
+    await lockOut(two);
+    expect(two.twilio.sms.map((s) => s.to)).toEqual([P1, P2]);
+  });
+
+  it("still texts the other parent when one send fails", async () => {
+    const two = makeWorld(undefined, { parentNumbers: [P1, P2] });
+    const real = two.twilio.sendSms.bind(two.twilio);
+    two.twilio.sendSms = async (to, body) => {
+      if (to === P1) throw new Error("bad number");
+      return real(to, body);
+    };
+    await lockOut(two);
+    expect(two.twilio.sms.map((s) => s.to)).toEqual([P2]);
+  });
+});
+
 describe("PIN lockout", () => {
   it("3 wrong tries hang up, lock the caller for an hour and text the parent once", async () => {
     expect(await text("/twilio/pin", { ...CALL, Digits: "1111" })).toContain("try again");
@@ -157,7 +189,7 @@ describe("PIN lockout", () => {
     const third = await text("/twilio/pin", { ...CALL, Digits: "3333" });
     expect(third).toContain("<Hangup/>");
     expect(w.twilio.sms).toHaveLength(1);
-    expect(w.twilio.sms[0]!.to).toBe(TEST_SETTINGS.parentNumber);
+    expect(w.twilio.sms[0]!.to).toBe(TEST_SETTINGS.parentNumbers[0]);
     expect(w.twilio.sms[0]!.body).toContain("locked out for 1 hour");
 
     // Locked: even the right PIN is refused, the greeting hangs up, no more texts.

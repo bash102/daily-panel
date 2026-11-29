@@ -2,7 +2,7 @@
 
 import { handleRequest } from "./app";
 import { runCron } from "./cron";
-import { DEFAULT_VOICE, makeDeps, type Deps } from "./deps";
+import { DEFAULT_VOICE, makeDeps, parseNumberList, type Deps } from "./deps";
 import type { Env } from "./env";
 import type { ObjectStore, SqlDb } from "./types";
 
@@ -21,7 +21,7 @@ export function depsFromEnv(env: Env): Deps {
       twilioAuthToken: env.TWILIO_AUTH_TOKEN ?? "",
       fromNumber: env.TWILIO_FROM_NUMBER ?? "",
       grandmaNumber: env.GRANDMA_NUMBER ?? "",
-      parentNumber: env.PARENT_NUMBER ?? "",
+      parentNumbers: parseNumberList(env.PARENT_NUMBER ?? ""),
       pin: Number.isInteger(limit) && limit >= 0 && (env.GLOBAL_PIN_FAILURE_LIMIT ?? "").trim() !== "" ? { globalLimit: limit } : {},
     },
   });

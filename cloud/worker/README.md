@@ -51,6 +51,7 @@ Needs Node 22 or later. The tests use `node:sqlite`, which may print an Experime
    done
    ```
    - Phone numbers are in E.164 form, for example `+15551234567`.
+   - `PARENT_NUMBER` may list several parents, comma-separated: `+15551234567,+15557654321`. Each one gets every lockout text; a failed send to one does not stop the others.
    - `TWILIO_FROM_NUMBER` is the Twilio number grandma calls.
    - `GRANDMA_PIN` is exactly 4 digits.
    - `BOX_TOKEN` and `MEDIA_SIGNING_KEY` are long random strings, for example from `openssl rand -base64 32`. They must be different from each other. Put the same `BOX_TOKEN` on the Pi as `ZOZOBOX_BOX_TOKEN`.
@@ -75,7 +76,7 @@ Optional vars:
 - A recording from a call that did not enter the PIN is deleted from Twilio and not archived.
 
 **PIN lockout**
-- Three wrong PINs from one caller within an hour hang up the call and lock that caller out for 1 hour. `PARENT_NUMBER` gets one text per lockout.
+- Three wrong PINs from one caller within an hour hang up the call and lock that caller out for 1 hour. Every number in `PARENT_NUMBER` gets one text per lockout.
 - The line-wide limit locks the line for everyone, grandma included, and also sends one text.
 - Callers with a hidden number all share one "caller" key.
 
