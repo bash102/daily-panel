@@ -174,8 +174,8 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% else %}<p class="muted">Unavailable.</p>{% endif %}
 </div>
 <div class="card"><h2>Messages</h2>
-<p>Grandma: {% if h.grandma_live %}{{ 'new, not heard yet' if h.grandma_unheard else 'heard' }}{% else %}<span class="muted">no message</span>{% endif %}</p>
-<p>Zozo: {% if h.zozo_review %}{% if h.zozo_review.in_review %}in review, <span data-ends="{{ h.zozo_review.ends_at.isoformat() }}">{{ h.zozo_review.remaining_s|remaining }}</span>{% if h.zozo_review.paused %} (paused for quiet hours){% endif %}{% elif h.zozo_review.published %}published to Grandma{% elif h.zozo_review.awaiting_publish %}review over, waiting for the cloud to publish{% else %}{{ h.zozo_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
+<p>Grandma-La: {% if h.grandma_live %}{{ 'new, not heard yet' if h.grandma_unheard else 'heard' }}{% else %}<span class="muted">no message</span>{% endif %}</p>
+<p>Zozo: {% if h.zozo_review %}{% if h.zozo_review.in_review %}in review, <span data-ends="{{ h.zozo_review.ends_at.isoformat() }}">{{ h.zozo_review.remaining_s|remaining }}</span>{% if h.zozo_review.paused %} (paused for quiet hours){% endif %}{% elif h.zozo_review.published %}published to Grandma-La{% elif h.zozo_review.awaiting_publish %}review over, waiting for the cloud to publish{% else %}{{ h.zozo_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
 <a class="btn" href="/recordings">Recordings</a>
 </div>
 <div class="card"><h2>Spend this month</h2>
@@ -248,7 +248,7 @@ ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 {% if e.media %}<form method="post" action="/reprint/{{ e.id }}">""" + CSRF + r"""<button>Reprint</button></form>{% endif %}</div>
 {% else %}<p class="muted">No prints.</p>{% endfor %}</div>
 {% elif kind == 'recordings' %}
-{% for r in items %}<div class="card"><b>{{ 'Zozo' if r.slot.value == 'zozo_message' else 'Grandma' }}</b> <span class="small muted">{{ r.created_at|local }}{% if r.duration_s %} · {{ r.duration_s|round(1) }} s{% endif %}</span>
+{% for r in items %}<div class="card"><b>{{ 'Zozo' if r.slot.value == 'zozo_message' else 'Grandma-La' }}</b> <span class="small muted">{{ r.created_at|local }}{% if r.duration_s %} · {{ r.duration_s|round(1) }} s{% endif %}</span>
 {{ m.rec_status(r) }}{{ m.media(r.media) }}
 <details><summary class="small">Purge permanently…</summary>
 <form method="post" action="/archive/purge">""" + CSRF + r"""<input type="hidden" name="target" value="recording"><input type="hidden" name="item_id" value="{{ r.id }}">
@@ -277,23 +277,23 @@ ITEM = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 
 RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Recordings</h1>
-<h2>Zozo's message to Grandma</h2>
+<h2>Zozo's message to Grandma-La</h2>
 {% if zozo %}<div class="card">
 <div class="small muted">Recorded {{ zozo.rec.created_at|local }}{% if zozo.rec.duration_s %} · {{ zozo.rec.duration_s|round(1) }} s{% endif %}</div>
 {{ m.media(zozo.rec.media) }}
-{% if zozo.in_review %}<p><b>In review{% if zozo.paused %} (paused for quiet hours){% endif %}:</b> <span data-ends="{{ zozo.ends_at.isoformat() }}">{{ zozo.remaining_s|remaining }}</span>. Grandma gets it around {{ zozo.ends_at|local }} unless you withhold it. <span class="small muted">(The review clock stops during quiet hours.)</span></p>
-{% elif zozo.published %}<p>Published to Grandma's line {{ zozo.rec.published_at|local }}. Withholding now unpublishes it.</p>
+{% if zozo.in_review %}<p><b>In review{% if zozo.paused %} (paused for quiet hours){% endif %}:</b> <span data-ends="{{ zozo.ends_at.isoformat() }}">{{ zozo.remaining_s|remaining }}</span>. Grandma-La gets it around {{ zozo.ends_at|local }} unless you withhold it. <span class="small muted">(The review clock stops during quiet hours.)</span></p>
+{% elif zozo.published %}<p>Published to Grandma-La's line {{ zozo.rec.published_at|local }}. Withholding now unpublishes it.</p>
 {% else %}<p>The review window is over but the cloud hasn't reported publishing it yet (it publishes outside quiet hours, once the box has synced). You can still withhold it.</p>{% endif %}
-<form method="post" action="/recordings/{{ zozo.rec.id }}/withhold" data-confirm="Withhold this message? Grandma won't get it.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
+<form method="post" action="/recordings/{{ zozo.rec.id }}/withhold" data-confirm="Withhold this message? Grandma-La won't get it.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
 </div>{% else %}<p class="muted">No live message from Zozo.</p>{% endif %}
-<h2>Grandma's message</h2>
+<h2>Grandma-La's message</h2>
 {% if grandma %}<div class="card"><div class="small muted">Received {{ grandma.created_at|local }}</div>
 {{ m.rec_status(grandma) }}{{ m.media(grandma.media) }}
 <form method="post" action="/recordings/{{ grandma.id }}/withhold" data-confirm="Remove this message from the box? Zozo won't hear it.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
-</div>{% else %}<p class="muted">No live message from Grandma.</p>{% endif %}
+</div>{% else %}<p class="muted">No live message from Grandma-La.</p>{% endif %}
 <h2>History</h2>
 <div class="scroll"><table><tr><th>When</th><th>Who</th><th>Status</th><th>Listen</th><th></th></tr>
-{% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ 'Zozo' if r.slot.value == 'zozo_message' else 'Grandma' }}</td><td>{{ m.rec_status(r) }}</td><td>{{ m.media(r.media) }}</td>
+{% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ 'Zozo' if r.slot.value == 'zozo_message' else 'Grandma-La' }}</td><td>{{ m.rec_status(r) }}</td><td>{{ m.media(r.media) }}</td>
 <td>{% if r.status.value != 'withheld' %}<form method="post" action="/recordings/{{ r.id }}/withhold" data-confirm="Withhold this recording?">""" + CSRF + r"""<button class="danger">Withhold</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">No recordings yet.</td></tr>{% endfor %}</table></div>
 {% endblock %}"""

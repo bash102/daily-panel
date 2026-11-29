@@ -161,7 +161,7 @@ def test_recordings_page_review_window(dash, client, items):
     t = client.get("/recordings").text
     assert "review window is over but the cloud hasn't reported publishing" in t
     dash.store.recordings.mark_published(items["zozo"].id)
-    assert "Published to Grandma's line" in client.get("/recordings").text
+    assert "Published to Grandma-La's line" in client.get("/recordings").text
     assert "published to Grandma" in client.get("/").text
 
 

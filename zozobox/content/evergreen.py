@@ -14,7 +14,7 @@ from dataclasses import dataclass
 # -- fixed phrases (zozobox.engine.sources.PHRASES) ---------------------------
 
 PHRASE_TEXTS: dict[str, str] = {
-    "say_hi_grandma": "Say hi to Grandma!",
+    "say_hi_grandma": "Say hi to Grandma-La!",
     "sleepy": "Shh, the box is sleeping. Night night!",
     "printer_sleepy": "Oh! The printer is sleepy right now. Let's try again later.",
     "no_story_yet": "Your story is still being made. Come back soon!",

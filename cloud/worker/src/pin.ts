@@ -113,7 +113,7 @@ export class PinGuard {
       result = "locked";
       this.log.warn(`pin: ${this.opts.maxTries} wrong tries from ${maskCaller(caller)}; locked out`);
       await this.safeNotify(
-        `Zozo box: ${this.opts.maxTries} wrong PIN tries on Grandma's line from ${caller || "an unknown number"}. ` +
+        `Zozo box: ${this.opts.maxTries} wrong PIN tries on Grandma-La's line from ${caller || "an unknown number"}. ` +
           `That number is locked out for 1 hour.`,
       );
     }
@@ -134,8 +134,8 @@ export class PinGuard {
         notified_at: nowIso,
       });
       await this.safeNotify(
-        "Zozo box: too many wrong PINs on Grandma's line. The line is locked for 1 hour " +
-          "(Grandma's own number can still call).",
+        "Zozo box: too many wrong PINs on Grandma-La's line. The line is locked for 1 hour " +
+          "(Grandma-La's own number can still call).",
       );
       if (!this.isExempt(caller)) result = "locked";
     } else {
