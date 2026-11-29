@@ -10,6 +10,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from zozobox.content.spend import PRICES
+
 from zozobox.content import (
     AnthropicClaude, ClaudeError, ClaudeRefusal, ContentConfig, MediaError, OpenAIMedia,
     tiny_png, tiny_wav,
@@ -190,7 +192,8 @@ def test_openai_image():
     res = OpenAIMedia(client=fake).image("a cat")
     assert res.data == tiny_png()
     assert fake.image_kw["model"] == "gpt-image-2" and fake.image_kw["output_format"] == "png"
-    assert res.usage.usd == pytest.approx((50 * 5 + 1000 * 40) / 1e6)
+    price = PRICES["gpt-image-2"]
+    assert res.usage.usd == pytest.approx((50 * price["input"] + 1000 * price["output"]) / 1e6)
     fake.image_result = NS(data=[NS(b64_json=None)], usage=None)
     with pytest.raises(MediaError) as ei:
         OpenAIMedia(client=fake).image("a cat")
