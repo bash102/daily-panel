@@ -41,6 +41,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     help="bootstrap: skip the soundboard starter pack")
     ap.add_argument("--force-soundboard", action="store_true",
                     help="bootstrap: regenerate the soundboard starter clips")
+    ap.add_argument("--force-evergreen-audio", action="store_true",
+                    help="bootstrap: re-record every evergreen spoken clip (after a voice change)")
     ap.add_argument("--job", action="append", choices=["weather", "story", "letter", "coloring"],
                     help="nightly: run only these jobs (repeatable)")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -68,7 +70,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "bootstrap":
             out = run_bootstrap(store, clients, config=config, force_phrases=args.force,
                                 soundboard=not args.no_soundboard,
-                                force_soundboard=args.force_soundboard)
+                                force_soundboard=args.force_soundboard,
+                                force_evergreen_audio=args.force_evergreen_audio)
         elif args.command == "weather":
             out = Pipeline(store, clients, config=config).run_nightly(
                 jobs=("weather",), force_weather=args.force)

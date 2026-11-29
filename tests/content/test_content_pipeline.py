@@ -448,12 +448,12 @@ class BlockingTTS(FakeMedia):
         self.gate, self.blocked = threading.Event(), threading.Event()
         self.block_at, self.n = block_at, 0
 
-    def tts(self, text):
+    def tts(self, text, instructions=None):
         self.n += 1
         if self.n >= self.block_at:
             self.blocked.set()
             self.gate.wait(10)
-        return super().tts(text)
+        return super().tts(text, instructions)
 
 
 def _leftovers(store):
@@ -833,3 +833,31 @@ def test_real_ffmpeg_normalizer(store, clients, clock):
 
     with wave.open(str(store.media_path(rel))) as w:
         assert w.getframerate() == 48000 and w.getnchannels() == 1
+
+
+def test_phrase_voice_overrides_reach_tts(store, clients, clock, media):
+    # The sleeping line is hushed; every other phrase uses the default voice style.
+    Pipeline(store, clients, clock).bootstrap_phrases()
+    by_text = dict(zip(media.tts_texts, media.tts_instructions))
+    assert by_text[eg.PHRASE_TEXTS["sleepy"]] == eg.PHRASE_VOICE_INSTRUCTIONS["sleepy"]
+    assert by_text[eg.PHRASE_TEXTS["praise_well_done"]] is None  # client default
+    assert "Night-night" in eg.PHRASE_TEXTS["sleepy"]
+
+
+def test_force_evergreen_audio_rerecords_only_speech(store, clients, clock, media):
+    p = Pipeline(store, clients, clock)
+    p.bootstrap_evergreen()
+    n_tts, n_img = len(media.tts_texts), len(media.image_prompts)
+    p.bootstrap_evergreen()  # normal re-run: everything exists, nothing re-made
+    assert (len(media.tts_texts), len(media.image_prompts)) == (n_tts, n_img)
+    out = p.bootstrap_evergreen(force_audio=True)
+    assert set(out.values()) == {"ready"}
+    assert len(media.tts_texts) == 2 * n_tts  # every clip re-recorded
+    assert len(media.image_prompts) == n_img  # the coloring art is kept
+
+
+def test_default_voice_is_the_bring_up_choice():
+    from zozobox.content import openai_media as om
+
+    assert om.DEFAULT_VOICE == "marin"
+    assert "upward lift" in om.DEFAULT_VOICE_INSTRUCTIONS

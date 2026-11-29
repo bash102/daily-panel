@@ -30,10 +30,17 @@ log = logging.getLogger(__name__)
 DEFAULT_IMAGE_MODEL = "gpt-image-2"  # verify at build
 DEFAULT_TTS_MODEL = "gpt-4o-mini-tts"  # verify at build
 DEFAULT_STT_MODEL = "gpt-4o-mini-transcribe"  # verify at build
-DEFAULT_VOICE = "coral"  # verify at build: pick the warmest, gentlest voice
+# Chosen by ear at bring-up (2026-11-28) from 10 voices and several styles
+# (docs/BRINGUP.md): marin, a bright sing-song preschool-teacher delivery with
+# a little playful stretch. The old "a little slowly ... calm" text made praise
+# sound slow and flat, falling where it should lift.
+DEFAULT_VOICE = "marin"
 DEFAULT_VOICE_INSTRUCTIONS = (
-    "Speak warmly, gently and a little slowly, like a kind preschool teacher talking "
-    "to a two-year-old. Cheerful and calm, never loud or dramatic."
+    "You are a joyful preschool music-and-learning teacher talking directly to one toddler. "
+    "Bright and melodic, sing-song but natural, every word clear. Smile while you speak, "
+    "with a touch of playful delight: let a key word stretch a little and the pitch rise "
+    "with excitement. Finish exclamations with a big, happy upward lift - never flat or "
+    "falling. Gentle, never shouty."
 )
 
 
@@ -58,7 +65,7 @@ class TranscriptResult:
 
 
 class MediaAPI(Protocol):
-    def tts(self, text: str) -> MediaResult: ...      # WAV bytes
+    def tts(self, text: str, instructions: str | None = None) -> MediaResult: ...  # WAV
     def image(self, prompt: str) -> MediaResult: ...  # PNG bytes
 
 
@@ -133,13 +140,14 @@ class OpenAIMedia:
         except openai.OpenAIError as e:
             raise MediaError(f"{what}: {type(e).__name__}: {e}") from None
 
-    def tts(self, text: str) -> MediaResult:
+    def tts(self, text: str, instructions: str | None = None) -> MediaResult:
+        """`instructions` overrides the voice style for this one line."""
         client = self._get_client()
         resp = self._call("tts", lambda: client.audio.speech.create(
             model=self.tts_model,
             voice=self.voice,
             input=text,
-            instructions=self.voice_instructions,
+            instructions=instructions or self.voice_instructions,
             response_format="wav",
         ))
         usage = openai_tts_usage(self.tts_model, text)
@@ -223,6 +231,7 @@ class FakeMedia:
         self.usd_tts = usd_tts
         self.usd_image = usd_image
         self.tts_texts: list[str] = []
+        self.tts_instructions: list[str | None] = []
         self.image_prompts: list[str] = []
         self.transcribed: list[Path] = []
         self.transcript = ""
@@ -232,9 +241,10 @@ class FakeMedia:
     def _fails(rule: Any, arg: str) -> bool:
         return rule(arg) if callable(rule) else bool(rule)
 
-    def tts(self, text: str) -> MediaResult:
+    def tts(self, text: str, instructions: str | None = None) -> MediaResult:
         with self._lock:
             self.tts_texts.append(text)
+            self.tts_instructions.append(instructions)
         usage = Usage("openai", DEFAULT_TTS_MODEL, len(text), 0, self.usd_tts)
         if self._fails(self.fail_tts, text):
             raise MediaError("fake tts failure", usage)

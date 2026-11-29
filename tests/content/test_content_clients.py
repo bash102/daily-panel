@@ -10,6 +10,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from zozobox.content.openai_media import DEFAULT_VOICE_INSTRUCTIONS
 from zozobox.content.spend import PRICES
 
 from zozobox.content import (
@@ -182,8 +183,10 @@ def test_openai_tts():
     kw = fake.speech_kw
     assert kw["model"] == "gpt-4o-mini-tts" and kw["voice"] == "sage"
     assert kw["input"] == "Hello Zozo" and kw["response_format"] == "wav"
-    assert "gently" in kw["instructions"]
+    assert kw["instructions"] == DEFAULT_VOICE_INSTRUCTIONS
     assert res.usage.provider == "openai" and res.usage.input_units == len("Hello Zozo")
+    m.tts("Night-night", instructions="whisper")  # a per-line style override wins
+    assert fake.speech_kw["instructions"] == "whisper"
 
 
 def test_openai_image():
