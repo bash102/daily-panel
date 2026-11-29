@@ -14,14 +14,85 @@ The `cd` and `LG_WD` matter: gpiozero's lgpio pin factory writes small notificat
 
 ## 1. Wiring (SPEC 1, 1.1)
 
-- [ ] **Buttons.** Wire each button from its pin to GND. There are no external resistors; the Pi's internal pull-ups are used. The default BCM pins are red 17, green 27, blue 22 and yellow 23 (`[buttons].pins`). Never use GPIO 2 or 3 (I2C) or 14 and 15 (UART).
-- [ ] **PCA9685 power.** The PCA9685 **VCC goes to the Pi's 3.3V** (pin 1), not 5V. V+ and every LED anode go to the 5V rail. GND is common.
-- [ ] **I2C.** SDA goes to GPIO 2 (pin 3), SCL to GPIO 3 (pin 5).
-- [ ] **LEDs.** Each LED cathode goes to a PWM pin: red 0, green 1, blue 2, yellow 3 (`[leds].channels`).
-- [ ] **LED resistors.** Size the reworked resistors for 10 to 20 mA, counting the on-board 220Ω: R_total = (5V − Vf) / I.
-- [ ] **I2C check.** `sudo i2cdetect -y 1` shows `40`. If it doesn't, check VCC, SDA/SCL and that I2C is enabled.
-- [ ] **USB.** The handset, the speaker DAC and the QL-800 are plugged in, and the printer has its own power adapter.
-- [ ] **Handset cord.** It is at most 30 cm long, with strain relief.
+Power the Pi off before you wire anything. "Pin" means the **physical header pin number** (1-40). "GPIO" means the BCM number the software uses (`[buttons].pins`).
+
+### 1.0 Panel: cutting the button holes
+
+[`docs/hardware/button_stencil_2x2.pdf`](hardware/button_stencil_2x2.pdf) is a 1:1 template for a **6 x 6 in plate** with four **uxcell 60 mm arcade buttons** in a 2 x 2 grid.
+
+- Print it at **100% / Actual Size**, then check the two scale bars: 50 mm must measure exactly 5 cm, and the 2 in bar must measure 2 in.
+- Line the 6 x 6 in square up with the plate edge.
+- Each button gets a **1 in (25.4 mm) hole**, plus two **4 mm anti-rotation pin holes 37.5 mm apart**, center to center. The pins stop a slapped button from turning in the panel. The dashed 60 mm circle is the bezel, which covers the cut edge.
+- The buttons are 3 in (76.2 mm) apart, center to center, and 1.5 in from each edge.
+- Mark the colours on the stencil before cutting. Put red and yellow far enough apart that the 5 s parent chord (red + yellow) cannot happen by accident.
+
+### 1.1 Buttons (switches)
+
+Each arcade button has a microswitch with three terminals: **COM**, **NO** (normally open) and **NC** (normally closed). Use **COM and NO**; leave NC empty.
+
+| Button | NO goes to | COM goes to |
+|---|---|---|
+| Red | **GPIO 17 = pin 11** | GND |
+| Green | **GPIO 27 = pin 13** | GND |
+| Blue | **GPIO 22 = pin 15** | GND |
+| Yellow | **GPIO 23 = pin 16** | GND |
+
+- GND pins: 6, 9, 14, 20, 25, 30, 34, 39 (9, 14 and 20 are closest). The four COM wires can share one ground wire.
+- **No pull resistors are needed.** The software turns on the Pi's internal pull-ups (`Button(pin, pull_up=True)` in `zozobox/hw/pi.py`), so a released button reads high and a pressed one reads low. Debounce is in software (`debounce_s`, 20 ms).
+- Never use GPIO 2/3 (pins 3/5, the I2C bus for the LED driver) or GPIO 14/15 (pins 8/10, UART).
+- Twist each button's pair of wires, and keep them away from the amp's power leads.
+- **Optional hardening** (not required by the software):
+  - A **1 kΩ resistor in series** in each GPIO line, at the Pi end. It limits a static discharge from a toddler's hand and does not change how the button reads.
+  - If you see phantom presses with wires longer than about 50 cm, add a **10 kΩ pull-up from each GPIO to 3.3 V**, which is stiffer than the internal ~50 kΩ.
+
+### 1.2 Button LEDs through the PCA9685 (SPEC 1.1)
+
+The LED terminals on each lamp holder are separate from the switch. They are polarised: if an LED stays dark, swap its two wires.
+
+| From | To |
+|---|---|
+| PCA9685 **VCC** (logic) | Pi **3.3 V, pin 1**. **Never 5 V**: the board's I2C pull-ups go to VCC. |
+| PCA9685 **GND** | Pi GND, e.g. pin 6 (common ground) |
+| PCA9685 **SDA / SCL** | Pi **pin 3 (GPIO 2) / pin 5 (GPIO 3)** |
+| PCA9685 **V+** and every LED **+** (anode) | **5 V**, Pi pin 2 or 4 |
+| Each LED **−** (cathode) | the PCA9685 **PWM pin** of its channel: red **0**, green **1**, blue **2**, yellow **3** (`[leds].channels`) |
+
+- Use the PWM pin of each channel's 3-pin column, not V+ or GND. That line has the board's **220 Ω series resistor**; check that yours has one.
+- The outputs sink current in open-drain mode (`[leds] open_drain`). They tolerate 5.5 V, so the anodes must be on **5 V, never 12 V**.
+
+### 1.3 LED current: include the forward voltage
+
+`I = (5 V − Vf − V_out) / (R_button + 220 Ω)`
+
+- **Vf** is the LED's forward voltage at the real current. A multimeter's diode test runs at about 1 mA and reads 0.1-0.2 V low. Blue and green are usually "out of range" on it, because they need about 3 V.
+- **V_out** is the PCA9685 output's own drop, about 0.3 V.
+
+The 12 V arcade buttons have a built-in resistor of about 460 Ω. At 12 V that gave red `(12 − 1.73)/458 ≈ 22 mA` and yellow `(12 − 1.81)/462 ≈ 22 mA`. At 5 V it leaves only 2.5-4 mA (dim). Even with no button resistor at all, the board's 220 Ω alone is more than a 15 mA target needs. So:
+
+- **Bridge the button's built-in resistor (0 Ω) on all four LEDs**, and let the board's 220 Ω set the current. Estimates:
+
+| LED | Vf at current (est.) | Current with 0 Ω + 220 Ω |
+|---|---|---|
+| Red | ~1.95 V | ~12 mA |
+| Yellow | ~2.0 V | ~12 mA |
+| Blue | ~3.0 V | ~7-8 mA |
+| Green | ~3.0 V | ~7-8 mA |
+
+- A bridged LED must **only** ever connect to a PCA9685 output with its 220 Ω. Wired straight to a supply rail, it has no current limit and burns out.
+- If your board has **no** series resistors, keep a resistor in each button instead: about **150 Ω** for red and yellow, about **100 Ω** for blue and green (15-16 mA at 5 V).
+- Even out the brightness in software (`[leds].trim`, step 2 "Balance"), not with resistors: red and yellow will be the brighter pair.
+- **Measure, then record here.** With each LED held bright (`bench leds`), measure the voltage across its 220 Ω (current = V / 220) and across the LED (real Vf). Replace the estimates in the table with those values.
+
+### 1.4 Checklist
+
+- [ ] Panel cut from the stencil; buttons and the anti-rotation pins seated; colours as marked.
+- [ ] **Buttons:** NO to GPIO 17/27/22/23 (pins 11/13/15/16), COM to GND. No pull resistors.
+- [ ] **PCA9685:** VCC to 3.3 V (pin 1), GND common, SDA pin 3, SCL pin 5, V+ to 5 V.
+- [ ] **LEDs:** anodes to 5 V, cathodes to PWM 0/1/2/3. Built-in button resistors bridged (or sized as in 1.3).
+- [ ] **I2C check:** `sudo i2cdetect -y 1` shows `40`. If not, check VCC, SDA/SCL and that I2C is enabled.
+- [ ] **USB:** the handset and the QL-800 are plugged in; the printer has its own power adapter.
+- [ ] **Speaker:** the Pi's 3.5 mm jack goes to the external amp (its gain knob taped, step 5). The plug must be clean and strain-relieved (see the bring-up log).
+- [ ] **Handset cord:** at most 30 cm, with strain relief.
 
 ## 2. LEDs and the invert check
 

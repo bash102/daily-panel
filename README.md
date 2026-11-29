@@ -72,4 +72,5 @@ The unit runs the supervisor (`python -m zozobox.run`), which starts the engine,
 - [docs/SYNC.md](docs/SYNC.md): the Pi to cloud protocol.
 - [docs/DEPLOY.md](docs/DEPLOY.md): deploying on the Pi with pi-ops, the cloud, Twilio, Tailscale and operating the box.
 - [docs/BRINGUP.md](docs/BRINGUP.md): the hardware bring-up checklist (M11).
+- [docs/hardware/button_stencil_2x2.pdf](docs/hardware/button_stencil_2x2.pdf): 1:1 cutting template for the 2 x 2 button panel (wiring: BRINGUP.md step 1).
 - [docs/hardware-research.md](docs/hardware-research.md): notes on the handset and LED driver choices.
