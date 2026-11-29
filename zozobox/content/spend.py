@@ -27,11 +27,15 @@ CAP_EVENT = "spend_cap_reached"
 # USD per 1M units. Anthropic: tokens. OpenAI images: tokens (text in, image
 # out). OpenAI TTS: input characters (no usage is returned for speech).
 # OpenAI STT: audio seconds -> per-minute price below. VERIFY AT BUILD.
+# Verified 2026-11-28 against platform.claude.com model pricing and
+# developers.openai.com/api/docs/pricing (gpt-image-2: text in $5, image in
+# $8, image out $30; gpt-4o-mini-tts: text in $0.60 + audio out $12 per 1M
+# tokens, approximated per character; gpt-4o-mini-transcribe: $0.003/min).
 PRICES: dict[str, dict[str, float]] = {
     "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20},
-    "claude-opus-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20},
+    "claude-opus-5": {"input": 5.00, "output": 25.00, "cache_read": 0.50},
     "claude-opus-4-8": {"input": 5.00, "output": 25.00, "cache_read": 0.50},
-    "gpt-image-2": {"input": 5.00, "output": 40.00, "per_image": 0.05},
+    "gpt-image-2": {"input": 5.00, "output": 30.00, "per_image": 0.05},
     "gpt-image-1": {"input": 5.00, "output": 40.00, "per_image": 0.05},
     "gpt-4o-mini-tts": {"input_chars": 15.00},
     "gpt-4o-mini-transcribe": {"per_minute": 0.003},
