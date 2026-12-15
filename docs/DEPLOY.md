@@ -168,6 +168,10 @@ So that merges deploy at once (the 10-minute timer catches up otherwise), add a 
 
 ## 8. First run: password, bootstrap, approvals
 
+The authenticated **Home → Box processes** panel shows the supervisor's engine and sync process states, restart counts and nightly schedule. Reports older than 90 seconds are treated as unavailable. Use the separate Sync panel to verify cloud delivery and the bring-up checklist to verify hardware. The deployment probe `/healthz` checks dashboard availability only.
+
+Set `ZOZOBOX_NIGHTLY_AT=off` in the service env file and restart to suspend scheduled nightly generation and catch-up. Bootstrap and mood remain enabled. Set a local HH:MM or remove the override and restart to resume. A missed run may start immediately. The manual approval clock starts on store creation. On **Approvals** you can extend it to at least 30 days from today without shortening a later deadline. Existing items retain their approval status.
+
 **Dashboard password.** Until a parent password exists, `/setup` only works with a one-time token:
 
 ```bash

@@ -122,7 +122,7 @@ MACROS = r"""
 {% macro rec_status(r) -%}
 <span class="chip {{ 'ok' if r.status.value == 'live' else ('bad' if r.status.value == 'withheld' else '') }}">{{ r.status.value }}</span>
 {% if r.heard_at %}<span class="chip">heard {{ r.heard_at|local }}</span>{% endif %}
-{% if r.published_at %}<span class="chip ok">published {{ r.published_at|local }}</span>{% endif %}
+{% if r.published_at %}<span class="chip">previously published {{ r.published_at|local }}</span>{% endif %}
 {%- endmacro %}
 """
 
@@ -158,8 +158,17 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 <h1>Today{% if h.today %} · {{ h.today.strftime('%a %b %d') }}{% endif %}
 {% if h.quiet %}<span class="chip">quiet hours</span>{% endif %}</h1>
 {% if h.spend and h.spend.over %}<div class="flash bad">Monthly spend cap reached: new content is paused and Zozo gets cached and evergreen content.</div>{% endif %}
+{% if h.today and h.approval_until and h.approval_until > h.today %}
+<p>Manual review for new content ends on {{ h.approval_until }}. <a href="/approvals">Extend review</a></p>
+{% else %}<p class="warn">Manual review may be off. <a href="/approvals">Check approvals</a></p>{% endif %}
 {% if h.pending_approvals %}<div class="flash">{{ h.pending_approvals }} item(s) waiting for <a href="/approvals">approval</a>.</div>{% endif %}
 <div class="grid">
+<div class="card"><h2>Box processes</h2>
+{% if h.processes %}{% for name, state in h.processes.items() %}
+<p>{{ name|capitalize }} <span class="chip {{ 'bad' if state.startswith(('disabled', 'retrying', 'paused')) }}">{{ state }}</span></p>
+{% endfor %}<p class="small muted">Restarts since supervisor startup. Check the hardware separately.</p>
+{% else %}<p class="warn">No recent supervisor report. Engine and sync status unknown.</p>{% endif %}
+</div>
 <div class="card"><h2>Today's content</h2>
 {% for row in h.content %}<div><b>{{ row.kind|capitalize }}</b>:
 {% if row.item %}{{ row.item.meta.get('title') or row.item.meta.get('letter') or row.item.meta.get('summary') or '' }}
@@ -174,6 +183,8 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% else %}<p class="muted">Unavailable.</p>{% endif %}
 </div>
 <div class="card"><h2>Messages</h2>
+{% if h.withholds is none %}<p class="warn">Withhold status unavailable.</p>
+{% elif false in h.withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish until the cloud confirms.</p>{% endif %}
 <p>Grandma-La: {% if h.grandma_live %}{{ 'new, not heard yet' if h.grandma_unheard else 'heard' }}{% else %}<span class="muted">no message</span>{% endif %}</p>
 <p>Zozo: {% if h.zozo_review %}{% if h.zozo_review.in_review %}in review, <span data-ends="{{ h.zozo_review.ends_at.isoformat() }}">{{ h.zozo_review.remaining_s|remaining }}</span>{% if h.zozo_review.paused %} (paused for quiet hours){% endif %}{% elif h.zozo_review.published %}published to Grandma-La{% elif h.zozo_review.awaiting_publish %}review over, waiting for the cloud to publish{% else %}{{ h.zozo_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
 <a class="btn" href="/recordings">Recordings</a>
@@ -217,7 +228,11 @@ Last good sync: {% if h.sync.last_ok_at %}{{ h.sync.last_ok_at|local }}{% else %
 
 APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Approvals</h1>
-{% if approval_until %}<p class="muted small">Manual approval is required until {{ approval_until }} (change it in <a href="/settings">Settings</a>).</p>{% endif %}
+{% if approval_until and approval_until > today %}<p>New content requires manual review until {{ approval_until }}. Automatic approval starts that day.</p>
+{% else %}<p class="warn">Manual review is off for new content. Check the date in <a href="/settings">Settings</a>.</p>{% endif %}
+<form method="post" action="/approvals/extend">""" + CSRF + r"""
+<button>Require review for at least 30 days from today</button></form>
+<p class="small muted">Applies to future items only. Existing approvals stay unchanged.</p>
 {% for item in items %}<div class="card" id="item-{{ item.id }}">
 <h2>{{ item.kind.value|capitalize }} <span class="small muted">{{ item.created_at|local }}{% if item.for_date %} · for {{ item.for_date }}{% endif %}</span></h2>
 {{ m.content_status(item) }}
@@ -278,13 +293,15 @@ ITEM = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Recordings</h1>
 <h2>Zozo's message to Grandma-La</h2>
+{% if withholds is none %}<p class="warn">Withhold status unavailable.</p>
+{% elif false in withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish. Refresh after sync to check confirmation.</p>{% endif %}
 {% if zozo %}<div class="card">
 <div class="small muted">Recorded {{ zozo.rec.created_at|local }}{% if zozo.rec.duration_s %} · {{ zozo.rec.duration_s|round(1) }} s{% endif %}</div>
 {{ m.media(zozo.rec.media) }}
-{% if zozo.in_review %}<p><b>In review{% if zozo.paused %} (paused for quiet hours){% endif %}:</b> <span data-ends="{{ zozo.ends_at.isoformat() }}">{{ zozo.remaining_s|remaining }}</span>. Grandma-La gets it around {{ zozo.ends_at|local }} unless you withhold it. <span class="small muted">(The review clock stops during quiet hours.)</span></p>
-{% elif zozo.published %}<p>Published to Grandma-La's line {{ zozo.rec.published_at|local }}. Withholding now unpublishes it.</p>
+{% if zozo.in_review %}<p><b>In review{% if zozo.paused %} (paused for quiet hours){% endif %}:</b> <span data-ends="{{ zozo.ends_at.isoformat() }}">{{ zozo.remaining_s|remaining }}</span>. Grandma-La gets it around {{ zozo.ends_at|local }} unless the cloud receives your request to withhold it first. <span class="small muted">(The review clock stops during quiet hours.)</span></p>
+{% elif zozo.published %}<p>Published to Grandma-La's line {{ zozo.rec.published_at|local }}. Withholding removes it from the line once the cloud confirms.</p>
 {% else %}<p>The review window is over but the cloud hasn't reported publishing it yet (it publishes outside quiet hours, once the box has synced). You can still withhold it.</p>{% endif %}
-<form method="post" action="/recordings/{{ zozo.rec.id }}/withhold" data-confirm="Withhold this message? Grandma-La won't get it.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
+<form method="post" action="/recordings/{{ zozo.rec.id }}/withhold" data-confirm="Request withholding? The message may still play or publish until the cloud confirms.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
 </div>{% else %}<p class="muted">No live message from Zozo.</p>{% endif %}
 <h2>Grandma-La's message</h2>
 {% if grandma %}<div class="card"><div class="small muted">Received {{ grandma.created_at|local }}</div>
@@ -293,7 +310,10 @@ RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% bloc
 </div>{% else %}<p class="muted">No live message from Grandma-La.</p>{% endif %}
 <h2>History</h2>
 <div class="scroll"><table><tr><th>When</th><th>Who</th><th>Status</th><th>Listen</th><th></th></tr>
-{% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ 'Zozo' if r.slot.value == 'zozo_message' else 'Grandma-La' }}</td><td>{{ m.rec_status(r) }}</td><td>{{ m.media(r.media) }}</td>
+{% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ 'Zozo' if r.slot.value == 'zozo_message' else 'Grandma-La' }}</td><td>{{ m.rec_status(r) }}
+{% if r.slot.value == 'zozo_message' and (r.status.value == 'withheld' or (withholds and r.id in withholds)) %}
+{% if withholds and r.id in withholds %}{% if withholds[r.id] %}<span class="chip ok">Cloud confirmed withholding</span>{% else %}<span class="chip bad">Withholding pending</span>{% endif %}
+{% else %}<span class="chip">Cloud confirmation unavailable</span>{% endif %}{% endif %}</td><td>{{ m.media(r.media) }}</td>
 <td>{% if r.status.value != 'withheld' %}<form method="post" action="/recordings/{{ r.id }}/withhold" data-confirm="Withhold this recording?">""" + CSRF + r"""<button class="danger">Withhold</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">No recordings yet.</td></tr>{% endfor %}</table></div>
 {% endblock %}"""
@@ -352,7 +372,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <h2>Cloud</h2>
 <label for="sc">Monthly spend cap (USD)</label><input id="sc" type="number" name="spend_cap_usd" min="0" step="0.5" value="{{ f.spend_cap_usd }}" required>
 <label for="rd">Review delay for Zozo's messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
-<label for="au">New content needs approval until (empty = never)</label><input id="au" type="date" name="approval_required_until" value="{{ f.approval_required_until }}">
+<label for="au">Automatic approval starts on (blank turns off manual review)</label><input id="au" type="date" name="approval_required_until" value="{{ f.approval_required_until }}">
 <p><button class="primary">Save settings</button></p></form>
 <form method="post" action="/settings/password" class="card">""" + CSRF + r"""
 <h2>Change password</h2>

@@ -827,3 +827,36 @@ def test_signal_shutdown_forwards_waits_and_kills_stragglers(tmp_path, sig):
         os.kill(pid, 0)  # the one ignoring SIGTERM was killed
     assert "stubborn did not stop" in out and "polite: polite up" in out
     assert "supervisor: stopped" in out
+
+
+def test_nightly_off_blocks_catchup_and_scheduled_runs(tmp_path):
+    assert not Settings.from_env({"ZOZOBOX_NIGHTLY_AT": "off"}).nightly_enabled
+    noon = Settings.from_env({"ZOZOBOX_NIGHTLY_AT": "12:00"})
+    assert noon.nightly_enabled and noon.nightly_at == (12, 0)
+    h = Harness(tmp_path, nightly_enabled=False, mood_first_s=1e6, bootstrap_first_s=1e6)
+    h.sup.start()
+    h.sup.first_check_done = True
+    h.advance(86400)
+    h.sup.step()
+    assert "nightly paused" in h.sup.plan()
+    assert not h.started("nightly")
+    h.sup.s.nightly_enabled = True
+    h.sup.step()
+    assert h.started("nightly")
+
+
+def test_process_report_tracks_restarts_and_missing_cloud_config(tmp_path):
+    h = Harness(tmp_path, env={})
+    h.sup.start()
+    path = h.sup.s.data_dir / "supervisor-status.json"
+    first = json.loads(path.read_text())
+    assert first["services"]["engine"].startswith("running")
+    assert first["services"]["sync"] == first["services"]["nightly"] == "disabled"
+    h.sup.services["engine"].proc.rc = 1
+    h.sup.step()
+    assert json.loads(path.read_text())["services"]["engine"].startswith("retrying")
+    h.advance(31)
+    h.sup.step()
+    current = json.loads(path.read_text())
+    assert current["at"] != first["at"]
+    assert current["services"]["engine"].startswith("running · 1 restart")

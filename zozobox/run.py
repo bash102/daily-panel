@@ -72,7 +72,7 @@ nothing is ever written into the git-deploy clone.
 Other env knobs: ZOZOBOX_DASHBOARD_HOST (127.0.0.1), ZOZOBOX_DASHBOARD_PORT
 (8791), ZOZOBOX_DASHBOARD_PRINTER (brother), ZOZOBOX_DASHBOARD_SECURE_COOKIES
 (1: the dashboard is only reached over HTTPS through tailscale serve),
-ZOZOBOX_NIGHTLY_AT (02:30), ZOZOBOX_TZ (IANA zone for the nightly time;
+ZOZOBOX_NIGHTLY_AT (02:30, or off), ZOZOBOX_TZ (IANA zone for the nightly time;
 default the system time zone), ZOZOBOX_JOB_MEMORY_MB (256),
 ZOZOBOX_REQUIRE_TIME_SYNC (1).
 
@@ -133,6 +133,7 @@ class Settings:
     dashboard_printer: str = "brother"
     secure_cookies: bool = True
     nightly_at: tuple[int, int] = (2, 30)
+    nightly_enabled: bool = True
     tz: tzinfo | None = None  # None = the system time zone
     mood_first_s: float = 300.0
     mood_every_s: float = 3600.0
@@ -165,7 +166,9 @@ class Settings:
             s.dashboard_port = int(env["ZOZOBOX_DASHBOARD_PORT"])
         s.dashboard_printer = env.get("ZOZOBOX_DASHBOARD_PRINTER") or s.dashboard_printer
         s.secure_cookies = _truthy(env.get("ZOZOBOX_DASHBOARD_SECURE_COOKIES"), True)
-        if env.get("ZOZOBOX_NIGHTLY_AT"):
+        if env.get("ZOZOBOX_NIGHTLY_AT", "").strip().lower() == "off":
+            s.nightly_enabled = False
+        elif env.get("ZOZOBOX_NIGHTLY_AT"):
             hh, _, mm = env["ZOZOBOX_NIGHTLY_AT"].partition(":")
             h, m = int(hh), int(mm or 0)
             if not (0 <= h < 24 and 0 <= m < 60):
@@ -472,6 +475,8 @@ class Supervisor:
         self.code_at_start: str | None = None
         self._code_change_logged = False
         self.bootstrap_wanted = False
+        self._last_report = None
+        self._next_report = 0.0
         self._held_logged: set[str] = set()
         self.ionice = shutil.which("ionice") if settings.job_ionice else None
 
@@ -675,6 +680,34 @@ class Supervisor:
             self._check_service(svc, now)
         self._check_jobs(now)
         self._schedule(now)
+        self._report(now)
+
+    def _report(self, now: float) -> None:
+        """Publish process state on changes and every 30 s. Never include env or argv."""
+        status = {}
+        for name in ("engine", "sync"):
+            svc = self.services.get(name)
+            if svc is None:
+                status[name] = "disabled"
+            else:
+                state = "running" if svc.proc else ("retrying" if svc.failures or svc.restarts else "starting")
+                status[name] = f"{state} · {svc.restarts} restarts"
+        h, m = self.s.nightly_at
+        status["nightly"] = ("paused" if not self.s.nightly_enabled else
+                             "disabled" if "nightly" in self.skipped else
+                             "running" if "nightly" in self.jobs else
+                             f"scheduled {h:02d}:{m:02d} {self.s.tz or 'system local'}")
+        if status == self._last_report and now < self._next_report:
+            return
+        self._next_report = now + 30
+        self._last_report = status
+        path = self.s.data_dir / "supervisor-status.json"
+        try:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"at": self.now().isoformat(), "services": status}))
+            tmp.replace(path)
+        except OSError as exc:
+            log.warning("supervisor: cannot report process state: %s", exc)
 
     def _check_service(self, svc: Service, now: float) -> None:
         name = svc.spec.name
@@ -826,7 +859,7 @@ class Supervisor:
         time_ok = self.time_ok()
         # The first phrases check (and a bootstrap it starts) goes before a
         # catch-up nightly run.
-        if time_ok and self.first_check_done and nightly_due(
+        if self.s.nightly_enabled and time_ok and self.first_check_done and nightly_due(
                 self.now(), self._state_time("nightly_last"), self.s.nightly_at, self.s.tz):
             slot = last_scheduled(self.now(), self.s.nightly_at, self.s.tz)
             if self._held_back("nightly", slot):
@@ -910,6 +943,9 @@ class Supervisor:
             lines.append(f"job {name}: {what}")
         if "sync" in self.skipped:
             lines.append(f"child sync: skipped ({self.skipped['sync']})")
+        if not self.s.nightly_enabled:
+            lines.append("nightly paused (ZOZOBOX_NIGHTLY_AT=off)")
+            return "\n".join(lines)
         h, m = self.s.nightly_at
         lines.append(f"nightly at {h:02d}:{m:02d} "
                      f"{getattr(self.s.tz, 'key', None) or 'system local time'}")

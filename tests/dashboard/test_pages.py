@@ -654,3 +654,44 @@ def test_effective_publish_at_unit():
     assert effective_publish_at(at(2026, 3, 10, 20, 0), 0, q, ny) == at(2026, 3, 11, 7, 0)
     # DST spring-forward night (Mar 8 2026): still 07:00 local + remainder
     assert effective_publish_at(at(2026, 3, 7, 22, 0), 1800, q, ny) == at(2026, 3, 8, 7, 30)
+
+
+def test_withhold_confirmation_tracks_delivery(dash, client, items):
+    rid = items["zozo"].id
+    client.post(f"/recordings/{rid}/withhold")
+    item = next(i for i in dash.store.outbox.pending() if i.remote_key.endswith("-withhold.json"))
+    assert "Withholding pending" in client.get("/").text
+    assert "Withholding pending" in client.get("/recordings").text
+    dash.store.outbox.mark_failed(item.id, "offline")
+    assert "Cloud confirmed withholding" not in client.get("/recordings").text
+    dash.store.outbox.mark_done(item.id)
+    assert "Cloud confirmed withholding" in client.get("/recordings").text
+    assert "Withholding pending" not in client.get("/").text
+    dash.store.outbox.prune_done(older_than=timedelta(seconds=-1))
+    assert "Cloud confirmation unavailable" in client.get("/recordings").text
+
+
+def test_extend_review_only_moves_deadline_forward(dash, client):
+    settings = dash.store.settings
+    today = dash.store.box_day()
+    settings.approval_required_until = today
+    assert "Manual review is off" in client.get("/approvals").text
+    assert client.post("/approvals/extend", token="bad").status_code == 403
+    assert settings.approval_required_until == today
+    assert client.post("/approvals/extend", page="/approvals").status_code == 303
+    assert settings.approval_required_until == today + timedelta(days=30)
+    settings.approval_required_until = today + timedelta(days=90)
+    client.post("/approvals/extend")
+    assert settings.approval_required_until == today + timedelta(days=90)
+
+
+def test_stale_supervisor_data_is_not_shown_as_current(dash, client):
+    import json
+    path = dash.store.data_dir / "supervisor-status.json"
+    path.write_text(json.dumps({"at": dash.clock().isoformat(), "services": {
+        "engine": "retrying · 2 restarts", "sync": "disabled", "nightly": "paused"}}))
+    assert "retrying · 2 restarts" in client.get("/").text
+    dash.clock.advance(seconds=91)
+    assert "No recent supervisor report" in client.get("/").text
+    path.write_text("{")
+    assert "No recent supervisor report" in client.get("/").text
