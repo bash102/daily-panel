@@ -31,7 +31,7 @@ Parts for one Zozo's button box. Links are examples, not endorsements; any part 
 | Native Union POP Phone (USB-C) | 1 | Amazon ASIN [B0FK5BQ9YK](https://www.amazon.com/dp/B0FK5BQ9YK). Handset: earpiece and mic in one USB audio device (card `Phone`). Cord shortened or held to **30 cm max**. |
 | USB-C (female) to USB-A (male) adapter | 1 | For the POP Phone. |
 | Amplifier, externally powered | 1 | Fed from the Pi's 3.5 mm jack (card `Headphones`). Its gain knob is **set once and taped** (it is after every software cap; BRINGUP "Volume math"). |
-| Speaker | 1 | Box speaker for chimes and speech. |
+| Speaker | 1 | Amazon ASIN [B0D45JF1JR](https://www.amazon.com/dp/B0D45JF1JR) (the one in this box). Box speaker for chimes and speech. |
 | 3.5 mm stereo cable | 1 | Pi jack to amp input. Keep the contacts clean (an oxidized plug caused hiss at bring-up) and strain-relieve it. A right-angle plug resists being knocked loose. |
 | *(Optional)* 3.5 mm ground-loop isolator | 1 | Only if hum returns. |
 | *(Optional)* USB audio DAC | 1 | Only if the Pi jack's hiss is too much (cleaner and louder; BRINGUP step 14). |
