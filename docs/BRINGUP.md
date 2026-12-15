@@ -14,7 +14,7 @@ The `cd` and `LG_WD` matter: gpiozero's lgpio pin factory writes small notificat
 
 ## 1. Wiring (SPEC 1, 1.1)
 
-Power the Pi off before you wire anything. "Pin" means the **physical header pin number** (1-40). "GPIO" means the BCM number the software uses (`[buttons].pins`).
+Parts: [BOM.md](BOM.md). Power the Pi off before you wire anything. "Pin" means the **physical header pin number** (1-40). "GPIO" means the BCM number the software uses (`[buttons].pins`).
 
 ### 1.0 Panel: cutting the button holes
 
