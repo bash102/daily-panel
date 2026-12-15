@@ -56,6 +56,7 @@ The LED terminals on each lamp holder are separate from the switch. They are pol
 | PCA9685 **SDA / SCL** | Pi **pin 3 (GPIO 2) / pin 5 (GPIO 3)** |
 | PCA9685 **V+** and every LED **+** (anode) | **5 V**, Pi pin 2 or 4 |
 | Each LED **−** (cathode) | the PCA9685 **PWM pin** of its channel: red **0**, green **1**, blue **2**, yellow **3** (`[leds].channels`) |
+| PCA9685 **OE** (output enable, active-low) | **Leave unconnected.** The Adafruit #815 pulls it low, so the outputs are on; the software dims and turns the LEDs off over I2C and never uses OE. Only on a board without that pull-down: tie OE to GND. Never tie it high: that keeps every LED off and looks like a wiring fault. |
 
 - Use the PWM pin of each channel's 3-pin column, not V+ or GND. That line has the board's **220 Ω series resistor**; check that yours has one.
 - The outputs sink current in open-drain mode (`[leds] open_drain`). They tolerate 5.5 V, so the anodes must be on **5 V, never 12 V**.
@@ -87,7 +88,7 @@ The 12 V arcade buttons have a built-in resistor of about 460 Ω. At 12 V that g
 
 - [ ] Panel cut from the stencil; buttons and the anti-rotation pins seated; colours as marked.
 - [ ] **Buttons:** NO to GPIO 17/27/22/23 (pins 11/13/15/16), COM to GND. No pull resistors.
-- [ ] **PCA9685:** VCC to 3.3 V (pin 1), GND common, SDA pin 3, SCL pin 5, V+ to 5 V.
+- [ ] **PCA9685:** VCC to 3.3 V (pin 1), GND common, SDA pin 3, SCL pin 5, V+ to 5 V, OE left open.
 - [ ] **LEDs:** anodes to 5 V, cathodes to PWM 0/1/2/3. Built-in button resistors bridged (or sized as in 1.3).
 - [ ] **I2C check:** `sudo i2cdetect -y 1` shows `40`. If not, check VCC, SDA/SCL and that I2C is enabled.
 - [ ] **USB:** the handset and the QL-800 are plugged in; the printer has its own power adapter.
