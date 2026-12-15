@@ -55,7 +55,7 @@ Parts for one Zozo's button box. Links are examples, not endorsements; any part 
 
 | Tool | Used for |
 |---|---|
-| **Ratcheting crimper for insulated terminals** | Spade (quick-disconnect) terminals. Use the die colour that matches the terminal's sleeve: red = 22-18 AWG. Give each crimp a firm tug test. (Crimping your own Dupont pins needs a separate Dupont crimper; ready-made jumpers avoid it.) |
+| **Crimper for insulated terminals** (dedicated, e.g. Amazon ASIN [B0GFDXJS3R](https://www.amazon.com/dp/B0GFDXJS3R); a ratcheting one gives the most even crimps) | Spade (quick-disconnect) terminals. Use the die colour that matches the terminal's sleeve: red = 22-18 AWG. Give each crimp a firm tug test. (Crimping your own Dupont pins needs a separate Dupont crimper; ready-made jumpers avoid it.) |
 | **Wire strippers**, 20-24 AWG | Stripping hook-up wire and the cut ends of Dupont jumpers (about 6 mm for spades). |
 | **Hot air gun** | Shrinking heat-shrink over the bridged LED resistors and soldered joints. Keep it off the plastic buttons, the case and the boards. |
 | **Hot glue gun** | Securing Dupont plugs on the breakout, strain relief for wire bundles, the 3.5 mm plug and the handset cord. Not on the Pi's CPU side of the Flirc case or anything that gets hot. Hot glue peels off cleanly if a wire has to move. |
