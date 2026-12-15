@@ -27,6 +27,9 @@ blue = "story"
 [leds]
 # PCA9685 channel per button LED (cathode on the PWM pin, SPEC 1.1).
 channels = { red = 0, green = 1, blue = 2, yellow = 3 }
+# PCA9685 address: 0x40 with all A0-A5 jumpers open (intended). Bridged jumpers add
+# A0 +1, A1 +2, A2 +4, A3 +8, A4 +16, A5 +32. Set it here in ~/.config/zozobox/box.toml
+# (docs/BRINGUP.md 1.2, "PCA9685 I2C address").
 # i2c_address = 0x40
 # Open-drain + inverted: duty cycle == LED on-time. If brightness comes out
 # backwards in bring-up (bright when it should be dim), flip invert.

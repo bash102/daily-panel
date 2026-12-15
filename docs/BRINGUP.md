@@ -61,6 +61,29 @@ The LED terminals on each lamp holder are separate from the switch. They are pol
 - Use the PWM pin of each channel's 3-pin column, not V+ or GND. That line has the board's **220 Ω series resistor**; check that yours has one.
 - The outputs sink current in open-drain mode (`[leds] open_drain`). They tolerate 5.5 V, so the anodes must be on **5 V, never 12 V**.
 
+#### PCA9685 I2C address (A0-A5 jumpers)
+
+**Intended: all six address jumpers open, address `0x40`.** That is the board's default and the software's default, and nothing else on this Pi's I2C bus uses it.
+
+The Adafruit #815 has six solder jumpers marked **A0-A5**. Each one you bridge adds to the base address `0x40`:
+
+| Jumper | A0 | A1 | A2 | A3 | A4 | A5 |
+|---|---|---|---|---|---|---|
+| Adds | +1 | +2 | +4 | +8 | +16 | +32 |
+
+For example, bridging A0 gives `0x41`, and A0 + A2 gives `0x45`. Don't pick `0x70`: the PCA9685 also answers on `0x70` as its "All Call" address. That is also why `i2cdetect` often shows **`70` next to `40`**, which is normal.
+
+**If you change the address, change one config value:** `[leds] i2c_address` in **`~/.config/zozobox/box.toml` on the Pi** (the per-box config; the repo's `deploy/box.toml.example` is only the template, and editing it changes nothing on the box). Then:
+
+```bash
+nano ~/.config/zozobox/box.toml          # under [leds]:  i2c_address = 0x41  (hex is fine in TOML)
+sudo i2cdetect -y 1                       # the new address must show up
+~/apps/daily-panel/.venv/bin/python -m zozobox.app --check-config
+sudo systemctl restart app-zozobox        # the engine and `bench leds` read the same value
+```
+
+If the address in `box.toml` doesn't match the jumpers, the engine logs `leds: init failed (ValueError: No I2C device at address: 0x..)` and keeps retrying every 30 s. The buttons and audio keep working.
+
 ### 1.3 LED current: include the forward voltage
 
 `I = (5 V − Vf − V_out) / (R_button + 220 Ω)`
@@ -90,7 +113,7 @@ The 12 V arcade buttons have a built-in resistor of about 460 Ω. At 12 V that g
 - [ ] **Buttons:** NO to GPIO 17/27/22/23 (pins 11/13/15/16), COM to GND. No pull resistors.
 - [ ] **PCA9685:** VCC to 3.3 V (pin 1), GND common, SDA pin 3, SCL pin 5, V+ to 5 V, OE left open.
 - [ ] **LEDs:** anodes to 5 V, cathodes to PWM 0/1/2/3. Built-in button resistors bridged (or sized as in 1.3).
-- [ ] **I2C check:** `sudo i2cdetect -y 1` shows `40`. If not, check VCC, SDA/SCL and that I2C is enabled.
+- [ ] **I2C check:** `sudo i2cdetect -y 1` shows `40` (and usually `70`, the All Call address). If not, check VCC, SDA/SCL, the A0-A5 jumpers (all open) and that I2C is enabled.
 - [ ] **USB:** the handset and the QL-800 are plugged in; the printer has its own power adapter.
 - [ ] **Speaker:** the Pi's 3.5 mm jack goes to the external amp (its gain knob taped, step 5). The plug must be clean and strain-relieved (see the bring-up log).
 - [ ] **Handset cord:** at most 30 cm, with strain relief.
