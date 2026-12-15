@@ -28,7 +28,7 @@ Parts: [BOM.md](BOM.md). Power the Pi off before you wire anything. "Pin" means 
 
 ### 1.1 Buttons (switches)
 
-Each arcade button has a microswitch with three terminals: **COM**, **NO** (normally open) and **NC** (normally closed). Use **COM and NO**; leave NC empty.
+Each arcade button (uxcell 60 mm, [BOM](BOM.md)) has a microswitch with three terminals: **COM**, **NO** (normally open) and **NC** (normally closed). Use **COM and NO**; leave NC empty. All tabs, switch and LED, take **4.8 mm (0.187") insulated female spades**.
 
 | Button | NO goes to | COM goes to |
 |---|---|---|
