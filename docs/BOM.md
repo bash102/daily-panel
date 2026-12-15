@@ -11,6 +11,7 @@ Parts for one Zozo's button box. Links are examples, not endorsements; any part 
 | GPIO breakout + 40-pin ribbon | 1 set | **Quluxe "RPi GPIO Breakout Expansion Board + Ribbon Cable, T-type"**, 2 sets, Amazon ASIN [B08D3S6FGH](https://www.amazon.com/dp/B08D3S6FGH). Brings the 40 header pins out of the case to a board inside the box. It is a **breakout, not an I/O expander**: it adds no pins, and none are needed (the buttons use 4 GPIOs, the LEDs go through the PCA9685). Its pins are male, labelled with BCM numbers: connect with female Dupont jumpers (below). A 40-pin **screw-terminal** breakout is a sturdier alternative for a slapped box. |
 | microSD card | 1 | 16 GB or more, A1/A2 class. |
 | Power supply | 1 | **5.1 V, 3-4 A** for the Pi and the LED driver (SPEC §1). The printer has its own adapter. |
+| *(Optional)* USB Wi-Fi adapter | 1 | E.g. Amazon ASIN [B07P6N2TZH](https://www.amazon.com/dp/B07P6N2TZH). For an older Pi whose onboard Wi-Fi drops out. `raspberryfly` uses a **TP-Link Archer T3U (RTL8812BU)** as `wlan1`, preferred over the onboard `wlan0`, which stays as a backup; the kernel (Debian 13, 6.18) drives it without extra packages. Check that the chipset has a Linux driver before buying another model. |
 
 ## Buttons and LEDs
 
