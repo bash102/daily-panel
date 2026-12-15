@@ -7,6 +7,7 @@ problem in one table never takes the whole dashboard down.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 from collections import Counter, defaultdict
@@ -238,6 +239,36 @@ def sync_info(store: Store) -> SyncInfo:
     return SyncInfo(run, ok, online, err, stale, run is None and ok is None)
 
 
+def process_status(store: Store) -> dict[str, str] | None:
+    """Discard old reports, including after clock corrections."""
+    path = store.data_dir / "supervisor-status.json"
+    try:
+        report = json.loads(path.read_text())
+        age = (store.now() - datetime.fromisoformat(report["at"])).total_seconds()
+        services = report["services"]
+        if 0 <= age <= 90 and all(isinstance(services[k], str) for k in ("engine", "sync", "nightly")):
+            return {k: services[k] for k in ("engine", "sync", "nightly")}
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
+def withhold_status(store: Store) -> dict[str, bool]:
+    """Latest command per parent-withheld reply. Absence (including pruned
+    history) is unknown. Sync also sends withholds on its own, to cancel a
+    superseded reply the cloud still holds as pending; that recording stays
+    `superseded` (a parent withhold makes it `withheld`), so it is left out
+    here and never shows as a parent's pending withhold."""
+    rows = store.db.query(
+        "SELECT o.remote_key, o.status FROM outbox o JOIN recordings r "
+        "ON o.remote_key = 'control/zozo/' || r.id || '-withhold.json' "
+        "WHERE o.remote_key GLOB 'control/zozo/*-withhold.json' AND r.status = ? ORDER BY o.id",
+        (RecStatus.WITHHELD.value,),
+    )
+    return {r["remote_key"][len("control/zozo/"):-len("-withhold.json")]: r["status"] == "done"
+            for r in rows}
+
+
 # -- home ---------------------------------------------------------------------
 
 
@@ -254,6 +285,10 @@ class Home:
     zozo_review: ReviewInfo | None = None
     outbox: Any = None
     sync: SyncInfo | None = None
+    withholds: dict[str, bool] | None = None
+    processes: dict[str, str] | None = None
+    approval_until: date | None = None
+    approval_unknown: bool = False  # the deadline (or the box day) could not be read
     disk: dict[str, int] | None = None
     spend: Spend | None = None
     safety_events: list[Event] = field(default_factory=list)
@@ -282,6 +317,12 @@ def home(store: Store) -> Home:
                          "zozo message")
     h.outbox = safe(store.outbox.stats, None, "outbox")
     h.sync = safe(lambda: sync_info(store), None, "sync status")
+    h.processes = process_status(store)
+    _err = object()
+    until = safe(lambda: store.settings.approval_required_until, _err, "approval deadline")
+    h.approval_unknown = until is _err or h.today is None
+    h.approval_until = None if until is _err else until
+    h.withholds = safe(lambda: withhold_status(store), None, "withholds")
     h.disk = safe(store.disk_usage, None, "disk usage")
     h.spend = safe(lambda: spend(store), None, "spend")
     since = store.now() - timedelta(days=14)

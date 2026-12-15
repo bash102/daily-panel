@@ -1,6 +1,15 @@
 # Hardware bring-up checklist (M11)
 
-This checklist is for the owner, at the real box, after [DEPLOY.md](DEPLOY.md) steps 1 to 8. Work through it in order and tick each box. Run every command as the pi-ops service user (the user that owns `~/apps/daily-panel`). Whenever a step changes `~/.config/zozobox/box.toml`, run `~/apps/daily-panel/.venv/bin/python -m zozobox.app --check-config`, then `sudo systemctl restart app-zozobox`.
+This checklist is for the owner, at the real box, after [DEPLOY.md](DEPLOY.md) steps 1 to 8. Work through it in order and tick each box. Run every command as the pi-ops service user (the user that owns `~/apps/daily-panel`). Whenever a step changes `~/.config/zozobox/box.toml`, run `~/apps/daily-panel/.venv/bin/python -m zozobox.app --check-config`, leave the service stopped during bench tests, then run `sudo systemctl restart app-zozobox` when ready for integrated testing.
+
+### Before stopping the service
+
+- [ ] Use an adult tester and harmless sample audio. Keep the child away from both outputs until the enclosure, cord restraint and sound measurements pass. Never calibrate against a person's ear.
+- [ ] Record the deployed revision with `git -C ~/apps/daily-panel rev-parse --short HEAD`. Note the original settings so you can restore them. Keep PINs, tokens and recordings out of the test log.
+- [ ] Check `ZOZOBOX_NIGHTLY_AT` in `~/.config/zozobox/env`. On the updated supervisor, `off` pauses nightly runs and catch-up. **12:00 schedules noon.** Removing the override restores 02:30. A change takes effect on service restart. Bootstrap and mood jobs can still run.
+- [ ] Before creating new content, open **Approvals** and confirm the date. The 30 days start when the store is created. Use **Require review for at least 30 days from today** on the first day of actual use. Check automatically approved material already in the archive and withhold unsuitable items before use.
+
+### Stop for bench tests
 
 Stop the box before you use the bench tool, because the engine owns the pins and the audio devices. `app-zozobox` is one unit for the engine, the dashboard and sync, so they all stop; start it again when you are done (`sudo systemctl start app-zozobox`). A deploy while it is stopped would start it again, so hold deploys for the session:
 
@@ -210,6 +219,7 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 - [ ] Measure the earpiece. If it is louder than 80 dBA, first lower `max_dB` in the handset softvol block of `/etc/asound.conf` (the hard cap, in 3 dB steps), then fine-tune `[audio.handset].max_fraction`. Repeat until the peak is 80 dBA or less.
 - [ ] Do the same for the speaker: `[audio.speaker].max_fraction` and the speaker `max_dB`.
 - [ ] Check that a wrong card name means silence, not loud audio: temporarily misspell `mixer_control`, and `bench audio` should refuse to play on that output. Then restore it.
+- [ ] At maximum dashboard volume, repeat with the click, beep, a loud message and simultaneous playback. Record the loudest reading for each output, meter setting, distance and amp position. Use a suitable earpiece coupler or get a qualified measurement if the meter cannot measure the handset reliably. Stop if either exceeds the project limit or the measurements are uncertain. Recheck after reboot and any amp or audio changes.
 - [ ] Run `sudo alsactl store` once more. Write the final numbers into `box.toml` and keep a note of the meter readings.
 
 ## 6. Microphone threshold
@@ -232,6 +242,7 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 ## 8. Engine end-to-end
 
 - [ ] `sudo systemctl start app-zozobox`, then `journalctl -u app-zozobox -g "engine ready"`. The output should say `leds=ok, buttons=ok, audio=ok, printer=ok, mood_classifier=ok`. Anything `failed` is named, with its reason.
+- [ ] Refresh **Home → Box processes** twice a minute apart. Confirm engine and sync are running with stable restart counts and the expected nightly schedule. Check **Sync** for a fresh successful pass. A green `/healthz` only proves the web app responds. Investigate missing reports, retries or growing counts in `journalctl -u app-zozobox --since "10 minutes ago"`.
 - [ ] Every accepted press clicks on the box speaker.
 - [ ] Print goes through the rotation letter → weather → mood → coloring, and each prints once. A fifth press replays the audio with no card. The Print LED is bright until all four have printed.
 - [ ] **Mood:** answer "happy", and you hear "You feel happy!" and get the happy face. Stay silent, and you get four faces. Unplug the network and answer: you get four faces, and within the hour the supervisor's mood reprocess job labels the take (`journalctl -u app-zozobox -g '^mood:'`).
@@ -246,11 +257,20 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 - [ ] Say something and press Grandma to stop. The dashboard shows Zozo's reply with its review countdown.
 - [ ] Delete one reply during the window and check it is never published. Let another run out: grandma gets a text. She calls, presses 1, and hears it.
 
+### 9.1 Replacement and withdrawal under interrupted sync
+
+Coordinate with the SMS recipient. Use distinct, harmless adult test phrases. Allow a full review window plus two five-minute Worker cycles outside quiet hours for each negative check. Note the previous published phrase so you can recognise it.
+
+- [ ] With sync working, record A and wait for upload. While it is still pending, replace it with B and withhold B before the next sync. Refresh **Recordings** until the cloud confirms withdrawal. Check that neither A nor B generates a text or plays on the line.
+- [ ] Repeat with the Pi's internet disconnected before recording A. Wait through a sync attempt, replace A with B and withhold B. Use the local dashboard if available, or restore connectivity and withhold B promptly during review. Confirm A stays archived and neither reply publishes. Repeat once without withholding B and verify exactly one text and playback of B.
+- [ ] While the Pi is offline but the dashboard remains reachable, check **Withholding pending**. Restore connectivity well before review ends. Refresh until **Cloud confirmed withholding** appears. If sync is unavailable the Worker can still publish a previously uploaded reply. Confirmation cannot recall an earlier text or playback.
+
 ## 10. Sync
 
 - [ ] `journalctl -u app-zozobox -g '^sync:' -f` shows no errors (sync only logs warnings and errors). The dashboard shows the sync status as online.
 - [ ] Prints, Zozo's recordings and mood takes appear in the R2 bucket under `prints/`, `recordings/zozo/` and `mood/`.
 - [ ] Pull the network for 10 minutes, use the box, then reconnect. The outbox drains, and nothing is lost.
+- [ ] Before testing poweroff, arrange downtime for the other apps on this Pi. Have an administrator run `sudo visudo -cf /etc/sudoers.d/zozobox-poweroff` and verify the rule names the service user and only the intended poweroff command.
 - [ ] Hold red and yellow for 5 s while online. You hear two beeps, the LEDs blink, and the Pi powers off cleanly. Offline (or with sync not running for more than 5 minutes, for example while the cloud values in the env file are placeholders), you hear one beep.
 
 ## 11. First-month approvals
@@ -272,14 +292,21 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 - [ ] Slap during each experience: during a print (the card still prints, or the next press replays), during the grandma recording (the reply is saved and the slapped button starts), and during the mood question.
 - [ ] Yank the handset cord gently and knock the box: nothing comes loose, and the cord holds.
 - [ ] Knock the box while speech plays on the speaker: no crackle or hiss bursts from the 3.5 mm plug. It needs strain relief (a cable tie, or a right-angle plug); an oxidized or loose contact makes hiss and hum.
-- [ ] Pull the power plug while it is playing, then plug it back in. The box boots, the engine starts, and the data is intact: yesterday's prints and messages are still on the dashboard.
+- [ ] Reboot cleanly on the shared Pi. Reserve sudden power-loss tests for an isolated spare image with recoverable test data. Confirm startup, retained prints and messages, and recovery of any pending transfers.
 - [ ] Afterwards, `journalctl -u app-zozobox -g '^engine:.*(Traceback|ERROR)'` shows nothing unexpected. Note anything odd in docs/PLAN.md.
+
+## 13.1 Overnight and 48–72 hour trial
+
+- [ ] Restore the intended nightly time, time zone, quiet hours, review delay and calibrated volume. Confirm the Pi clock is synchronized with `timedatectl`. Restart the service after env changes. Check the schedule on Home. Enabling nightly can trigger catch-up immediately.
+- [ ] Serve a story and a print item, leave another item unused and let the scheduled job run. In the morning check `journalctl -u app-zozobox --since yesterday -g 'nightly|MemoryError|oom|exited'`, pending approvals, spend and the unused item's carry-over. Approve and actually play and print the new items. Verify the printer also handles a dashboard reprint.
+- [ ] After nightly generation and mood processing, record `systemctl show app-zozobox -p MemoryPeak -p MemoryCurrent -p NRestarts`. Compare the peak with the 450M limit and the 25% headroom target in DEPLOY step 1. Investigate restarts or memory failures before handoff.
+- [ ] Over 48–72 hours include a clean reboot, an offline period, two quiet-hour transitions and repeated use. Verify fresh sync, no duplicate notifications or prints, preserved history and stable restart counts after each recovery. Log the revision, dates, readings and failures.
 
 When everything here is ticked, set M11 to done in [PLAN.md](PLAN.md). Remember to resume deploys if you paused them (`git-deploy resume daily-panel`).
 
 ## 14. Sound design: revisit later
 
-The bring-up settings were chosen by ear to get the box working. Come back to these once Zozo has used it for a few weeks:
+Step 5 must pass before use. Recheck the measurements after any audio change. Revisit the remaining sound preferences after a few weeks of use.
 
 - [ ] **dBA check, both outputs** (step 5), with a meter. The handset (`max_fraction 0.84`) and the speaker (taped amp knob) were set by ear; at most 80 dBA is still required.
 - [ ] **Speaker noise.** If hiss is noticeable in a quiet room at night, fit a USB DAC (cleaner and louder than the Pi jack, so the amp knob can come down); for hum, a 3.5 mm ground-loop isolator. Then redo the speaker settings in "Volume math".
@@ -305,6 +332,6 @@ What was found and changed on the real Pi. Owner-side values that are not in the
 - **Deploy:** `git-deploy install daily-panel` took 2 min 26 s, with MemoryPeak about 106 MiB at idle. The GitHub webhook returned 200 on a push to `main` and redeployed in 11 s. Its 403s are expected: GitHub's `ping` and pushes to other branches (including the branch deletion after a merge) fail pi-ops' trigger rule, which accepts only a signed push to `refs/heads/main`. `[audio] default_volume` was ignored, because the store's built-in 0.7 won (fixed in PR #4). Note that **saving the dashboard Settings page stores every field**, the volume included.
 - **Cloud:** the account had no workers.dev subdomain, and wrangler's OAuth token cannot create one: the API returns `Authentication error`, so it has to be made in the dashboard. Worker: `https://zozobox.bz-xb732zz.workers.dev`. `BOX_TOKEN` was generated on the Pi and piped into `wrangler secret put`, so it was never displayed. `PARENT_NUMBER` now takes two parents, comma-separated.
 - **Twilio:** the first calls rang, or gave a busy tone, and **never reached the worker** (no `/twilio/*` in `wrangler tail`), because the number's voice webhook had not been saved. After **Configure → Voice → A call comes in: Webhook, `…/twilio/voice`, HTTP POST → Save configuration** (look for the green banner), the full flow worked: voice → pin → menu → recorded → recording-status → R2, and the Pi had the 4 s message `live` about 30 s after hang-up. Debug tip: run `npx wrangler tail zozobox --format pretty` while calling. No `/twilio/voice` line means the problem is on Twilio's side.
-- **Voice:** the first bootstrap (exit 0, 905 s, $0.38, box MemoryPeak 336 MiB under the 450M cap) used coral with "a little slowly ... calm", which sounded slow and flat, with praise falling where it should lift; "Night night" was also mispronounced. Auditions went on the dashboard's Approvals page as pending takes (approve one per phrase; the newest approved take wins): 10 voices (coral, nova, marin, alloy, ash, ballad, cedar, sage, shimmer, verse), then three preschool-teacher styles for marin and ash. **Chosen: marin, mostly "sing-song" with a little "extra-expressive"** (`openai_media.DEFAULT_VOICE*`). The sleeping line has its own soft lullaby style (`evergreen.PHRASE_VOICE_INSTRUCTIONS`) and is spelled "Night-night!". "Grandma-La" beat "Grandmala". After a voice change, re-record everything with `python -m zozobox.content bootstrap --force --force-evergreen-audio --force-soundboard` (about $0.13; every phrase then waits for approval again). The nightly run was paused (`ZOZOBOX_NIGHTLY_AT=12:00` in the env file) so it would not record in the old voice.
+- **Voice:** the first bootstrap (exit 0, 905 s, $0.38, box MemoryPeak 336 MiB under the 450M cap) used coral with "a little slowly ... calm", which sounded slow and flat, with praise falling where it should lift; "Night night" was also mispronounced. Auditions went on the dashboard's Approvals page as pending takes (approve one per phrase; the newest approved take wins): 10 voices (coral, nova, marin, alloy, ash, ballad, cedar, sage, shimmer, verse), then three preschool-teacher styles for marin and ash. **Chosen: marin, mostly "sing-song" with a little "extra-expressive"** (`openai_media.DEFAULT_VOICE*`). The sleeping line has its own soft lullaby style (`evergreen.PHRASE_VOICE_INSTRUCTIONS`) and is spelled "Night-night!". "Grandma-La" beat "Grandmala". After a voice change, re-record everything with `python -m zozobox.content bootstrap --force --force-evergreen-audio --force-soundboard` (about $0.13; every phrase then waits for approval again). The intent was to pause nightly generation during auditions. The recorded setting `ZOZOBOX_NIGHTLY_AT=12:00` schedules noon. Use `off` with the updated supervisor to pause it.
 - **Pending:** handset and speaker dBA calibration, PCA9685, LEDs and buttons (not wired yet), printer, and the rest of this checklist.
 

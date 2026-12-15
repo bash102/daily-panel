@@ -15,7 +15,7 @@ One pass:
    ignoring its backoff, so a withhold is never stuck behind other uploads;
    then drain the rest of the outbox. Files go up as raw bytes, JSON records
    as JSON, both with PUT /api/objects/<remote_key>. A "new" command whose
-   reply was withheld (or purged) since it was queued is dropped unsent.
+   reply was replaced, withheld or purged since it was queued is dropped unsent.
    Items claimed but not tried because the box went offline (or the token
    was refused) go back to the queue without a backoff penalty.
 4. grandma: fetch new grandma messages, download, loudness-normalize, and put
@@ -75,6 +75,10 @@ def zozo_withhold_key(rec_id: str) -> str:
 
 def zozo_withhold_record(rec_id: str) -> dict[str, Any]:
     return {"action": "withhold", "rec_id": rec_id}
+
+
+def _is_withhold_key(key: str) -> bool:
+    return key.startswith("control/zozo/") and key.endswith("-withhold.json")
 
 
 def enqueue_withhold(store: Store, rec_id: str) -> None:
@@ -331,17 +335,16 @@ class SyncClient:
                 log.exception("sync: could not release outbox item %s", it.id)
 
     def _new_command_is_stale(self, item) -> bool:
-        """A "new" command for a reply the parent withheld (or purged) since
-        it was queued must never reach the cloud."""
+        """Only the current live reply may be announced, including on retries."""
         rec_id = item.remote_key[len("control/zozo/"):-len(".json")]
         rec = self.store.recordings.find(rec_id)
-        return rec is None or rec.status is RecStatus.WITHHELD
+        return rec is None or rec.slot is not Slot.ZOZO or rec.status is not RecStatus.LIVE
 
     def _upload(self, item, rep: SyncReport) -> bool:
         """Try one claimed item. False means stop this pass (offline or auth)."""
         try:
             if _is_new_command(item.remote_key) and self._new_command_is_stale(item):
-                log.info("sync: %s: reply withheld or purged; not announcing it", item.remote_key)
+                log.info("sync: %s: reply no longer live; not announcing it", item.remote_key)
                 self.store.outbox.mark_done(item.id)
                 rep.dropped_withheld.append(item.remote_key)
                 return True
@@ -360,7 +363,12 @@ class SyncClient:
                     or "application/octet-stream"
                 self.api.put_object(item.remote_key, data, ctype)
             else:
-                self.api.put_json(item.remote_key, item.record)
+                ack = self.api.put_json(item.remote_key, item.record)
+                if _is_withhold_key(item.remote_key):
+                    if not (isinstance(ack, dict) and ack.get("ok") is True
+                            and ack.get("key") == item.remote_key and ack.get("applied") is True
+                            and ack.get("result") == "withheld"):
+                        raise CloudError("Worker did not confirm withholding")
             self.store.outbox.mark_done(item.id)
             rep.uploaded += 1
             return True
@@ -375,7 +383,9 @@ class SyncClient:
                 rep.errors.append(f"upload: {e}")
                 return False
             log.warning("sync: upload of %s failed: %s", item.remote_key, e)
-            if not e.retryable:
+            # A withhold that keeps failing means a reply may still publish:
+            # surface it on the Sync card even though it will be retried.
+            if not e.retryable or _is_withhold_key(item.remote_key):
                 rep.errors.append(f"upload {item.remote_key}: {e}")
             return True
         except Exception as e:
@@ -495,7 +505,17 @@ class SyncClient:
 
     # -- 5. Zozo publish status -------------------------------------------------------
     def _zozo_status(self, rep: SyncReport) -> None:
+        cancel = False
         for s in self.api.zozo_messages():
+            # A was registered before the outage, B replaced it offline, and
+            # B may never be announced (e.g. a parent withheld it). Cancel A
+            # while pending. Leave previously published history alone.
+            if s.status == "pending":
+                rec = self.store.recordings.find(s.rec_id)
+                if rec and rec.slot is Slot.ZOZO and rec.status is RecStatus.SUPERSEDED:
+                    enqueue_withhold(self.store, rec.id)
+                    cancel = True
+                continue
             if s.status != "published" or s.published_at is None:
                 continue
             rec = self.store.recordings.find(s.rec_id)
@@ -503,6 +523,8 @@ class SyncClient:
                 continue
             self.store.recordings.mark_published(s.rec_id, at=s.published_at)
             rep.published.append(s.rec_id)
+        if cancel:
+            self._send_withholds(rep)
 
     # -- loop -----------------------------------------------------------------------
     def run(

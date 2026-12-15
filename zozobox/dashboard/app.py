@@ -21,13 +21,13 @@ import threading
 import time
 import zoneinfo
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 
 from ..store import RecStatus, Slot, Store, StoreError
-from ..store.settings import SPECS, SettingsError
+from ..store.settings import APPROVAL_PERIOD_DAYS, SPECS, SettingsError
 from . import queries as Q
 from .auth import (
     AUTH_FILE_NAME,
@@ -63,7 +63,7 @@ NAV = [
 FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
     "rejected": ("Rejected. It won't be served.", False),
-    "withheld_zozo": ("Withheld. Grandma-La won't get this message; the cloud is told on the next sync.", False),
+    "withheld_zozo": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
     "withheld_grandma": ("Withheld. Zozo won't hear this message.", False),
     "withheld": ("Withheld.", False),
     "purged": ("Purged permanently from the box.", False),
@@ -75,6 +75,8 @@ FLASH: dict[str, tuple[str, bool]] = {
     "print_quiet": ("It's quiet hours, so the printer is resting. Tick “print anyway” to print now.", True),
     "print_unlogged": ("Printed, but the reprint couldn't be added to the archive.", True),
     "saved": ("Settings saved.", False),
+    "review_extended": (f"Manual review now runs until at least {APPROVAL_PERIOD_DAYS} days from today (date below).", False),
+    "review_unchanged": (f"Manual review already runs past {APPROVAL_PERIOD_DAYS} days from today; the date did not change.", False),
     "password_changed": ("Password changed. Other devices are logged out.", False),
     "not_found": ("That item no longer exists.", True),
     "error": ("Something went wrong; it has been logged.", True),
@@ -492,7 +494,18 @@ def create_app(
         items = Q.safe(lambda: Q.pending_approvals(store), [], "approvals")
         until = Q.safe(lambda: store.settings.approval_required_until, None, "settings")
         return render(request, "approvals.html", active="/approvals", title="Approvals",
-                      items=items, approval_until=until)
+                      items=items, approval_until=until, today=store.box_day())
+
+    @app.post("/approvals/extend")
+    def extend_approval(_s: Session = Depends(authed_csrf)):
+        with store.db.tx():
+            end = store.box_day() + timedelta(days=APPROVAL_PERIOD_DAYS)
+            current = store.settings.approval_required_until
+            moved = current is None or current < end
+            if moved:
+                store.settings.approval_required_until = end
+                _log_event("settings_changed", {"keys": ["approval_required_until"]})
+        return redirect("/approvals", "review_extended" if moved else "review_unchanged")
 
     @app.post("/approvals/{item_id}/{action}")
     def approval_action(request: Request, item_id: str, action: str,
@@ -579,7 +592,8 @@ def create_app(
         grandma = Q.safe(lambda: store.recordings.live(Slot.GRANDMA), None, "grandma message")
         history = Q.safe(lambda: store.recordings.history(limit=200), [], "recording history")
         return render(request, "recordings.html", active="/recordings", title="Recordings",
-                      zozo=zozo, grandma=grandma, history=history)
+                      zozo=zozo, grandma=grandma, history=history,
+                      withholds=Q.safe(lambda: Q.withhold_status(store), None, "withholds"))
 
     @app.post("/recordings/{rec_id}/withhold")
     def withhold(request: Request, rec_id: str, _s: Session = Depends(authed_csrf)):
@@ -720,8 +734,7 @@ def create_app(
 
 def withhold_recording(store: Store, rec_id: str):
     """Parent delete of a voice message. Zozo's message is withheld locally
-    AND a control record goes into the outbox so the cloud never publishes it
-    (or unpublishes it): control/zozo/<rec_id>-withhold.json (docs/SYNC.md).
+    AND a control record requests that the cloud stop publication on sync: control/zozo/<rec_id>-withhold.json (docs/SYNC.md).
     Grandma's messages are withheld locally only. Raises StoreError if unknown."""
     rec = store.recordings.get(rec_id)
     with store.db.tx():

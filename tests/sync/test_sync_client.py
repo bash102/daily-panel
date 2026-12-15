@@ -212,7 +212,9 @@ def test_superseded_and_withheld_replies_are_not_announced(client, cloud, store,
     enqueue_withhold(store, third.id)  # what the dashboard does
     rep = client.run_once()
     assert rep.announced == []
-    assert cloud.puts("control/zozo/") == [f"control/zozo/{new.id}.json", zozo_withhold_key(third.id)]
+    assert cloud.puts("control/zozo/") == [
+        f"control/zozo/{new.id}.json", zozo_withhold_key(third.id), zozo_withhold_key(new.id)]
+    assert cloud.zozo[new.id].status == "withheld"
     assert cloud.zozo[third.id].status == "withheld"
 
 
@@ -571,3 +573,50 @@ def test_real_ffmpeg_normalization_of_a_twilio_style_wav(make_client, cloud, sto
     assert rep.imported == ["RE1"]
     with wave.open(str(store.media_path(store.recordings.get("RE1").media))) as w:
         assert w.getframerate() == 48000 and w.getnchannels() == 1
+
+
+@pytest.mark.parametrize("withdraw", [False, True])
+def test_replaced_offline_announcement_is_never_sent(client, cloud, store, clock, withdraw):
+    client.run_once()
+    cloud.offline = True
+    old = save_zozo_take(store, "old")
+    assert client.run_once().announced == [old.id]
+    clock.advance(minutes=2)
+    new = save_zozo_take(store, "new")
+    if withdraw:
+        store.recordings.withhold(new.id)
+        enqueue_withhold(store, new.id)
+    clock.advance(hours=2)
+    cloud.offline = False
+    for _ in range(2):
+        assert client.run_once().ok
+    assert old.id not in cloud.zozo
+    assert cloud.zozo[new.id].status == ("withheld" if withdraw else "pending")
+    assert old.media in cloud.objects  # keep the archive
+    assert store.outbox.stats().pending == 0
+
+
+def test_already_published_history_survives_replacement(client, cloud, store, clock):
+    old = save_zozo_take(store, "old")
+    client.run_once()
+    cloud.publish(old.id, clock().isoformat())
+    clock.advance(minutes=2)
+    save_zozo_take(store, "new")
+    client.run_once()
+    assert cloud.zozo[old.id].status == "published"
+
+
+def test_unconfirmed_withhold_stays_queued(client, cloud, store, monkeypatch):
+    client.run_once()
+    rec = save_zozo_take(store)
+    client.run_once()
+    store.recordings.withhold(rec.id)
+    enqueue_withhold(store, rec.id)
+    with monkeypatch.context() as m:
+        m.setattr(client.api, "put_json", lambda key, record: {"ok": True})
+        rep = client.run_once()
+        assert rep.failed and store.outbox.stats().pending == 1
+        assert any("withhold" in e for e in rep.errors)  # visible on the Sync card
+    assert client.run_once().ok
+    assert cloud.zozo[rec.id].status == "withheld"
+    assert store.outbox.stats().pending == 0

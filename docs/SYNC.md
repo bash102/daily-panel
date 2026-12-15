@@ -118,11 +118,11 @@ Each pass:
    - Each id is announced once (tracked in `sync_state.json`).
 3. **Upload.**
    - **Withholds first.** Every pending `control/zozo/<id>-withhold.json` is sent before anything else, ignoring its backoff. A withhold must reach the cloud before the review window can end (SPEC 2.2.4), even right after a long outage.
-   - **Stale "new" commands are dropped.** Just before a `control/zozo/<id>.json` "new" command is sent, the client looks the recording up. If it was withheld or purged since the command was queued, the item is closed out without sending, so the cloud never learns about it.
+   - **Stale "new" commands are dropped.** Just before a `control/zozo/<id>.json` "new" command is sent, the client looks the recording up. Only the current live reply can be announced. Replaced, withheld and purged replies are dropped on retry. Audio uploads for archival are separate.
    - Then the client claims outbox batches:
    - File items are sent with `PUT` as raw bytes, with the item's `content_type`, or a type guessed from the file name.
    - JSON records are sent with `PUT` as JSON (`application/json`).
-   - A 2xx answer means `mark_done`. Anything else means `mark_failed`: the item is retried with the outbox's exponential backoff, forever.
+   - A 2xx answer normally means `mark_done`. Withhold commands also require the matching key, `ok: true`, `applied: true` and `result: "withheld"`. Missing confirmation leaves the request queued for retry.
    - When the box is offline, only the item that was actually tried is marked failed. The rest of the batch goes back to the queue, due now, with its attempt count unchanged, and the pass skips its remaining network steps.
    - A 401/403 stops the batch the same way.
    - A file that no longer exists locally is closed out with a warning, because it can never upload.
@@ -133,7 +133,7 @@ Each pass:
    - It logs a `recording` event.
    - The watermark advances per message, so a failed download is retried next pass.
    - Offline, 408, 429 and 5xx errors are retried forever. A failure that retrying cannot fix (another 4xx such as a 404 for a missing object, a key outside `recordings/grandma/`, an empty body) is retried for 3 passes. After that the message is recorded in `grandma_skipped`, reported once as an error, and the watermark moves past it, so newer messages still arrive.
-5. **Status.** `GET /api/zozo/messages`. For each `published` reply, the client calls `store.recordings.mark_published(rec_id, at=published_at)`.
+5. **Status.** `GET /api/zozo/messages`. When the Worker still lists a locally replaced reply as pending, the client requests withholding in the same pass. This covers a replacement that was itself withheld before sync. A previously uploaded reply can still publish before the Worker receives the cancellation. An acknowledgement cannot undo earlier playback or SMS. For each `published` reply, the client calls `store.recordings.mark_published(rec_id, at=published_at)`.
 
 `zozobox.sync.load_status(data_dir)` returns the last pass's summary for the dashboard: `last_run_at`, `last_ok_at`, `online`, `last_error` and totals.
 
