@@ -32,6 +32,46 @@ The source of truth for behavior is [SPEC.md](../SPEC.md). This file covers *ord
 4. **M6, M7, M8 and M9 in parallel.**
 5. M10, then M11.
 
+### M11: what is left
+
+Done so far on `raspberryfly` (see the bring-up log at the end of docs/BRINGUP.md):
+- deployed through pi-ops, with the GitHub webhook
+- host-setup run
+- handset and speaker routing, and the by-ear levels
+- the Cloudflare Worker, R2, D1 and the Twilio line (a real call reached the Pi)
+- content bootstrap, re-recorded in the chosen voice (marin)
+- spend prices verified
+
+Remaining:
+
+**Hardware**
+- [ ] Bridge the button LED resistors; wire the buttons, the PCA9685 and the LEDs (BRINGUP 1). `sudo i2cdetect -y 1` shows `40`.
+- [ ] `bench buttons`, `bench leds`: invert, flicker, balance/`trim` (BRINGUP 2-3). Put the measured Vf and current values in the BRINGUP 1.3 table.
+- [ ] Printer: Editor Lite off, udev rule, `bench print all` (BRINGUP 7).
+
+**Audio**
+- [ ] dBA ceiling with a meter: handset (`max_fraction 0.84`) and speaker (taped amp knob) at most 80 dBA (BRINGUP 5).
+- [ ] Mic threshold with Zozo's real voice (BRINGUP 6).
+
+**Phone line and sync**
+- [ ] Lockout test from a third phone: 3 wrong PINs, both parents get one text (BRINGUP 9).
+- [ ] Publish test: Zozo's reply publishes and Grandma-La gets the text (temporarily put your number in `GRANDMA_NUMBER`; needs the buttons).
+- [ ] Sync test: 10 minutes offline, then the outbox drains (BRINGUP 10).
+
+**Content and dashboard**
+- [ ] Approve the re-recorded phrases, soundboard and evergreen items; set the dashboard volume to 1.
+- [ ] Listen to an evergreen story; decide whether stories need a calmer style than the cheers.
+- [ ] After the first nightly run: check the output, its spend and `MemoryPeak` (450M cap, at least 25% headroom; DEPLOY.md "Memory").
+
+**Robustness**
+- [ ] Quiet hours, slap test, power-pull test (BRINGUP 12-13).
+
+**Docs and ops**
+- [ ] BOM (docs/BOM.md): purchase links for the parts that still have none: Pi 3B+, Flirc case, microSD, power supply, hook-up wire, resistors, heat-shrink and cable ties, USB-C adapter, amp, 3.5 mm cable, QL-800, DK-2205 paper, M2.5 standoffs, hot glue gun, soldering iron, multimeter. Add more parts as they are chosen.
+- [ ] Record the calibration and test results in the BRINGUP bring-up log.
+- [ ] Document the Wi-Fi setup for a rebuild: the USB adapter's NetworkManager profiles and the watchdog live only on the Pi, not in pi-ops.
+- [ ] `ssh pi` (Tailscale SSH) times out; `ssh bash102@raspberryfly.local` works. Fix it or note it.
+
 ## Module contracts
 These signatures are what parallel milestones build against. Implementations may add helpers, but must not change these without updating this file.
 
