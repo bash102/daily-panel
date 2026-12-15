@@ -75,6 +75,8 @@ FLASH: dict[str, tuple[str, bool]] = {
     "print_quiet": ("It's quiet hours, so the printer is resting. Tick “print anyway” to print now.", True),
     "print_unlogged": ("Printed, but the reprint couldn't be added to the archive.", True),
     "saved": ("Settings saved.", False),
+    "review_extended": (f"Manual review now runs until at least {APPROVAL_PERIOD_DAYS} days from today (date below).", False),
+    "review_unchanged": (f"Manual review already runs past {APPROVAL_PERIOD_DAYS} days from today; the date did not change.", False),
     "password_changed": ("Password changed. Other devices are logged out.", False),
     "not_found": ("That item no longer exists.", True),
     "error": ("Something went wrong; it has been logged.", True),
@@ -499,10 +501,11 @@ def create_app(
         with store.db.tx():
             end = store.box_day() + timedelta(days=APPROVAL_PERIOD_DAYS)
             current = store.settings.approval_required_until
-            if current is None or current < end:
+            moved = current is None or current < end
+            if moved:
                 store.settings.approval_required_until = end
                 _log_event("settings_changed", {"keys": ["approval_required_until"]})
-        return redirect("/approvals", "saved")
+        return redirect("/approvals", "review_extended" if moved else "review_unchanged")
 
     @app.post("/approvals/{item_id}/{action}")
     def approval_action(request: Request, item_id: str, action: str,

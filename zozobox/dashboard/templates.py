@@ -4,6 +4,8 @@ with the package without package-data configuration. Autoescaping is on.
 
 from __future__ import annotations
 
+from ..store.settings import APPROVAL_PERIOD_DAYS
+
 CSS = r"""
 :root{--bg:#fbfaf7;--fg:#222;--muted:#6b6b6b;--card:#fff;--line:#e4e1da;--accent:#2f6fdf;
 --ok:#1e8a4c;--warn:#b26a00;--bad:#c0392b;--chip:#f0eee8}
@@ -122,7 +124,7 @@ MACROS = r"""
 {% macro rec_status(r) -%}
 <span class="chip {{ 'ok' if r.status.value == 'live' else ('bad' if r.status.value == 'withheld' else '') }}">{{ r.status.value }}</span>
 {% if r.heard_at %}<span class="chip">heard {{ r.heard_at|local }}</span>{% endif %}
-{% if r.published_at %}<span class="chip">previously published {{ r.published_at|local }}</span>{% endif %}
+{% if r.published_at %}{% if r.status.value == 'live' %}<span class="chip ok">published {{ r.published_at|local }}</span>{% else %}<span class="chip">previously published {{ r.published_at|local }}</span>{% endif %}{% endif %}
 {%- endmacro %}
 """
 
@@ -158,7 +160,8 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 <h1>Today{% if h.today %} · {{ h.today.strftime('%a %b %d') }}{% endif %}
 {% if h.quiet %}<span class="chip">quiet hours</span>{% endif %}</h1>
 {% if h.spend and h.spend.over %}<div class="flash bad">Monthly spend cap reached: new content is paused and Zozo gets cached and evergreen content.</div>{% endif %}
-{% if h.today and h.approval_until and h.approval_until > h.today %}
+{% if h.approval_unknown %}<p class="warn">Review status unavailable. <a href="/approvals">Check approvals</a></p>
+{% elif h.approval_until and h.approval_until > h.today %}
 <p>Manual review for new content ends on {{ h.approval_until }}. <a href="/approvals">Extend review</a></p>
 {% else %}<p class="warn">Manual review may be off. <a href="/approvals">Check approvals</a></p>{% endif %}
 {% if h.pending_approvals %}<div class="flash">{{ h.pending_approvals }} item(s) waiting for <a href="/approvals">approval</a>.</div>{% endif %}
@@ -231,7 +234,7 @@ APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block
 {% if approval_until and approval_until > today %}<p>New content requires manual review until {{ approval_until }}. Automatic approval starts that day.</p>
 {% else %}<p class="warn">Manual review is off for new content. Check the date in <a href="/settings">Settings</a>.</p>{% endif %}
 <form method="post" action="/approvals/extend">""" + CSRF + r"""
-<button>Require review for at least 30 days from today</button></form>
+<button>Require review for at least """ + str(APPROVAL_PERIOD_DAYS) + r""" days from today</button></form>
 <p class="small muted">Applies to future items only. Existing approvals stay unchanged.</p>
 {% for item in items %}<div class="card" id="item-{{ item.id }}">
 <h2>{{ item.kind.value|capitalize }} <span class="small muted">{{ item.created_at|local }}{% if item.for_date %} · for {{ item.for_date }}{% endif %}</span></h2>

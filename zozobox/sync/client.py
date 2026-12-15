@@ -77,6 +77,10 @@ def zozo_withhold_record(rec_id: str) -> dict[str, Any]:
     return {"action": "withhold", "rec_id": rec_id}
 
 
+def _is_withhold_key(key: str) -> bool:
+    return key.startswith("control/zozo/") and key.endswith("-withhold.json")
+
+
 def enqueue_withhold(store: Store, rec_id: str) -> None:
     """Helper for the dashboard: queue the withhold command (it must also call
     store.recordings.withhold(rec_id) itself)."""
@@ -360,7 +364,7 @@ class SyncClient:
                 self.api.put_object(item.remote_key, data, ctype)
             else:
                 ack = self.api.put_json(item.remote_key, item.record)
-                if item.remote_key.startswith("control/zozo/") and item.remote_key.endswith("-withhold.json"):
+                if _is_withhold_key(item.remote_key):
                     if not (isinstance(ack, dict) and ack.get("ok") is True
                             and ack.get("key") == item.remote_key and ack.get("applied") is True
                             and ack.get("result") == "withheld"):
@@ -379,7 +383,9 @@ class SyncClient:
                 rep.errors.append(f"upload: {e}")
                 return False
             log.warning("sync: upload of %s failed: %s", item.remote_key, e)
-            if not e.retryable:
+            # A withhold that keeps failing means a reply may still publish:
+            # surface it on the Sync card even though it will be retried.
+            if not e.retryable or _is_withhold_key(item.remote_key):
                 rep.errors.append(f"upload {item.remote_key}: {e}")
             return True
         except Exception as e:

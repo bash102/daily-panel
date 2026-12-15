@@ -691,7 +691,7 @@ class Supervisor:
                 status[name] = "disabled"
             else:
                 state = "running" if svc.proc else ("retrying" if svc.failures or svc.restarts else "starting")
-                status[name] = f"{state} · {svc.restarts} restarts"
+                status[name] = f"{state} · {svc.restarts} restart{'' if svc.restarts == 1 else 's'}"
         h, m = self.s.nightly_at
         status["nightly"] = ("paused" if not self.s.nightly_enabled else
                              "disabled" if "nightly" in self.skipped else

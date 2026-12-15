@@ -859,4 +859,4 @@ def test_process_report_tracks_restarts_and_missing_cloud_config(tmp_path):
     h.sup.step()
     current = json.loads(path.read_text())
     assert current["at"] != first["at"]
-    assert current["services"]["engine"].startswith("running · 1 restart")
+    assert current["services"]["engine"] == "running · 1 restart"

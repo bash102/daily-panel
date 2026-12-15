@@ -614,8 +614,9 @@ def test_unconfirmed_withhold_stays_queued(client, cloud, store, monkeypatch):
     enqueue_withhold(store, rec.id)
     with monkeypatch.context() as m:
         m.setattr(client.api, "put_json", lambda key, record: {"ok": True})
-        assert client.run_once().failed
-        assert store.outbox.stats().pending == 1
+        rep = client.run_once()
+        assert rep.failed and store.outbox.stats().pending == 1
+        assert any("withhold" in e for e in rep.errors)  # visible on the Sync card
     assert client.run_once().ok
     assert cloud.zozo[rec.id].status == "withheld"
     assert store.outbox.stats().pending == 0

@@ -695,3 +695,46 @@ def test_stale_supervisor_data_is_not_shown_as_current(dash, client):
     assert "No recent supervisor report" in client.get("/").text
     path.write_text("{")
     assert "No recent supervisor report" in client.get("/").text
+
+
+def test_automatic_cancel_of_a_superseded_reply_is_not_a_parent_withhold(dash, client, items):
+    # Sync cancels a superseded reply the cloud still holds as pending; the
+    # parent withheld nothing, so no withhold warning or chip may appear.
+    from zozobox.sync.client import enqueue_withhold
+
+    old = items["zozo"]
+    dash.store.recordings.put(Slot.ZOZO, old.media, duration_s=3.0)  # supersedes old
+    enqueue_withhold(dash.store, old.id)
+    assert "Withholding pending" not in client.get("/").text
+    page = client.get("/recordings").text
+    assert "Withholding pending" not in page and "Cloud confirmed withholding" not in page
+
+
+def test_live_published_reply_is_not_called_previous(dash, client, items):
+    dash.store.recordings.mark_published(items["zozo"].id)
+    t = client.get("/recordings").text
+    assert 'chip ok">published' in t and "previously published" not in t
+    dash.store.recordings.put(Slot.ZOZO, items["zozo"].media, duration_s=3.0)  # now superseded
+    assert "previously published" in client.get("/recordings").text
+
+
+def test_unreadable_review_deadline_is_not_reported_as_off(dash, client, monkeypatch):
+    def boom(self):
+        raise RuntimeError("settings unreadable")
+
+    monkeypatch.setattr(type(dash.store.settings), "approval_required_until", property(boom))
+    t = client.get("/").text
+    assert "Manual review may be off" not in t and "Review status unavailable" in t
+
+
+def test_extend_review_flash_says_whether_the_deadline_moved(dash, client):
+    from zozobox.store.settings import APPROVAL_PERIOD_DAYS
+
+    settings, today = dash.store.settings, dash.store.box_day()
+    assert f"at least {APPROVAL_PERIOD_DAYS} days" in client.get("/approvals").text
+    settings.approval_required_until = today
+    r = client.post("/approvals/extend", page="/approvals")
+    assert "msg=review_extended" in r.headers["location"]
+    settings.approval_required_until = today + timedelta(days=90)
+    r = client.post("/approvals/extend", page="/approvals")
+    assert "msg=review_unchanged" in r.headers["location"]
