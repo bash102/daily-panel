@@ -71,6 +71,8 @@ Remaining:
 - [ ] Record the calibration and test results in the BRINGUP bring-up log.
 - [ ] Document the Wi-Fi setup for a rebuild: the USB adapter's NetworkManager profiles and the watchdog live only on the Pi, not in pi-ops.
 - [ ] `ssh pi` (Tailscale SSH) times out; `ssh bash102@raspberryfly.local` works. Fix it or note it.
+- [ ] Flaky test: `tests/integration/test_app_process.py::test_fake_app_stops_cleanly_on_signal` sometimes fails when the machine is slow (seen at 62 s suite runs instead of 32 s), and passes on rerun. Make its shutdown timing robust.
+- [ ] Remove the bring-up scratch files from the Pi's `/tmp`: the audition and helper scripts, `/tmp/aud`, the test tones, `rerecord.log`, and `/tmp/mic.wav` (a voice recording). A reboot also clears them.
 
 ## Module contracts
 These signatures are what parallel milestones build against. Implementations may add helpers, but must not change these without updating this file.
