@@ -42,11 +42,12 @@ Each arcade button (uxcell 60 mm, [BOM](BOM.md)) has a microswitch with three te
 | Button | NO goes to | COM goes to |
 |---|---|---|
 | Red | **GPIO 17 = pin 11** | GND |
-| Green | **GPIO 27 = pin 13** | GND |
+| Green | **GPIO 21 = pin 40** | GND (pin 39 is next to it) |
 | Blue | **GPIO 22 = pin 15** | GND |
-| Yellow | **GPIO 23 = pin 16** | GND |
+| Yellow | **GPIO 20 = pin 38** | GND (pin 39 or 34) |
 
-- GND pins: 6, 9, 14, 20, 25, 30, 34, 39 (9, 14 and 20 are closest). The four COM wires can share one ground wire.
+- GND pins: 6, 9, 14, 20, 25, 30, 34, 39 (9 and 14 are near red and blue; 34 and 39 are near green and yellow). The four COM wires can share one ground wire.
+- GPIO 20/21 are the I2S/PCM pins; this box does not use I2S (audio is the 3.5 mm jack and USB), so they are free. Changing a pin means editing `[buttons].pins` in `~/.config/zozobox/box.toml` on the Pi, then `--check-config` and a restart.
 - **No pull resistors are needed.** The software turns on the Pi's internal pull-ups (`Button(pin, pull_up=True)` in `zozobox/hw/pi.py`), so a released button reads high and a pressed one reads low. Debounce is in software (`debounce_s`, 20 ms).
 - Never use GPIO 2/3 (pins 3/5, the I2C bus for the LED driver) or GPIO 14/15 (pins 8/10, UART).
 - Twist each button's pair of wires, and keep them away from the amp's power leads.
@@ -119,7 +120,7 @@ The 12 V arcade buttons have a built-in resistor of about 460 Ω. At 12 V that g
 ### 1.4 Checklist
 
 - [ ] Panel cut from the stencil; buttons and the anti-rotation pins seated; colours as marked.
-- [ ] **Buttons:** NO to GPIO 17/27/22/23 (pins 11/13/15/16), COM to GND. No pull resistors.
+- [ ] **Buttons:** NO to GPIO red 17, green 21, blue 22, yellow 20 (pins 11, 40, 15, 38), COM to GND. No pull resistors.
 - [ ] **PCA9685:** VCC to 3.3 V (pin 1), GND common, SDA pin 3, SCL pin 5, V+ to 5 V, OE left open.
 - [ ] **LEDs:** anodes to 5 V, cathodes to PWM 0/1/2/3. Built-in button resistors bridged (or sized as in 1.3).
 - [ ] **I2C check:** `sudo i2cdetect -y 1` shows `40` (and usually `70`, the All Call address). If not, check VCC, SDA/SCL, the A0-A5 jumpers (all open) and that I2C is enabled.

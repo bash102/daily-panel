@@ -61,7 +61,7 @@ printer_retry_s = 10
 ''')
     cfg = load_app_config(p, env={})
     assert cfg.data_dir == Path("/srv/zz")
-    assert cfg.box.buttons.pins[Btn.RED] == 5 and cfg.box.buttons.pins[Btn.GREEN] == 27
+    assert cfg.box.buttons.pins[Btn.RED] == 5 and cfg.box.buttons.pins[Btn.GREEN] == 21
     assert cfg.box.buttons.chord == (Btn.GREEN, Btn.BLUE)
     assert cfg.box.roles[Btn.RED] is Role.STORY and cfg.box.roles[Btn.BLUE] is Role.GRANDMA
     assert cfg.box.leds.invert is False and cfg.box.leds.i2c_address == 0x41
@@ -86,7 +86,7 @@ def test_env_data_dir_wins():
     ({"bogus": 1}, "unknown top-level"),
     ({"buttons": {"pins": {"red": "x"}}}, "integer"),
     ({"buttons": {"pins": {"purple": 4}}}, "not one of"),
-    ({"buttons": {"pins": {"red": 27}}}, "share a GPIO"),
+    ({"buttons": {"pins": {"red": 21}}}, "share a GPIO"),  # green defaults to 21
     ({"buttons": {"pins": {"red": 2}}}, "I2C"),
     ({"roles": {"red": "print"}}, "exactly one role"),
     ({"roles": {"red": "dance"}}, "not one of"),
