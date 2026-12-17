@@ -29,7 +29,7 @@ class ButtonConfig:
     # BCM pin numbers. Each button: one leg to the pin, the other to GND
     # (internal pull-up). Avoids I2C (2, 3) and UART (14, 15).
     pins: dict[Btn, int] = field(
-        default_factory=lambda: {Btn.RED: 17, Btn.GREEN: 27, Btn.BLUE: 22, Btn.YELLOW: 23}
+        default_factory=lambda: {Btn.RED: 17, Btn.GREEN: 21, Btn.BLUE: 22, Btn.YELLOW: 20}
     )
     debounce_s: float = 0.020
     # After an accepted press, all presses (any button) are dropped, not queued.

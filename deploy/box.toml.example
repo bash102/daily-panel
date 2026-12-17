@@ -11,7 +11,7 @@
 [buttons]
 # BCM GPIO numbers (SPEC 1, internal pull-ups; one leg to the pin, one to GND).
 # Not 2/3 (I2C, the LED driver) or 14/15 (UART).
-pins = { red = 17, green = 27, blue = 22, yellow = 23 }
+pins = { red = 17, green = 21, blue = 22, yellow = 20 }
 # debounce_s = 0.020
 # lockout_s = 1.0
 # chord = ["red", "yellow"]          # hidden parent gesture (SPEC 3)
