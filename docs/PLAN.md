@@ -45,6 +45,7 @@ Done so far on `raspberryfly` (see the bring-up log at the end of docs/BRINGUP.m
 Remaining:
 
 **Hardware**
+- [ ] **New Pi case.** The Flirc case does not fit a 40-pin ribbon cable, so the GPIO breakout cannot be used with it; a replacement case is on order. When it arrives: check that the ribbon (or the jumpers) reaches the header, update the case row in docs/BOM.md (name and link), and move the Pi over.
 - [ ] Bridge the button LED resistors; wire the buttons, the PCA9685 and the LEDs (BRINGUP 1). `sudo i2cdetect -y 1` shows `40`.
 - [ ] `bench buttons`, `bench leds`: invert, flicker, balance/`trim` (BRINGUP 2-3). Put the measured Vf and current values in the BRINGUP 1.3 table.
 - [ ] Printer: Editor Lite off, udev rule, `bench print all` (BRINGUP 7).
@@ -67,7 +68,7 @@ Remaining:
 - [ ] Quiet hours, slap test, power-pull test (BRINGUP 12-13).
 
 **Docs and ops**
-- [ ] BOM (docs/BOM.md): purchase links for the parts that still have none: Pi 3B+, Flirc case, microSD, power supply, hook-up wire, resistors, heat-shrink and cable ties, USB-C adapter, amp, 3.5 mm cable, QL-800, DK-2205 paper, M2.5 standoffs, hot glue gun, soldering iron, multimeter. Add more parts as they are chosen.
+- [ ] BOM (docs/BOM.md): purchase links for the parts that still have none: Pi 3B+, the replacement Pi case, microSD, power supply, hook-up wire, resistors, heat-shrink and cable ties, USB-C adapter, amp, 3.5 mm cable, QL-800, DK-2205 paper, M2.5 standoffs, hot glue gun, soldering iron, multimeter. Add more parts as they are chosen.
 - [ ] Record the calibration and test results in the BRINGUP bring-up log.
 - [ ] Document the Wi-Fi setup for a rebuild: the USB adapter's NetworkManager profiles and the watchdog live only on the Pi, not in pi-ops.
 - [ ] `ssh pi` (Tailscale SSH) times out; `ssh bash102@raspberryfly.local` works. Fix it or note it.
