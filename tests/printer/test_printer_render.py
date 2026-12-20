@@ -56,9 +56,21 @@ def test_letter_card_basic():
 
 def test_letter_card_with_drawing_is_taller():
     a = render_letter_card("B", ["ball"], None)
-    b = render_letter_card("B", ["ball"], sample_art())
+    b = render_letter_card("B", ["ball"], [sample_art()])
     check_card(b)
     assert b.height > a.height + 200
+
+
+def test_letter_card_draws_each_word_full_width():
+    one = render_letter_card("B", ["ball", "bear"], [sample_art()])
+    two = render_letter_card("B", ["ball", "bear"], [sample_art(), sample_art()])
+    check_card(two)
+    assert two.height > one.height + 200
+    # The 800x600 drawing is wider than tall, so it spans the inner width.
+    art = render.line_art(sample_art(), max_h=render.INNER)
+    assert art.width == render.INNER
+    # A missing drawing (None) just leaves that word without one.
+    assert render_letter_card("B", ["ball", "bear"], [None, sample_art()]).height == one.height
 
 
 def test_letter_card_no_words():
@@ -67,8 +79,8 @@ def test_letter_card_no_words():
 
 def test_letter_card_caps_words_and_skips_blank():
     many = render_letter_card("a", ["apple", "ant", "alligator", "axe", "arm"], None)
-    three = render_letter_card("a", ["apple", "ant", "alligator"], None)
-    assert many.height == three.height
+    shown = render_letter_card("a", ["apple", "ant"][:render.LETTER_CARD_WORDS], None)
+    assert many.height == shown.height
     assert render_letter_card("a", ["", "  ", "apple"], None).height == render_letter_card("a", ["apple"], None).height
 
 

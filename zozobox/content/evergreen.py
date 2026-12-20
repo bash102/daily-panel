@@ -143,7 +143,8 @@ LETTER_SOUNDS: dict[str, str] = {
     "V": "vvv", "W": "wuh", "X": "ks", "Y": "yuh", "Z": "zzz",
 }
 
-# Hand-picked, concrete, drawable, cheerful words (first is the drawing).
+# Hand-picked, concrete, drawable, cheerful words. The first two are drawn and
+# printed (pipeline.LETTER_DRAWINGS); the voice says them all.
 LETTER_WORDS: dict[str, tuple[str, ...]] = {
     "A": ("apple", "ant", "alligator"),
     "B": ("ball", "bear", "banana", "boat"),

@@ -71,7 +71,8 @@ def test_nightly_generates_all_items_in_contract_shape(pipeline, store, claude, 
     letter = servable(store, "letter")
     assert letter.meta["letter"] == "A"  # no previous letters: start of the cycle
     assert letter.meta["words"][:3] == ["apple", "ant", "alligator"]
-    assert set(letter.media) == {"intro", "word_0", "word_1", "word_2", "word_3", "drawing"}
+    assert set(letter.media) == {"intro", "word_0", "word_1", "word_2", "word_3",
+                                 "drawing_0", "drawing_1"}
 
     w = servable(store, "weather")
     assert w.for_date == store.weather_day()
@@ -97,10 +98,21 @@ def test_letter_item_shape(b_letter, store, media):
     it = store.content.list("letter", limit=1)[0]
     assert it.meta["letter"] == "B"
     assert it.meta["words"] == ["ball", "bear", "banana", "boat"]
-    assert set(it.media) == {"intro", "word_0", "word_1", "word_2", "word_3", "drawing"}
+    assert set(it.media) == {"intro", "word_0", "word_1", "word_2", "word_3",
+                             "drawing_0", "drawing_1"}
     assert "Today's letter is B! B says buh!" in media.tts_texts
     assert "B... ball! Can you say ball?" in media.tts_texts
+    # One drawing per printed word, and only those.
     assert any("a ball" in p for p in media.image_prompts)
+    assert any("a bear" in p for p in media.image_prompts)
+    assert not any("a banana" in p for p in media.image_prompts)
+
+
+def test_letter_drawings_match_the_printed_words():
+    from zozobox.content.pipeline import LETTER_DRAWINGS
+    from zozobox.printer.render import LETTER_CARD_WORDS
+
+    assert LETTER_DRAWINGS == LETTER_CARD_WORDS
 
 
 def test_after_auto_approval_items_are_servable(store, pipeline):
@@ -317,12 +329,14 @@ def test_coloring_all_images_rejected_falls_back(store, clients, clock):
 
 
 def test_letter_drawing_rejected_keeps_letter_without_drawing(b_letter, store, clients, clock):
+    # Both tries of the first word's drawing fail review; the second word's passes.
     clients.claude = FakeClaude(responder({"letter_image_review": [FAIL, FAIL]}))
     p = Pipeline(store, clients, clock)
     assert p.job_letter() == "generated"
     it = [i for i in store.content.list("letter") if i.safety is Safety.PASSED
           and i.meta.get("source") == "generated"][0]
-    assert "drawing" not in it.media and it.meta["letter"] == "B"
+    assert "drawing_0" not in it.media and "drawing_1" in it.media
+    assert it.meta["letter"] == "B"
     assert len(events(store, SAFETY_FAILED)) == 2
 
 
@@ -334,7 +348,8 @@ def test_letter_bad_words_fall_back_to_bundled(store, clients, clock):
     assert p.job_letter() == "fallback"
     it = [i for i in store.content.list("letter") if i.meta.get("source") == "evergreen"][0]
     assert it.meta["letter"] == "A" and it.meta["words"] == list(eg.LETTER_WORDS["A"])
-    assert {"intro", "word_0", "word_1", "word_2"} == set(it.media)
+    # The evergreen drawings made at bootstrap are copied with the audio.
+    assert {"intro", "word_0", "word_1", "word_2", "drawing_0", "drawing_1"} == set(it.media)
 
 
 def test_weather_falls_back_to_template(store, clients, clock):
@@ -695,6 +710,28 @@ def test_bootstrap_force_supersedes_phrases_after_first_month(store, clients, cl
 def test_phrase_texts_cover_engine_phrases():
     assert set(eg.PHRASE_TEXTS) == set(PHRASES)
     assert all(0 < len(t.split()) <= 15 for t in eg.PHRASE_TEXTS.values())
+
+
+def test_bootstrap_draws_evergreen_letters_once(store, clients, clock, media):
+    p = Pipeline(store, clients, clock)
+    p.bootstrap_evergreen()
+    for L, words in eg.LETTER_WORDS.items():
+        rels = p.eg_letter_drawings(L)
+        assert list(rels) == ["drawing_0", "drawing_1"]
+        assert all(store.media_exists(r) for r in rels.values()), L
+        assert any(f"a {words[1]}" in q for q in media.image_prompts)
+    n = len(media.image_prompts)
+    p.bootstrap_evergreen()
+    assert len(media.image_prompts) == n  # existing drawings are kept
+
+
+def test_evergreen_letter_drawing_rejected_keeps_letter_ready(store, clients, clock):
+    clients.claude = FakeClaude(responder({"evergreen_letter_image_review": [FAIL, FAIL]}))
+    p = Pipeline(store, clients, clock)
+    out = p.bootstrap_evergreen()
+    assert out["letter:A"] == "ready"
+    assert not store.media_exists(p.eg_letter_drawings("A")["drawing_0"])
+    assert p.status()["evergreen_ready"]["letter"] == 26
 
 
 def test_evergreen_image_rejected_is_not_ready(store, clients, clock):

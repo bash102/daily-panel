@@ -69,6 +69,9 @@ CONTENT_RUN = "content_run"
 
 GENERATED_KINDS = ("story", "letter", "coloring")
 NIGHTLY_JOBS = ("weather", "story", "letter", "coloring")
+# Words drawn for a letter card; must equal zozobox.printer.render.LETTER_CARD_WORDS
+# (kept separate so the content code never imports Pillow).
+LETTER_DRAWINGS = 2
 
 
 # --------------------------------------------------------------- config ----
@@ -646,11 +649,12 @@ class Pipeline:
             d = self._item_dir("letter")
             try:
                 media = self._letter_audio(d, letter, words)
-                # The drawing is optional: a rejected or failed image only drops it.
-                drawing, _ = self._drawing("letter", f"a {words[0]}", f"{d}/drawing.png", n,
-                                           meta)
-                if drawing:
-                    media["drawing"] = drawing
+                # Drawings are optional: a rejected or failed image only drops that one.
+                for i, w in enumerate(words[:LETTER_DRAWINGS]):
+                    drawing, _ = self._drawing("letter", f"a {w}", f"{d}/drawing_{i}.png", n,
+                                               meta)
+                    if drawing:
+                        media[f"drawing_{i}"] = drawing
                 self._add_item("letter", media, meta)
             except BaseException:
                 self._remove_dir(d)
@@ -761,6 +765,13 @@ class Pipeline:
                 for i in range(len(s.chunks))}
 
     @staticmethod
+    def eg_letter_drawings(letter: str) -> dict[str, str]:
+        """Optional drawings for the first LETTER_DRAWINGS words (not part of _ready)."""
+        words = eg.LETTER_WORDS.get(letter.upper(), ())[:LETTER_DRAWINGS]
+        return {f"drawing_{i}": f"evergreen/letter/{letter.upper()}/drawing_{i}.png"
+                for i in range(len(words))}
+
+    @staticmethod
     def eg_coloring_media(c: eg.EvergreenColoring) -> dict[str, str]:
         return {"art": f"evergreen/coloring/{c.slug}/art.png",
                 "intro": f"evergreen/coloring/{c.slug}/intro.wav"}
@@ -839,6 +850,8 @@ class Pipeline:
         for L in order:
             media = self.eg_letter_media(L)
             if self._ready(media):
+                media.update({k: rel for k, rel in self.eg_letter_drawings(L).items()
+                              if self.store.media_exists(rel)})
                 self._copy_evergreen("letter", media, {
                     "letter": L, "words": list(eg.LETTER_WORDS[L]), "evergreen_slug": L})
                 return True
@@ -941,6 +954,13 @@ class Pipeline:
                 self._ensure_tts(media["intro"], eg.letter_intro(L), "evergreen_tts", force=f)
                 for i, w in enumerate(words):
                     self._ensure_tts(media[f"word_{i}"], eg.word_prompt_text(L, w), "evergreen_tts", force=f)
+                # Optional, like a nightly letter's: a failed or rejected drawing is
+                # logged by _drawing and retried on the next bootstrap.
+                for (k, rel), w in zip(self.eg_letter_drawings(L).items(), words):
+                    if not self.store.media_exists(rel):
+                        self._drawing("evergreen_letter", f"a {w}", rel, 1,
+                                      {"letter": L, "word": w, "evergreen_slug": L,
+                                       "source": "evergreen_bootstrap"}, item_kind="letter")
                 out[key] = "ready"
             except SpendCapReached:
                 out[key] = "capped"
