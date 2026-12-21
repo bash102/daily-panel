@@ -111,12 +111,34 @@ def test_printer_failure_not_marked_and_says_sleepy(box):
     assert box.led(Role.PRINT) is LedState.BRIGHT
 
 
-def test_missing_content_plays_not_ready_and_moves_on(box):
-    box.press(Role.PRINT)  # no letter content at all
+def test_press_skips_items_without_content(box):
+    box.press(Role.PRINT)  # no letter or weather content: straight to mood
     box.step_through()
-    assert box.sounds() == ["print_not_ready"]
-    assert box.printer.count == 0
-    assert box.store.daily.print_item == "weather"
+    assert "print_not_ready" not in box.sounds()
+    assert [e.payload["item"] for e in box.events("print")] == ["mood"]
+    assert box.store.daily.print_item == "coloring"
+
+
+def test_press_skips_pending_content_then_prints_it_once_approved(box):
+    import io
+
+    from PIL import Image
+
+    png = io.BytesIO()
+    Image.new("L", (200, 200), 255).save(png, "PNG")
+    col = box.store.content.add(
+        Kind.COLORING, media={"art": box.media("coloring/art.png", png.getvalue()),
+                              "intro": box.media("coloring/intro.wav")},
+        meta={"title": "A happy whale"}, safety="passed", approval="pending")
+    box.press(Role.PRINT)  # letter, weather missing -> mood
+    box.step_through()
+    box.press(Role.PRINT)  # coloring pending, letter and weather missing -> mood again (replay)
+    box.step_through()
+    assert [e.payload["item"] for e in box.events("print")] == ["mood"]
+    box.store.content.approve(col.id)
+    box.press(Role.PRINT)  # coloring is servable now
+    box.step_through()
+    assert [e.payload["item"] for e in box.events("print")] == ["mood", "coloring"]
 
 
 def test_weather_and_coloring_cards(box):
@@ -202,4 +224,6 @@ def test_unapproved_content_is_not_served(box):
                           meta={"letter": "Q", "words": []}, safety="passed", approval="pending")
     box.press(Role.PRINT)
     box.step_through()
-    assert box.sounds() == ["print_not_ready"]
+    # The pending letter is skipped, not played: the press prints the mood card.
+    assert "intro" not in box.sounds()
+    assert [e.payload["item"] for e in box.events("print")] == ["mood"]

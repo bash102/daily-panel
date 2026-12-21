@@ -106,6 +106,15 @@ def all_printed(eng: "Engine") -> bool:
 
 def build_print(eng: "Engine", btn: Btn) -> Experience:
     store = eng.store
+    # Skip cards with no content today (not generated yet, or waiting for
+    # approval) so a press prints the next card that can; mood always can.
+    ready = printable_items(eng)
+    skipped = []
+    while store.daily.print_item not in ready and len(skipped) < len(PRINT_ROTATION):
+        skipped.append(store.daily.print_item)
+        store.daily.advance_rotation()
+    if skipped:
+        log.info("print: skipping %s (no content today)", ", ".join(skipped))
     item = store.daily.print_item
     day = store.box_day()
     # A job for this item still printing from an abandoned run counts as printed.
