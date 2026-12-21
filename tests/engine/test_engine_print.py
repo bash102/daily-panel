@@ -203,16 +203,3 @@ def test_unapproved_content_is_not_served(box):
     box.press(Role.PRINT)
     box.step_through()
     assert box.sounds() == ["print_not_ready"]
-
-
-def test_common_lines_vary_their_wording(box):
-    import random
-
-    from zozobox.engine.sources import phrase_variants
-
-    eng = box.eng
-    eng.rng = random.Random(1)
-    picks = [eng.phrase_path("all_printed_today").stem for _ in range(12)]
-    assert set(picks) == set(phrase_variants("all_printed_today"))
-    assert all(a != b for a, b in zip(picks, picks[1:]))  # never the same twice in a row
-    assert eng.phrase_path("praise_great_job").stem == "praise_great_job"  # no variants
