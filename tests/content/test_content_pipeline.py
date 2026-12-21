@@ -406,12 +406,15 @@ def test_weather_force_refresh(store, clients, clock):
 def test_weather_prompt_lists_recent_sentences_to_avoid(store, clients, clock):
     p = Pipeline(store, clients, clock)
     assert p.job_weather() == "generated"
-    said = servable(store, "weather").meta["sentence"]
+    heard = servable(store, "weather")
+    store.content.mark_served(heard.id)
+    store.content.add("weather", meta={"sentence": "A rejected sentence."}, safety="failed")
     clock.advance(days=1)
     assert p.job_weather() == "generated"
     prompts = [c.text() for c in clients.claude.calls if c.purpose == "weather"]
     assert "(none yet)" in prompts[0]
-    assert f"- {said}" in prompts[-1]
+    assert f"- {heard.meta['sentence']}" in prompts[-1]
+    assert "A rejected sentence." not in prompts[-1]  # only sentences Zozo heard
     assert servable(store, "weather").approval is Approval.AUTO  # no first-month approval
 
 

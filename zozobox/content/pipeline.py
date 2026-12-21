@@ -19,7 +19,8 @@ rejection: the content is withheld and a `content_error` is logged.
 
 Every stored item, evergreen copies and phrases included, goes through the
 store's first-month approval gate (SPEC 7.1): approval is left to the store
-default, so it is `pending` while settings.approval_required(day) holds.
+default, so it is `pending` while settings.approval_required(day) holds,
+except weather, which is always `auto` (it still needs the safety review).
 
 A job that exceeds its timeout is cancelled cooperatively: it stops at its
 next checkpoint (before any paid call or store write) and removes its partial
@@ -675,7 +676,10 @@ class Pipeline:
             return "failed"
         base = {"icon": f.icon, "hi_c": round(f.hi_c, 1), "lo_c": round(f.lo_c, 1),
                 "code": f.code}
-        recent = self._recent_meta("weather", "sentence", 7)
+        # Only sentences Zozo heard: not rejected, withheld or never-played ones.
+        recent = list(dict.fromkeys(
+            it.meta["sentence"] for it in self.store.content.list("weather", limit=30)
+            if it.served and it.meta.get("sentence")))[:7]
 
         def attempt(n: int) -> None:
             data = self._claude(
@@ -787,7 +791,7 @@ class Pipeline:
                         for_date: date | None = None, source: str = "evergreen"):
         """Serve a copy (so purging the served item never deletes the master).
         Approval follows the store default: pending during the first month
-        (SPEC 7.1: every item needs parent approval then)."""
+        (SPEC 7.1), except weather, which is always auto."""
         self._checkpoint()
         d = self._item_dir(kind)
         try:

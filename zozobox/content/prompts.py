@@ -149,7 +149,7 @@ Put the easiest and most drawable word first. Return the words."""
 
 
 def weather_prompt(condition: str, hi_c: float, lo_c: float, precip: float | None,
-                   windy: bool, recent: list[str] = ()) -> str:
+                   windy: bool, recent: list[str]) -> str:
     rain = f"{precip:.0f}%" if precip is not None else "unknown"
     avoid = "\n".join(f"- {s}" for s in recent) or "- (none yet)"
     return f"""\
