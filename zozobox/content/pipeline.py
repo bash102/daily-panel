@@ -675,11 +675,13 @@ class Pipeline:
             return "failed"
         base = {"icon": f.icon, "hi_c": round(f.hi_c, 1), "lo_c": round(f.lo_c, 1),
                 "code": f.code}
+        recent = self._recent_meta("weather", "sentence", 7)
 
         def attempt(n: int) -> None:
             data = self._claude(
                 "weather", P.GENERATION_SYSTEM,
-                P.weather_prompt(f.condition, f.hi_c, f.lo_c, f.precip_prob, f.icon == "wind"),
+                P.weather_prompt(f.condition, f.hi_c, f.lo_c, f.precip_prob, f.icon == "wind",
+                                  recent),
                 P.WEATHER_SCHEMA, effort=self.config.gen_effort, max_tokens=4000)
             summary, sentence = _clean(data.get("summary"), 60), _clean(data.get("sentence"), 200)
             if not summary or not sentence or _words(sentence) > 30 or _words(summary) > 6:

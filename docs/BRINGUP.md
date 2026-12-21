@@ -277,7 +277,7 @@ Coordinate with the SMS recipient. Use distinct, harmless adult test phrases. Al
 ## 11. First-month approvals
 
 - [ ] Right after bootstrap, approve all the fixed phrases and the evergreen items on the dashboard. Until then the box plays no speech, only clicks and beeps.
-- [ ] Every morning for the first month, review and approve the night's story, letter, weather and coloring page. Anything not approved is not served; the evergreen fallback is used instead.
+- [ ] Every morning for the first month, review and approve the night's story, letter and coloring page. Anything not approved is not served; the evergreen fallback is used instead. Weather needs no approval (it still passes the safety review).
 - [ ] Check the dashboard's safety-flag and spend panels once a week. The cap is $30/month.
 
 ## 12. Quiet hours

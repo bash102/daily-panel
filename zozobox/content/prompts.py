@@ -149,15 +149,20 @@ Put the easiest and most drawable word first. Return the words."""
 
 
 def weather_prompt(condition: str, hi_c: float, lo_c: float, precip: float | None,
-                   windy: bool) -> str:
+                   windy: bool, recent: list[str] = ()) -> str:
     rain = f"{precip:.0f}%" if precip is not None else "unknown"
+    avoid = "\n".join(f"- {s}" for s in recent) or "- (none yet)"
     return f"""\
 Today's forecast: {condition}; high {hi_c:.0f} C, low {lo_c:.0f} C; chance of rain {rain};
 windy: {"yes" if windy else "no"}.
 Write:
 - summary: 2 to 4 words for a printed card, e.g. "Sunny and cold".
 - sentence: ONE short, cheerful sentence (under 20 words) telling {CHILD} what the weather
-  is like and what to wear, e.g. "It is sunny and cold today, so wear your cozy jacket!"
+  is like, plus one thing to wear, notice or enjoy outside (puddles, clouds, the wind,
+  frosty breath, the sun on your face...). Vary how the sentence starts.
+The box says one of these every day, so it must not sound like recent days. Use a different
+opening and a different idea from each of these recent sentences:
+{avoid}
 No numbers or temperatures in either. Never make weather sound scary."""
 
 
