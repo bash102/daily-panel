@@ -70,6 +70,8 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 - A missing or unservable item plays `print_not_ready` and the rotation moves on.
 - Printer failure (`PrinterError` or any render or print exception): the item is not marked printed, an `error` event `print_failed` is logged, `printer_sleepy` plays, and nothing is archived.
 
+**Alternate wordings.** Lines Zozo hears often have extra wordings named `<phrase>_2`, `<phrase>_3` (`PHRASE_VARIANT_COUNTS` in `engine/sources.py`, texts in `content/evergreen.py`). `Engine.phrase_path` plays one available wording at random, never the one it played last time for that phrase when another is available. A wording still waiting for approval is skipped.
+
 **Per item:**
 - Letter: intro → for each word, its prompt + `repeat_pause_s` pause → a random available `praise_*` → `here_is_your_card` → `render_letter_card(letter, words, drawing)`.
 - Weather: summary audio → `here_is_your_card` → `render_weather_card(...)`.
