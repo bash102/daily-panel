@@ -184,7 +184,8 @@ class JobCancelled(BaseException):
 
 
 # Letters with few toddler-familiar words: accept fewer words for them.
-MIN_WORDS: dict[str, int] = {"X": 2}
+# Letters with few drawable toddler words (evergreen.LETTER_WORDS matches these).
+MIN_WORDS: dict[str, int] = {"X": 1, "U": 2, "Z": 2}
 DEFAULT_MIN_WORDS = 3
 
 # (data_dir, job) -> the thread running it; survives Pipeline instances so a

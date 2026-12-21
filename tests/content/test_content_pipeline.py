@@ -717,9 +717,9 @@ def test_bootstrap_draws_evergreen_letters_once(store, clients, clock, media):
     p.bootstrap_evergreen()
     for L, words in eg.LETTER_WORDS.items():
         rels = p.eg_letter_drawings(L)
-        assert list(rels) == ["drawing_0", "drawing_1"]
+        assert list(rels) == [f"drawing_{i}" for i in range(min(len(words), 2))]
         assert all(store.media_exists(r) for r in rels.values()), L
-        assert any(f"a {words[1]}" in q for q in media.image_prompts)
+        assert any(f"a {words[-1 if len(words) < 2 else 1]}" in q for q in media.image_prompts)
     n = len(media.image_prompts)
     p.bootstrap_evergreen()
     assert len(media.image_prompts) == n  # existing drawings are kept
@@ -754,7 +754,7 @@ def test_choose_letter_cycles_and_avoids_recent(store, pipeline):
     assert pipeline.choose_letter() == "B"
 
 
-def test_letter_x_accepts_two_words(store, clients, clock):
+def test_letter_x_needs_fewer_words(store, clients, clock):
     for L in "ABCDEFGHIJKLMNOPQRSTUVW":
         it = store.content.add("letter", meta={"letter": L, "words": ["w"]}, safety="passed")
         store.content.mark_served(it.id)
@@ -766,15 +766,16 @@ def test_letter_x_accepts_two_words(store, clients, clock):
     assert [c.purpose for c in clients.claude.calls].count("letter_words") == 1
     it = store.content.list("letter", limit=1)[0]
     assert it.meta["letter"] == "X" and it.meta["words"] == ["xylophone", "x-ray"]
-    assert "Pick 2 to 4 words" in clients.claude.calls[0].text()
+    assert "(1 is fine: few familiar words start with X" in clients.claude.calls[0].text()
     assert events(store, CONTENT_ERROR) == []
 
 
 def test_min_words_per_letter():
-    assert Pipeline.min_words("x") == 2 and Pipeline.min_words("B") == 3
-    assert Pipeline.parse_words("x", {"words": ["xylophone", "x-ray"]}) == ["xylophone", "x-ray"]
+    assert Pipeline.min_words("x") == 1 and Pipeline.min_words("B") == 3
+    assert Pipeline.min_words("u") == 2 and Pipeline.min_words("z") == 2
+    assert Pipeline.parse_words("x", {"words": ["xylophone"]}) == ["xylophone"]
     with pytest.raises(GenerationError):
-        Pipeline.parse_words("x", {"words": ["xylophone"]})
+        Pipeline.parse_words("x", {"words": []})
     with pytest.raises(GenerationError):
         Pipeline.parse_words("b", {"words": ["ball", "bear"]})
     # every bundled evergreen letter meets its own minimum

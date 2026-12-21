@@ -166,12 +166,12 @@ LETTER_WORDS: dict[str, tuple[str, ...]] = {
     "R": ("rabbit", "rainbow", "rocket"),
     "S": ("sun", "sock", "star"),
     "T": ("tree", "truck", "turtle"),
-    "U": ("umbrella", "up", "unicorn"),
+    "U": ("umbrella", "unicorn"),
     "V": ("van", "violin", "vase"),
     "W": ("whale", "wagon", "water"),
-    "X": ("xylophone", "x-ray"),
+    "X": ("xylophone",),  # x-ray drew skeletons, which the image review rejects
     "Y": ("yo-yo", "yak", "yogurt"),
-    "Z": ("zebra", "zoo", "zipper"),
+    "Z": ("zebra", "zipper"),
 }
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
