@@ -139,7 +139,7 @@ Total about $10–15/month, under the $30 cap.
   - Retry once on failure, then fall back to pre-vetted evergreen content.
   - Failures are flagged on the dashboard.
   - **For the first month every item also needs parent approval on the dashboard** before it can be served. After that, approval is automatic, and parents can still flag or delete items.
-- **Privacy:** AI providers only get "Zozo" and the age range, with no-retention and no-training API settings.
+- **Privacy:** AI providers (Claude for writing and review, OpenAI for speech and drawings) get "Zozo", the age range, and the caregiver names, comfort things and places a parent enters on the dashboard, with no-retention and no-training API settings. Comfort-thing names never go to the image model, only their descriptions. The town name goes to Claude only when a parent asks for place suggestions. Coordinates go only to the weather service.
 
 ### 7.2 Grandma phone line (Twilio, fully in the cloud)
 - A US local number (~$1.15/mo). It works even when the Pi is offline.
