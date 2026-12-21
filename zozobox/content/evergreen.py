@@ -45,13 +45,12 @@ PHRASE_TEXTS: dict[str, str] = {
 
 # Per-phrase voice style overrides (default: openai_media.DEFAULT_VOICE_INSTRUCTIONS).
 # The quiet-hours lines must sound sleepy, not cheerful.
+_SLEEPY_VOICE = ("A soft, sing-song bedtime voice, like a gentle lullaby teacher tucking a "
+                 "toddler in. Quiet, slow and soothing; 'night-night' sung softly, falling "
+                 "gently to sleep.")
 PHRASE_VOICE_INSTRUCTIONS: dict[str, str] = {
-    "sleepy": ("A soft, sing-song bedtime voice, like a gentle lullaby teacher tucking a "
-               "toddler in. Quiet, slow and soothing; 'night-night' sung softly, falling "
-               "gently to sleep."),
+    k: _SLEEPY_VOICE for k in PHRASE_TEXTS if k == "sleepy" or k.startswith("sleepy_")
 }
-PHRASE_VOICE_INSTRUCTIONS["sleepy_2"] = PHRASE_VOICE_INSTRUCTIONS["sleepy_3"] = (
-    PHRASE_VOICE_INSTRUCTIONS["sleepy"])
 
 
 # -- stories -------------------------------------------------------------------

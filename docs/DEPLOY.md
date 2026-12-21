@@ -203,6 +203,8 @@ From a tailnet device, open `https://raspberryfly.tailaba449.ts.net:8792/setup?t
 
 The engine looks for each fixed phrase in the content store first. If it isn't there, it looks for `~/.local/share/zozobox/assets/phrases/<name>.wav` (for example `sleepy.wav`). You can record your own voice for any phrase there. Normalize it first: `~/apps/daily-panel/.venv/bin/python -c "from zozobox.audio import normalize; normalize('in.m4a', 'sleepy.wav')"`. The names are listed in [ENGINE.md](ENGINE.md).
 
+Some phrases have alternate wordings (`sleepy_2`, `sleepy_3`, see docs/ENGINE.md), and the engine picks one of the available wordings at random. If you record your own `sleepy.wav`, approved store wordings like `sleepy_2` still play some of the time. To hear only your voice, record every wording (`sleepy_2.wav`, `sleepy_3.wav` too).
+
 ## 9. Dashboard access: Tailscale only
 
 The dashboard binds `127.0.0.1:8791` only. `git-deploy` publishes it with `tailscale serve --https=8792`, so it is reachable **only from the tailnet**, over HTTPS with a real certificate, at `https://raspberryfly.tailaba449.ts.net:8792/` (SPEC 8). It is not on the home LAN, and you should never open a router port for it. The session cookie is marked `Secure`.

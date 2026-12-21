@@ -129,7 +129,7 @@ class FakePhraseBook:
         self.asked.append(name)
         base = phrase_base(name)
         if name in self.missing or base in self.missing or (
-                self.names is not None and name not in self.names and base not in self.names):
+                self.names is not None and name not in self.names):
             return None
         p = self.directory / f"{name}.wav"
         if not p.exists():
