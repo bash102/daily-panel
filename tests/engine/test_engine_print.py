@@ -197,14 +197,6 @@ def test_switch_during_print_keeps_bookkeeping(box):
     assert box.store.daily.print_item == "letter"  # abandoned: next press replays audio only
 
 
-def test_unapproved_content_is_not_served(box):
-    box.store.content.add(Kind.LETTER, media={"intro": box.media("x/intro.wav")},
-                          meta={"letter": "Q", "words": []}, safety="passed", approval="pending")
-    box.press(Role.PRINT)
-    box.step_through()
-    assert box.sounds() == ["print_not_ready"]
-
-
 def test_letter_prints_a_drawing_per_word_and_old_single_drawing(box):
     bare = box.add_letter("B", ("ball", "bear"), drawing=False, tag="bare")
     box.press(Role.PRINT)
@@ -231,3 +223,11 @@ def test_letter_prints_a_drawing_per_word_and_old_single_drawing(box):
 
     assert [e.payload["letter"] for e in box.events("print")] == ["B", "C", "D"]
     assert h_bare < h_old < h_new  # one drawing, then one per word
+
+
+def test_unapproved_content_is_not_served(box):
+    box.store.content.add(Kind.LETTER, media={"intro": box.media("x/intro.wav")},
+                          meta={"letter": "Q", "words": []}, safety="passed", approval="pending")
+    box.press(Role.PRINT)
+    box.step_through()
+    assert box.sounds() == ["print_not_ready"]
