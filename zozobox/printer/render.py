@@ -17,6 +17,8 @@ from typing import Iterable, Sequence
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
+from ..config import LETTER_CARD_WORDS
+
 from .drawings import MOODS, draw_face, draw_weather, normalize_icon
 
 log = logging.getLogger(__name__)
@@ -27,7 +29,6 @@ TOP = 30  # blank space at the top and bottom of every card
 GAP = 24  # vertical gap between blocks
 MAX_ART_HEIGHT = 1400  # ~12 cm: keeps a coloring page from becoming a scroll
 INNER = WIDTH_PX - 2 * MARGIN
-LETTER_CARD_WORDS = 2  # words on a letter card, each under its own drawing
 
 FONT_PATHS: tuple[str, ...] = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -212,7 +213,7 @@ def _fmt_temp(c: float) -> str:
 
 
 def render_letter_card(letter: str, words: Sequence[str],
-                       drawings: Sequence[Image.Image | None] | None = ()) -> Image.Image:
+                       drawings: Sequence[Image.Image | None] = ()) -> Image.Image:
     """Hollow "Bb" glyphs to color, then up to LETTER_CARD_WORDS words, each under
     its own full-width drawing. `drawings[i]` belongs to the i-th non-blank word;
     a word without one is printed on its own."""
@@ -224,7 +225,6 @@ def render_letter_card(letter: str, words: Sequence[str],
     size = fit_size(glyph, 430, INNER - 2 * outline, outline)
     blocks: list[Image.Image | None] = [text_block(glyph, size, outline=outline)]
     shown = [w.strip() for w in words if w and w.strip()][:LETTER_CARD_WORDS]
-    drawings = drawings or ()
     if shown:
         wsize = min(fit_size(w.capitalize(), 120) for w in shown)
         for i, w in enumerate(shown):

@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+LETTER_CARD_WORDS = 2  # words on a letter card, each under its own drawing
+
 
 class Btn(str, Enum):
     RED = "red"

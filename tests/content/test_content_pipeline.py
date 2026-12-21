@@ -108,13 +108,6 @@ def test_letter_item_shape(b_letter, store, media):
     assert not any("a banana" in p for p in media.image_prompts)
 
 
-def test_letter_drawings_match_the_printed_words():
-    from zozobox.content.pipeline import LETTER_DRAWINGS
-    from zozobox.printer.render import LETTER_CARD_WORDS
-
-    assert LETTER_DRAWINGS == LETTER_CARD_WORDS
-
-
 def test_after_auto_approval_items_are_servable(store, pipeline):
     store.settings.approval_required_until = date(2026, 3, 1)
     pipeline.run_nightly()
@@ -719,10 +712,24 @@ def test_bootstrap_draws_evergreen_letters_once(store, clients, clock, media):
         rels = p.eg_letter_drawings(L)
         assert list(rels) == [f"drawing_{i}" for i in range(min(len(words), 2))]
         assert all(store.media_exists(r) for r in rels.values()), L
-        assert any(f"a {words[-1 if len(words) < 2 else 1]}" in q for q in media.image_prompts)
+        assert any(f"a {words[:2][-1]}" in q for q in media.image_prompts)
     n = len(media.image_prompts)
     p.bootstrap_evergreen()
     assert len(media.image_prompts) == n  # existing drawings are kept
+
+
+def test_changed_evergreen_words_get_fresh_audio_and_drawings(store, clients, clock, media,
+                                                              monkeypatch):
+    p = Pipeline(store, clients, clock)
+    p.bootstrap_evergreen()
+    old_clip = p.eg_letter_media("U")["word_1"]
+    monkeypatch.setitem(eg.LETTER_WORDS, "U", ("umbrella", "unicycle"))
+    p.bootstrap_evergreen()
+    media_now = p.eg_letter_media("U")
+    assert media_now["word_1"] != old_clip and store.media_exists(media_now["word_1"])
+    assert media_now["word_0"] == p.eg_letter_media("U")["word_0"]  # unchanged word kept
+    assert store.media_exists(p.eg_letter_drawings("U")["drawing_1"])
+    assert any("a unicycle" in q for q in media.image_prompts)
 
 
 def test_evergreen_letter_drawing_rejected_keeps_letter_ready(store, clients, clock):
