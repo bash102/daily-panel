@@ -85,8 +85,13 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
 ### Cloud (worker)
 
 - Incoming call: look up `From` (normalized, `sameNumber`) in the allowlist **before** any prompt.
-  - Unknown or hidden number: `<Say>` the owner's sentence, `<Hangup>`. Log it (number kept in the
-    event for parents, my call). No PIN prompt.
+  - Unknown or hidden number: `<Say>` the owner's sentence, `<Hangup>`. No PIN prompt. The worker
+    records the attempt (number or "hidden", time) in a new D1 table `rejected_calls`, kept 90
+    days (my call).
+  - **Parents see unknown callers in the admin panel (owner, 2026-12-21):** a new authenticated
+    `GET /api/phone/rejected?since=` returns them; the Pi's sync pass imports new ones as
+    `phone_rejected` events; the dashboard shows recent ones (number, when, how many times) in the
+    Phone line section.
   - Listed number: greet by name ("Hi Ava's mom!"), skip the PIN. The reply person gets the
     current menu (1 hear Zozo's latest message, 2 leave a message); everyone else goes straight to
     leaving a message (my call: only the reply person can hear Zozo's messages).
@@ -117,8 +122,16 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
     isn't ready, it plays the message without the announcement.
   - No reply step after the message.
   - LED: bright while any message is unheard (as today for Grandma-La's).
-  - Same-press behavior (pressing red while a message plays) follows today's rules for the red
-    button.
+  - **While a message (or its announcement) plays (owner, 2026-12-21):**
+    - a **press** skips to the next message;
+    - a **hold** stops playback;
+    - the next **press after a hold** starts from the beginning (unheard first, then newest).
+    A message counts as heard once it has started playing.
+  - Hold detection: `ButtonArbiter` already times a two-button hold for the parent chord; add a
+    single-button hold for the red button (about 1 s, a `box.toml` setting, my call). While a
+    message plays, the red button acts on **release**: released before the hold time is a press
+    (skip), held past it is a hold (stop). This keeps a hold from also skipping. When nothing is
+    playing, the red button keeps acting on press as today.
 - **Parent-started message:** the dashboard gets a **Record a message for <reply name>** button.
   It writes a request to the store; the engine, which already checks the store every second, starts
   the "record a message" experience when idle and not in quiet hours: a short invite ("Let's send
@@ -130,8 +143,8 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
 
 ### Dashboard
 
-- Phone line settings (above), the Record button, and the messages list showing each message's
-  caller name instead of the fixed "Grandma-La".
+- Phone line settings (above), the Record button, the messages list showing each message's
+  caller name instead of the fixed "Grandma-La", and the recent unknown callers.
 
 ### Docs and tests
 
@@ -141,8 +154,11 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
 - Worker tests: allowlist accept/reject before prompting, unknown-number wording, menu only for the
   reply person, ingest stores the caller, SMS goes to `reply_to`, config validation and the
   secrets fallback.
-- Box tests: per-caller supersede, press order and cycling, name announcement with and without a
-  clip, the dashboard request (idle, busy, quiet hours, stale), settings validation, config push.
+- Box tests: per-caller supersede, press order and cycling, press-skips / hold-stops /
+  press-after-hold-restarts, red acting on release only during playback, name announcement with and
+  without a clip, the dashboard request (idle, busy, quiet hours, stale), settings validation,
+  config push and re-push, rejected-call import and display.
+- Worker tests also cover `rejected_calls` (recorded, pruned after 90 days, served by the API).
 
 ## Left to the builder
 
