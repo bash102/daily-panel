@@ -5,7 +5,8 @@ or the I2C bus was not ready at boot. These wrappers start with no hardware
 (buttons read as released, LED writes go nowhere), and `ensure()` retries
 the real backend at most every `retry_s`. The engine's main loop calls
 `App.maintain()` once a second, which calls `ensure()`. An LED driver that
-stops answering or loses power later is dropped and set up again the same way.
+fails twice in a row or loses power later is dropped and set up again the same
+way.
 """
 
 from __future__ import annotations
@@ -114,8 +115,7 @@ class RetryingButtonBackend(_Retrying):
 
 class RetryingLedBackend(_Retrying):
     """LedBackend: remembers each channel's duty while the PCA9685 is not up,
-    and writes them all when it comes up. A PCA9685 that fails twice in a row
-    is dropped, for ensure() to set up again."""
+    and writes them all when it comes up."""
 
     def __init__(self, factory: Callable[[], Any], **kw):
         kw.setdefault("name", "leds")
