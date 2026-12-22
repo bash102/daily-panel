@@ -21,7 +21,7 @@ eng = Engine(
     settings=EngineSettings(click=..., beep=...),
     on_parent_chord=callback,      # (ParentChord) -> Thread | None; the app decides what to do
 )
-eng.handle(event)        # buttons.Press / buttons.ParentChord
+eng.handle(event)        # buttons.Press / Hold / Release / ParentChord
 eng.tick()               # drive the running experience + periodic checks (~every 20 ms)
 eng.start(button_input.events)  # thread: run(queue) = handle + tick loop
 eng.close()             # cancel, then wait (<= close_join_s) for print jobs / late saves
@@ -55,8 +55,9 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 | Situation | What happens |
 |---|---|
 | Accepted press (not quiet) | A click plays on `Output.SPEAKER`. When a recording was running (a reply or mood), the click and the next experience play only after the recorder has stopped (up to `record_join_s`), so neither is lost to the speaker mute. Backstop: a click that still comes back `suppressed` (a recorder stuck past `record_join_s`) is retried every tick for up to `click_retry_s`. |
+| `Hold`, `Release` | Used only for red, and only for a press made while a caller's message played. `ButtonArbiter` sends one `Hold` when an accepted press is still down after `[buttons].hold_s` (1.0 s, 0.3 to 5.0) and a `Release` when it comes up. Once both chord buttons are down, neither press gives one. |
 | Press of another button | Cancel the current experience (no print, no completion hooks). A reply being recorded is stopped and **saved** first; a mood take being recorded is stopped and discarded; a mood take being classified is logged as `mood_pending`. Then the new button's experience starts. |
-| Press of the same button | Print: ignored entirely (no click, no skip; logged `action=ignored`). Messages (the Grandma-La button): during the caller's message or "say hi", skip to the beep; during recording, stop and save, and the experience ends. Soundboard: stop the clip and play another. Story: next chunk (skipping the last chunk finishes the story). |
+| Press of the same button | Print: ignored entirely (no click, no skip; logged `action=ignored`). Messages (red): see **Messages** below; the press only clicks, and its release or hold acts. Soundboard: stop the clip and play another. Story: next chunk (skipping the last chunk finishes the story). |
 | Pending `record_message` request (`store.requests`, polled every `state_poll_s`) | Dropped when it was made before the engine started or before a parent chord, is older than 5 minutes, in quiet hours or without a reply contact. Otherwise it waits until the box is idle, is marked `started`, and plays the invite and the beep, then records. Red during the invite cancels; red during the recording stops and saves. |
 | ParentChord | Cancel the experience (saving a reply being recorded), `audio_out.stop_all()`, log `parent_chord`, call `on_parent_chord`. |
 | Quiet hours | LEDs off. No click. Every press is logged as `quiet_press`. The `sleepy` phrase plays at most once per `sleepy_interval_s` (it replaces a running experience). A reply recording is stopped and saved on any press. Otherwise a running experience that started before quiet hours finishes, and its LED keeps pulsing. `PrintStep` refuses to print in quiet hours. |
@@ -90,9 +91,16 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 
 Every take's audio is kept under `media/mood/…` and queued in the outbox. Mood events carry `extra={"attempt": n}`. Switching away mid-recording discards the take, and nothing is logged.
 
-**Messages** (`Role.MESSAGES`, the Grandma-La button):
-- Plays the live `Slot.ALLOWED_CALLERS` recording, if any. When it plays to the end (also when a press lands right after it ended, before the next tick): `recordings.mark_heard` + `daily.mark_message_heard`.
-- `say_hi_grandma`, then the beep (`Output.SPEAKER`), then a record with cap = `min(store.settings.rec_cap_s, 300)`.
+**Messages** (`Role.MESSAGES`, the red button):
+- One press plays one message: the announcement (`message_from_<hash>`, skipped without a clip), then the recording. Nothing is recorded afterwards.
+- The candidates are the newest live message of each listed caller whose audio file is there (`playable_messages`). Messages from before the caller list count as the reply contact's, or as Grandma-La's when nobody is chosen.
+- `next_message` picks the newest unheard one, else the one after the last played (`daily.message_cursor`), newest first and round again. The cursor is cleared at each new box day.
+- A message counts as heard (`recordings.mark_heard`) once its own audio starts on at least one output. Skipping during the announcement leaves it unheard.
+- Red while it plays: the press only clicks. A `Release` before `hold_s` skips to the next message, or stops when there is no other. A `Hold` stops and clears the cursor. The press that started the message does neither.
+- With nothing to play, a press only clicks.
+
+**Record a message** (`build_record_message`, started only by a parent's request, see the table above):
+- `send_to_<hash>` (skipped without a clip), then the beep (`Output.SPEAKER`), then a record with cap = `min(store.settings.rec_cap_s, 300)`.
 - `create_alsa_audio()` mutes the speaker while recording. The engine plays nothing until the take ends.
 - A silent or empty take is deleted, and a `recording` event is logged with `saved: false`. The previous message stays.
 - Otherwise the take is saved as the new `Slot.CHILD_USER` (superseding the old one), queued in the outbox, and a `recording` event is logged with `saved: true`.
@@ -106,7 +114,7 @@ Every take's audio is kept under `media/mood/…` and queued in the outbox. Mood
 | Button | Bright | Otherwise |
 |---|---|---|
 | Print | any printable rotation item not printed today | dim |
-| Messages | `recordings.has_unheard(ALLOWED_CALLERS)` | dim |
+| Messages | a playable message of a listed caller is unheard | dim |
 | Story | a story is available today and `daily.story_heard` is false | dim |
 | Soundboard | never | dim |
 | Active button | `PULSE_FAST` while recording, else `PULSE_SLOW` | |
@@ -144,7 +152,7 @@ All items must be servable (`safety=passed`, approval `approved` or `auto`). The
 | `coloring` | `art` (**required** image; thick black lines on white), `intro` (spoken intro) | `title` (optional, printed above the art) | Unreadable or missing `art` counts as missing. |
 | `phrase` | `audio` | `key` = the phrase name | Fixed TTS phrases, cached permanently. Read through `StorePhraseBook` (with a `DirPhraseBook` of bundled files as fallback). |
 
-**Phrase names the engine asks for** (`zozobox.engine.PHRASES`): `say_hi_grandma`, `sleepy`, `printer_sleepy`, `no_story_yet`, `print_not_ready`, `ask_mood`, `ask_mood_again`, `you_feel_happy`, `you_feel_mad`, `you_feel_sad`, `you_feel_neutral`, `all_printed_today`, `here_is_your_card`, and the praise set `praise_great_job`, `praise_well_done`, `praise_you_did_it` (`EngineSettings.praise_phrases`). The click and beep are bundled chime files (`EngineSettings.click` / `.beep`), not phrases.
+**Phrase names the engine asks for** (`zozobox.engine.PHRASES`): `sleepy`, `printer_sleepy`, `no_story_yet`, `print_not_ready`, `ask_mood`, `ask_mood_again`, `you_feel_happy`, `you_feel_mad`, `you_feel_sad`, `you_feel_neutral`, `all_printed_today`, `here_is_your_card`, and the praise set `praise_great_job`, `praise_well_done`, `praise_you_did_it` (`EngineSettings.praise_phrases`). The lines with a caller's name have keys made from the name (`announce_key` and `invite_key` in `zozobox/phone_line.py`), so a renamed caller needs a new clip: `message_from_<hash>` ("A message from <name>!") for each caller and `send_to_<hash>` ("Let's send a message to <name>! Talk after the beep.") for the reply contact. The click and beep are bundled chime files (`EngineSettings.click` / `.beep`), not phrases.
 
 ## Mood classifier contract for M7
 

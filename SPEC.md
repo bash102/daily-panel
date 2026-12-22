@@ -49,15 +49,21 @@ Each item is a multi-step audio sequence that ends in a print.
 - The rotation restarts at Letter each morning.
 - Reprints from the parent dashboard are unlimited, don't count toward the daily limit, and are archived as separate print events.
 
-### 2.2 Grandma — voicemail-like
-1. Play grandma's latest message. If none exists yet, skip this step.
-2. "Say hi to Grandma!" + beep.
-3. Record his reply. Recording stops at the dashboard-set cap (default 30s, max 5 min) or on any button press.
-   - Any non-empty partial recording is saved. The pressed button's own action then starts, unless it was Grandma.
+### 2.2 Messages (red button): voicemail
+1. A press plays one message, after "A message from <name>!". Messages not heard yet come first, newest first. After those, each press plays the next caller's message, newest first, and then starts over. Each box day starts from the newest again.
+   - The box keeps one message per caller. A new one replaces only that caller's older one.
+   - Without a recorded or approved clip of the name, the message plays without the announcement.
+   - With no messages, a press only clicks.
+2. While a message or its announcement plays, red acts when it is let go:
+   - A **press** skips to the next message. If there is no other message, it stops.
+   - A **hold** of 1s stops. The next press starts over: unheard messages first, then the newest.
+3. Playing messages never starts a recording. The box records a message from the child **only when a parent asks** with "Record a message" on the dashboard:
+   - It says "Let's send a message to <name>! Talk after the beep.", beeps and records. Without a clip of that sentence it only beeps.
+   - Red during the invite cancels. Red during the recording stops and saves. Another button cancels the invite, or saves the recording, and then does its own thing. Recording also stops at the dashboard-set cap (default 30s, max 5 min).
    - An empty or silent recording is discarded and the previous message is kept.
-4. The reply replaces the single live slot. After a **1-hour** review window, measured from recording time, it auto-publishes to grandma's line and texts her. A parent can delete it during the window. The cloud enforces the window.
-5. Grandma's messages play to Zozo without review. Parents can delete them on the dashboard.
-6. Pressing Grandma during playback skips straight to the beep.
+   - If the box is busy, the request waits, for at most 5 minutes. It is dropped in quiet hours, when nobody is chosen to hear the child's messages, when the box restarts, and when the parent buttons (red and yellow) are held.
+4. The child's new message replaces the old one in the single live slot. After a **1-hour** review window, measured from recording time, it is published to the phone line and the reply contact gets a text. A parent can delete it during the window. The cloud enforces the window.
+5. Callers' messages play without review. Parents can withhold them on the dashboard.
 
 ### 2.3 Soundboard
 - Plays a random clip from a bundled starter pack (CC0 animal sounds, silly voices, songs).
@@ -76,12 +82,13 @@ Each item is a multi-step audio sequence that ends in a print.
 - Other buttons are ignored for about 1s after an action starts. Within that limit, pressing a different button switches to it, subject to the rules above.
 - Repeated presses of the same button skip at most about once per second, except on Print (see 2.1).
 - Every accepted press plays a short click on the box speaker.
+- Red waits for the release while a caller's message plays, so that a hold can stop it (see 2.2). Everything else acts on the press.
 - Holding red and yellow for 5s is a hidden parent gesture for safe shutdown and a network-status chime.
 
 ## 4. LEDs
 | State | Meaning |
 |---|---|
-| Bright steady | Something new: unheard grandma message, unheard story, a Print item not yet printed today. |
+| Bright steady | Something new: a caller's message not heard yet, unheard story, a Print item not yet printed today. |
 | Dim steady | Available. Soundboard is always dim. |
 | Slow pulse | Playing |
 | Fast pulse | Recording |
@@ -97,7 +104,8 @@ Each item is a multi-step audio sequence that ends in a print.
 - Set on the dashboard.
 - LEDs off, no printing, Story blocked.
 - A press plays one soft "Shh, the box is sleeping" clip, at most once every 5 minutes. Presses are logged.
-- The Grandma review window pauses during quiet hours.
+- A parent's request to record a message is dropped, not kept for later.
+- The review window of the child's message pauses during quiet hours.
 
 ## 7. Backend
 
@@ -107,10 +115,10 @@ Each item is a multi-step audio sequence that ends in a print.
 | Story text, letter vocabulary, weather phrasing, mood classification | **Anthropic Claude API**, `claude-opus-5-5` | Python `anthropic` SDK. Adaptive thinking. Mood labels come back through structured output as an enum: happy, mad, sad, neutral, unknown. Enable server-side refusal fallbacks (`fallbacks: "default"`). The nightly job can go through the Message Batches API at half price. |
 | Safety check on text **and images** | **Claude** (`claude-opus-5-5`, vision) | An independent second call that reviews each story and each generated image against the content rules in 2.4 and 7.1. A different vendor from the image generator, so one model's blind spots aren't checked by the same model. |
 | Coloring pages and letter-card drawings | **OpenAI image API** (currently `gpt-image-2`) | Prompted for thick black line art on a white background. The Pi converts the result to 1-bit at the QL-800's 62mm / 300 dpi width with Pillow. Claude can't generate images, so this needs OpenAI. |
-| Text-to-speech (stories, prompts, fixed phrases) | **OpenAI TTS** | Use one fixed warm, gentle voice everywhere so Zozo hears one consistent "box voice". Fixed phrases ("Say hi to Grandma!", "Shh, the box is sleeping") are generated once and cached permanently. Pick the current model and voice when building. |
+| Text-to-speech (stories, prompts, fixed phrases) | **OpenAI TTS** | Use one fixed warm, gentle voice everywhere so Zozo hears one consistent "box voice". Fixed phrases ("Shh, the box is sleeping", "A message from <name>!") are generated once and cached permanently. Pick the current model and voice when building. |
 | Speech-to-text (mood answers) | **OpenAI transcription** (`gpt-4o-mini-transcribe`, ~$0.003/min) | The transcript goes to Claude for the mood label. Toddler speech will often fail; the `unknown` path in 2.1 covers that. |
 | Archive | **Cloudflare R2** | See 7.3. |
-| Twilio relay, review timer, SMS | **Cloudflare Workers** (with R2) | Handles the Twilio webhooks, the PIN check, the 1-hour publish timer and the SMS. Works while the Pi is offline. |
+| Twilio relay, review timer, SMS | **Cloudflare Workers** (with R2) | Handles the Twilio webhooks, the caller list, the 1-hour publish timer and the SMS. Works while the Pi is offline. |
 | Weather | A free weather API (e.g. Open-Meteo, no key needed) | Fetched daily; Claude turns it into toddler-friendly phrasing. |
 
 **Keys:** reuse the existing Anthropic and OpenAI accounts (already on the Pi for another project), but create a **separate API key per project** for the button box. Group them in an Anthropic Console workspace and an OpenAI project, and set provider-side spend limits there (Anthropic workspace limit, OpenAI project budget). That makes the $30/month cap (7.5) enforceable and the bill traceable.
@@ -139,22 +147,28 @@ Total about $10–15/month, under the $30 cap.
   - Retry once on failure, then fall back to pre-vetted evergreen content.
   - Failures are flagged on the dashboard.
   - **For the first month every item except the daily weather also needs parent approval on the dashboard** before it can be served (weather is short, fact-based and still safety-reviewed). After that, approval is automatic, and parents can still flag or delete items.
-- **Privacy:** AI providers (Claude for writing and review, OpenAI for speech and drawings) get the child's name and the age range and, for stories and coloring pages only, the caregiver names, comfort things and places a parent enters on the dashboard. Claude gets the lists; OpenAI gets what is used from them in the text it speaks or the picture it draws. Saved caregiver and comfort-thing names are taken out of drawing requests as they were typed, or with more capitals; part of a name, a plural or a different spelling can slip through, and an everyday lowercase word that is part of its own description ("blanket": "a soft blue blanket") stays. The town name goes to Claude only when a parent presses Suggest places. Coordinates go only to the weather service. The Cloudflare archive (R2) keeps finished stories and coloring pages, with any names and places in them; the lists themselves are not uploaded, and deleting an item on the dashboard does not delete the archive's copy. The AI providers' data retention is in 7.0.
+- **Privacy:** AI providers (Claude for writing and review, OpenAI for speech and drawings) get the child's name and the age range and, for stories and coloring pages only, the caregiver names, comfort things and places a parent enters on the dashboard. Claude gets the lists; OpenAI gets what is used from them in the text it speaks or the picture it draws. Saved caregiver and comfort-thing names are taken out of drawing requests as they were typed, or with more capitals; part of a name, a plural or a different spelling can slip through, and an everyday lowercase word that is part of its own description ("blanket": "a soft blue blanket") stays. The town name goes to Claude only when a parent presses Suggest places. Coordinates go only to the weather service. The Cloudflare archive (R2) keeps finished stories and coloring pages, with any names and places in them; the lists themselves are not uploaded, and deleting an item on the dashboard does not delete the archive's copy. The callers' names go to OpenAI, which speaks them. Nothing from the caller list goes to Claude (see 7.2). The AI providers' data retention is in 7.0.
 
-### 7.2 Grandma phone line (Twilio, fully in the cloud)
+### 7.2 Phone line (Twilio, fully in the cloud)
 - A US local number (~$1.15/mo). It works even when the Pi is offline.
-- **PIN-only access** (4 digits). After 3 wrong tries, hang up, lock out, and text a parent.
-- Menu: press 1 to hear Zozo's latest published message; press 2 to record a new one.
+- **Only listed numbers can leave a message.** Parents keep the list on the dashboard: up to 20 callers, each with a name (1 to 30 characters) and a number. The number is checked before anything else.
+- Anyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." and the call ends. Nothing is recorded. The attempt shows on the dashboard.
+- Until a parent saves a list, and again when the list is emptied, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La.
+- Callers are greeted by name and leave a message of up to 120s.
+- One listed caller, or nobody, is the **reply contact**. Only they get the menu (press 1 to hear Zozo's latest published message, press 2 to record a new one) and the text when a message is published. With nobody chosen, messages are still published but nobody is texted, then or later.
+- **No PIN by default.** With the worker's `REQUIRE_PIN` on, listed callers must also enter a 4-digit PIN; after 3 wrong tries the line hangs up, locks that number out and texts the parents. The PIN code stays until the owner signs off the testing cycle (docs/BRINGUP.md, step 9).
+- Accepted risk: caller ID can be faked. Parents see every message on the dashboard and can withhold it.
+- Names and numbers are stored on the box and in the family's own Cloudflare account. Names also go to Twilio (greetings) and OpenAI (voice), and numbers to Twilio. docs/DEPLOY.md, "Phone line", has the full list.
 - The Pi syncs with the cloud in both directions. Twilio's copies are deleted once they are confirmed archived.
 
 ### 7.3 Archive (cloud is the primary copy)
-- A permanent record of every story, grandma recording, Zozo recording, mood entry and log event, plus a copy of every print (the rendered image).
+- A permanent record of every story, caller's message, Zozo recording, mood entry and log event, plus a copy of every print (the rendered image).
 - **Cloudflare R2** (the owner's existing account) is the source of truth. The Pi caches recent items and queues uploads while offline.
-- Audio is stored as **WAV in v1** (decided at M10). Twilio's `<Play>` cannot play Opus, and grandma's and Zozo's messages must stay playable on the phone line straight from the archive (the Worker cannot transcode). At this volume (short voice clips) the R2 free tier covers years of storage. The index keeps metadata. Revisit only if storage grows well beyond that.
-- Deleting or overwriting only stops publishing. The archive keeps the item with flags and timestamps, including grandma messages he never heard. **Purge permanently** is a separate action that needs confirmation.
+- Audio is stored as **WAV in v1** (decided at M10). Twilio's `<Play>` cannot play Opus, and Zozo's messages must stay playable on the phone line straight from the archive (the Worker cannot transcode). At this volume (short voice clips) the R2 free tier covers years of storage. The index keeps metadata. Revisit only if storage grows well beyond that.
+- Deleting or overwriting only stops publishing. The archive keeps the item with flags and timestamps, including callers' messages he never heard. **Purge permanently** is a separate action that needs confirmation.
 
 ### 7.4 Offline behavior
-- The box runs from its cache, uploads wait in a queue, and mood answers are recognized later. The grandma line keeps working in the cloud.
+- The box runs from its cache, uploads wait in a queue, and mood answers are recognized later. The phone line keeps working in the cloud.
 
 ### 7.5 Spend cap
 - About **$30/month** across AI, speech-to-text, Twilio and storage.
@@ -167,10 +181,12 @@ Total about $10–15/month, under the $30 cap.
   - Reprint anything.
   - Browse and play the archive.
   - Statistics and the mood log.
-  - Review or delete his message, and delete grandma messages.
+  - Review or delete his message, see who left each message, and withhold callers' messages.
+  - Ask the box to record a message, and see what became of the request.
   - Approve generated content (first month).
 - Settings:
   - The child's name (default "Zozo"; 1 to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it.
+  - Phone line: who can call, and who hears the child's messages (7.2). It also shows recent unknown callers.
   - Quiet hours.
   - Weather location.
   - Recording cap (max 5 min).

@@ -250,17 +250,62 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 - [ ] Story plays. Pressing again skips a chunk. Once the story is heard, the Story LED goes dim.
 - [ ] Soundboard plays a different clip each press.
 
-## 9. Grandma line (Twilio) with the PIN
+## 9. Phone line and red button: the testing cycle
 
-- [ ] Call the Twilio number from grandma's phone. Enter the wrong PIN 3 times: the call hangs up, and the parent gets a text. Wait out the lockout (1 hour), or test from another phone.
-- [ ] Call again with the right PIN and press 2. Leave a message.
-- [ ] Within about 30 s (one sync pass), the Grandma LED is bright. Press Grandma: her message plays on the handset and the speaker, then "Say hi to Grandma!", a beep, and recording (fast pulse).
-- [ ] Say something and press Grandma to stop. The dashboard shows Zozo's reply with its review countdown.
-- [ ] Delete one reply during the window and check it is never published. Let another run out: grandma gets a text. She calls, presses 1, and hears it.
+The PIN code is deleted only after the owner has ticked everything here. Do it outside quiet hours, after the rollout in [DEPLOY.md](DEPLOY.md#changing-over-to-the-caller-list).
+
+You need **two phones** and seven short calls:
+- **Phone A** belongs to the person chosen to hear Zozo's messages (Grandma-La). She has to be reachable twice.
+- **Phone B** is any phone that is **not** on the caller list yet, for example a parent's.
+
+Set the **Review delay** in Settings to 1 minute, and note the old value. Sync runs every 30 s, so give the box a minute after each call.
+
+**Turned away**
+- [ ] Call 1, phone B: you hear "This line is only for family and friends. Contact the child's caretakers for access.", and the call ends. No PIN prompt, no beep.
+- [ ] Call 2, phone B with the number hidden (in the US, dial `*67` first): the same sentence.
+- [ ] Open **Settings → Phone line → Recent unknown callers**: it shows phone B's number and "Hidden number", with the times of these calls.
+
+**Listed callers**
+- [ ] Add phone B to the list as `Test phone`, leave Grandma-La chosen to hear the messages, and save. Phone B is gone from the unknown callers.
+- [ ] Voice the new name now: run `zbox zozobox.content bootstrap` (DEPLOY.md, "Run content by hand"). If "A message from Test phone!" is waiting in **Approvals**, approve it.
+- [ ] Call 3, phone B: the line says "Hi Test phone!" and asks for a message, without a PIN and without a menu. Say "one" and press `#`.
+- [ ] Look at the red button: it is bright.
+- [ ] Call 4, phone B: say "two". **Recordings** shows "two" as Test phone's message, and "one" in the history as replaced.
+- [ ] Call 5, phone A: the line says "Hi Grandma-La! Welcome." and offers the menu, without a PIN. Press 2 and leave a message.
+
+**Red button**
+- [ ] Press red: "A message from Grandma-La!", then her message. No beep and no recording follow.
+- [ ] When it has ended, press red: "A message from Test phone!", then "two". "one" never plays.
+- [ ] When it has ended, look at the red button: it is dim, because every message has been heard.
+- [ ] Press red: Grandma-La's message plays again.
+- [ ] While it plays, tap red: it skips to "two".
+- [ ] While "two" plays, hold red for more than a second: it stops, and nothing else starts.
+- [ ] Press red: it starts over with the newest message, Grandma-La's.
+- [ ] When nothing plays, press red and keep it down for two seconds: the message starts and keeps playing.
+
+**A message from Zozo**
+- [ ] On **Recordings**, press **Record a message for Grandma-La**, and press red during the invite: it stops, and nothing is recorded.
+- [ ] Start a story, then ask for a recording again: the page says it is waiting. When the story has ended, the box says "Let's send a message to Grandma-La! Talk after the beep.", beeps and records (fast pulse).
+- [ ] Say something and press red: it stops. **Recordings** shows the message with its review countdown.
+- [ ] Wait for the review delay and up to 5 minutes more: phone A gets the text "New message from Zozo! ...". Phone B gets none.
+- [ ] Call 6, phone A: press 1 and hear the message.
+
+**Nothing is recorded by surprise**
+- [ ] Set quiet hours to start 2 minutes from now, wait until the lights go off, and ask for a recording: nothing plays. After reloading, **Recordings** says the request was dropped because of quiet hours. Set the real quiet hours back.
+- [ ] Start a story, ask for a recording, and pull the plug while the page says it is waiting. Plug it back in: no invite and no recording. **Recordings** says the box couldn't start it. If you don't want to pull the plug (see step 13), run `sudo systemctl kill -s SIGKILL app-zozobox` instead; the box starts again by itself after 5 s.
+
+**Removed caller**
+- [ ] Clear Test phone's name and number and save. Press red a few times: only messages of people still on the list play.
+- [ ] If Grandma-La's is now the only message, press red while it plays: it stops, and doesn't start again.
+- [ ] Call 7, phone B: the same sentence as in call 1, and the number is back under the unknown callers.
+
+**Finish**
+- [ ] Set the review delay back.
+- [ ] Owner: everything above is ticked, so the PIN code can go. Signed off on: ____
 
 ### 9.1 Replacement and withdrawal under interrupted sync
 
-Coordinate with the SMS recipient. Use distinct, harmless adult test phrases. Allow a full review window plus two five-minute Worker cycles outside quiet hours for each negative check. Note the previous published phrase so you can recognise it.
+Start each recording with **Record a message** on the dashboard. Coordinate with the SMS recipient. Use distinct, harmless adult test phrases. Allow a full review window plus two five-minute Worker cycles outside quiet hours for each negative check. Note the previous published phrase so you can recognise it.
 
 - [ ] With sync working, record A and wait for upload. While it is still pending, replace it with B and withhold B before the next sync. Refresh **Recordings** until the cloud confirms withdrawal. Check that neither A nor B generates a text or plays on the line.
 - [ ] Repeat with the Pi's internet disconnected before recording A. Wait through a sync attempt, replace A with B and withhold B. Use the local dashboard if available, or restore connectivity and withhold B promptly during review. Confirm A stays archived and neither reply publishes. Repeat once without withholding B and verify exactly one text and playback of B.
@@ -269,7 +314,7 @@ Coordinate with the SMS recipient. Use distinct, harmless adult test phrases. Al
 ## 10. Sync
 
 - [ ] `journalctl -u app-zozobox -g '^sync:' -f` shows no errors (sync only logs warnings and errors). The dashboard shows the sync status as online.
-- [ ] Prints, Zozo's recordings and mood takes appear in the R2 bucket under `prints/`, `recordings/zozo/` and `mood/`.
+- [ ] Prints, Zozo's recordings and mood takes appear in the R2 bucket under `prints/`, `recordings/child_user/` and `mood/`.
 - [ ] Pull the network for 10 minutes, use the box, then reconnect. The outbox drains, and nothing is lost.
 - [ ] Before testing poweroff, arrange downtime for the other apps on this Pi. Have an administrator run `sudo visudo -cf /etc/sudoers.d/zozobox-poweroff` and verify the rule names the service user and only the intended poweroff command.
 - [ ] Hold red and yellow for 5 s while online. You hear two beeps, the LEDs blink, and the Pi powers off cleanly. Offline (or with sync not running for more than 5 minutes, for example while the cloud values in the env file are placeholders), you hear one beep.
@@ -284,13 +329,13 @@ Coordinate with the SMS recipient. Use distinct, harmless adult test phrases. Al
 
 - [ ] On the dashboard, set quiet hours to start 2 minutes from now.
 - [ ] When they start, all LEDs go off. A press plays "Shh, the box is sleeping" once, and further presses within 5 minutes are silent. Nothing prints, and Story is blocked.
-- [ ] A grandma reply recorded just before quiet hours does not publish during them: its review window pauses.
+- [ ] A message from Zozo recorded just before quiet hours does not publish during them: its review window pauses.
 - [ ] Set the real quiet hours back.
 
 ## 13. Toddler slap test
 
 - [ ] Slap all four buttons with a flat hand, repeatedly, for 30 s. The box never crashes or locks up, and plays at most about one thing per second, without stacking sounds.
-- [ ] Slap during each experience: during a print (the card still prints, or the next press replays), during the grandma recording (the reply is saved and the slapped button starts), and during the mood question.
+- [ ] Slap during each experience: during a print (the card still prints, or the next press replays), during a recording a parent asked for (it is saved and the slapped button starts), and during the mood question.
 - [ ] Yank the handset cord gently and knock the box: nothing comes loose, and the cord holds.
 - [ ] Knock the box while speech plays on the speaker: no crackle or hiss bursts from the 3.5 mm plug. It needs strain relief (a cable tie, or a right-angle plug); an oxidized or loose contact makes hiss and hum.
 - [ ] Reboot cleanly on the shared Pi. Reserve sudden power-loss tests for an isolated spare image with recoverable test data. Confirm startup, retained prints and messages, and recovery of any pending transfers.
@@ -313,7 +358,7 @@ Step 5 must pass before use. Recheck the measurements after any audio change. Re
 - [ ] **Speaker noise.** If hiss is noticeable in a quiet room at night, fit a USB DAC (cleaner and louder than the Pi jack, so the amp knob can come down); for hum, a 3.5 mm ground-loop isolator. Then redo the speaker settings in "Volume math".
 - [ ] **Chimes.** The click is only "audible" at -3.2 dBFS peak. Try a brighter click (about 3 kHz), a two-tone tick, or a slightly longer one, and watch whether Zozo notices her presses. Check the beep is friendly, not startling.
 - [ ] **Speaker vs. handset balance.** One dashboard volume scales both (`default_volume 1.0`, the handset at its max). If the speaker is too loud whenever the handset is right (or the reverse), set each output's `max_fraction` instead of the slider.
-- [ ] **Speech loudness.** Every asset is -16 LUFS. Check that stories, letters, grandma messages and the soundboard feel equally loud on both outputs, and that no clip is harsh at the top of the jack's range.
+- [ ] **Speech loudness.** Every asset is -16 LUFS. Check that stories, letters, callers' messages and the soundboard feel equally loud on both outputs, and that no clip is harsh at the top of the jack's range.
 - [ ] **Mic.** Re-check the threshold with Zozo's real voice at her distance (step 6). Keep `Auto Gain Control` off unless quiet takes keep getting lost.
 - [ ] **Handset pick-up button.** It produced no events in the bring-up test. Decide whether a hook switch (SPEC) is worth adding.
 

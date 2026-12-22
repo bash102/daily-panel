@@ -9,6 +9,9 @@ compatibility_date = "2025-11-01"
 # (used to validate X-Twilio-Signature and to build <Play> media URLs).
 PUBLIC_BASE_URL = "https://zozobox.bz-xb732zz.workers.dev"
 # TWILIO_VOICE = "Polly.Joanna"
+# Off by default. Exactly "true" asks listed callers for CALLER_PIN too.
+# REQUIRE_PIN = "true"
+# Only with REQUIRE_PIN on.
 # GLOBAL_PIN_FAILURE_LIMIT = "10"
 
 [[r2_buckets]]
