@@ -130,8 +130,15 @@ class RetryingLedBackend(_Retrying):
             for channel, duty in self._duty.items():
                 inner.set_duty(channel, duty)
             self._restored = True
+            self.last_error = None
         except OSError as e:
-            log.warning("%s: not restored (%s); trying again", self.name, e)
+            self._bus_error(e)
+
+    def _bus_error(self, e: OSError) -> None:
+        msg = f"{type(e).__name__}: {e}"
+        if msg != self.last_error:
+            log.warning("%s: %s; checking again every second", self.name, msg)
+        self.last_error = msg
 
     def set_duty(self, channel: int, duty: int) -> None:
         with self._lock:
@@ -140,8 +147,8 @@ class RetryingLedBackend(_Retrying):
                 self.inner.set_duty(channel, duty)
 
     def check(self) -> None:
-        """Set a chip that lost power up again. A bus error here is left to the
-        next check; failed writes are logged and repeated by LedController."""
+        """Set a chip that lost power up again. After a bus error the next check
+        tries again; failed writes are logged and repeated by LedController."""
         with self._lock:
             if self.inner is None:
                 return
@@ -153,8 +160,8 @@ class RetryingLedBackend(_Retrying):
                     self._restored = False
                 self.inner.setup()
                 self._attach(self.inner)
-            except OSError:
-                pass
+            except OSError as e:
+                self._bus_error(e)
 
 
 __all__ = ["RetryingButtonBackend", "RetryingLedBackend"]

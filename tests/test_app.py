@@ -359,6 +359,26 @@ def test_a_bus_error_while_the_leds_first_come_up_only_costs_a_second():
     assert chip.duty == dict.fromkeys(range(4), 9)
 
 
+@pytest.mark.parametrize("dead", ["setup", "set_duty"])
+def test_leds_that_cannot_be_restored_say_why_once(led_box, monkeypatch, caplog, dead):
+    a, chip = led_box
+    chip.lose_power()
+
+    def fail(*args):
+        raise OSError(121, "Remote I/O error")
+
+    with monkeypatch.context() as m:
+        m.setattr(chip, dead, fail)
+        for _ in range(3):
+            a.maintain()
+    assert caplog.text.count("Remote I/O error") == 1
+    a.maintain()
+    chip.lose_power()
+    chip.fail_after = 2
+    a.maintain()
+    assert caplog.text.count("Remote I/O error") == 2
+
+
 def test_a_silent_led_driver_is_written_again_on_the_next_frame(led_box):
     a, chip = led_box
     chip.fail_next = 10**9
