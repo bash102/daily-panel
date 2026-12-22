@@ -2,7 +2,7 @@
   "name": "zozobox-worker",
   "version": "0.1.0",
   "private": true,
-  "description": "Zozo's button box cloud: Twilio grandma line, review timer, SMS, R2 archive and Pi sync API",
+  "description": "Button box cloud: Twilio caller line, review timer, SMS, R2 archive and Pi sync API",
   "type": "module",
   "scripts": {
     "test": "vitest run",

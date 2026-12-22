@@ -11,7 +11,7 @@ const send = async (path: string, params: Record<string, string>, opts = {}) =>
 const text = async (path: string, params: Record<string, string>) => (await send(path, params)).text();
 
 async function login(from = CALL.From, callSid = CALL.CallSid): Promise<string> {
-  return text("/twilio/pin", { ...CALL, From: from, CallSid: callSid, Digits: TEST_SETTINGS.grandmaPin });
+  return text("/twilio/pin", { ...CALL, From: from, CallSid: callSid, Digits: TEST_SETTINGS.callerPin });
 }
 
 beforeEach(() => {
@@ -84,18 +84,18 @@ describe("call flow", () => {
 
   it("press 1 plays the latest published message through a signed short-lived URL", async () => {
     const now = "2026-11-25T14:00:00.000Z";
-    await w.deps.repo.registerZozo({ rec_id: "old", media_key: "recordings/zozo/2026/11/24/a.wav", recorded_at: "2026-11-24T14:00:00.000Z", duration_s: 3 }, now);
-    await w.deps.repo.markZozoPublished("old", now);
-    await w.deps.repo.registerZozo({ rec_id: "new", media_key: "recordings/zozo/2026/11/25/b.wav", recorded_at: "2026-11-25T13:00:00.000Z", duration_s: 3 }, now);
-    await w.deps.repo.markZozoPublished("new", now);
-    await w.r2.put("recordings/zozo/2026/11/25/b.wav", new Uint8Array([1, 2, 3]), { httpMetadata: { contentType: "audio/wav" } });
+    await w.deps.repo.registerChildMessage({ rec_id: "old", media_key: "recordings/child_user/2026/11/24/a.wav", recorded_at: "2026-11-24T14:00:00.000Z", duration_s: 3 }, now);
+    await w.deps.repo.markChildPublished("old", now);
+    await w.deps.repo.registerChildMessage({ rec_id: "new", media_key: "recordings/child_user/2026/11/25/b.wav", recorded_at: "2026-11-25T13:00:00.000Z", duration_s: 3 }, now);
+    await w.deps.repo.markChildPublished("new", now);
+    await w.r2.put("recordings/child_user/2026/11/25/b.wav", new Uint8Array([1, 2, 3]), { httpMetadata: { contentType: "audio/wav" } });
     await login();
     const xml = await text("/twilio/menu", { ...CALL, Digits: "1" });
     const m = /<Play>https:\/\/box\.example\.test\/media\/([^<]+)<\/Play>/.exec(xml);
     expect(m).not.toBeNull();
     const token = m![1]!;
     expect(await verifyMediaToken(token, TEST_SETTINGS.mediaSigningKey, w.clock.now().getTime())).toBe(
-      "recordings/zozo/2026/11/25/b.wav",
+      "recordings/child_user/2026/11/25/b.wav",
     );
     expect(xml).toContain('<Redirect method="POST">/twilio/menu</Redirect>');
 
@@ -105,11 +105,11 @@ describe("call flow", () => {
     expect(new Uint8Array(await media.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
 
     // Withholding the newest falls back to the previous published one.
-    await w.deps.repo.withholdZozo("new", now);
+    await w.deps.repo.withholdChildMessage("new", now);
     const xml2 = await text("/twilio/menu", { ...CALL, Digits: "1" });
     const t2 = /\/media\/([^<]+)<\/Play>/.exec(xml2)![1]!;
     expect(await verifyMediaToken(t2, TEST_SETTINGS.mediaSigningKey, w.clock.now().getTime())).toBe(
-      "recordings/zozo/2026/11/24/a.wav",
+      "recordings/child_user/2026/11/24/a.wav",
     );
 
     // Tokens expire and cannot be forged.
@@ -246,7 +246,7 @@ describe("PIN lockout", () => {
       await text("/twilio/pin", { ...CALL, From: `+1555000${1000 + i}`, Digits: "0000" });
     }
     expect(w.twilio.sms[0]!.body).toContain("line is locked");
-    // Grandma (GRANDMA_NUMBER, also without the +1) still gets in.
+    // Grandma (REPLY_CONTACT_NUMBER, also without the +1) still gets in.
     expect(await text("/twilio/voice", CALL)).toContain("<Gather");
     expect(await login()).toContain("press 1");
     expect(await login("5550002222", "CA" + "7".repeat(32))).toContain("press 1");
@@ -279,7 +279,7 @@ describe("PIN lockout", () => {
   });
 
   it("an unset or malformed PIN never matches", async () => {
-    w = makeWorld(undefined, { grandmaPin: "" });
+    w = makeWorld(undefined, { callerPin: "" });
     expect(await text("/twilio/pin", { ...CALL, Digits: "" + "" })).toContain("four digit code");
     expect(await text("/twilio/pin", { ...CALL, Digits: "0000" })).toContain("try again");
   });
@@ -295,22 +295,22 @@ describe("recording ingest", () => {
     ...extra,
   });
 
-  it("archives to R2 under recordings/grandma/YYYY/MM/DD, registers it, then deletes Twilio's copy", async () => {
+  it("archives to R2 under recordings/allowed_callers/YYYY/MM/DD, registers it, then deletes Twilio's copy", async () => {
     await login();
     const r = await send("/twilio/recording-status", status());
     expect(r.status).toBe(200);
     // 15:00Z is 10:00 in New York (default timezone); started 15 s earlier.
-    const key = `recordings/grandma/2026/11/25/${SID}.wav`;
+    const key = `recordings/allowed_callers/2026/11/25/${SID}.wav`;
     expect(w.r2.objects.get(key)?.contentType).toBe("audio/wav");
     expect(w.twilio.deleted).toEqual([SID]);
-    const rows = await w.deps.repo.grandmaSince(null, 10);
+    const rows = await w.deps.repo.callerMessagesSince(null, 10);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: SID, key, recorded_at: "2026-11-25T14:59:45.000Z", duration_s: 15 });
     expect((await w.deps.repo.getIngest(SID))?.status).toBe("done");
 
     // A repeated callback is harmless.
     await send("/twilio/recording-status", status());
-    expect(await w.deps.repo.grandmaSince(null, 10)).toHaveLength(1);
+    expect(await w.deps.repo.callerMessagesSince(null, 10)).toHaveLength(1);
   });
 
   it("keeps Twilio's copy when the download fails and the cron retries", async () => {
@@ -325,14 +325,14 @@ describe("recording ingest", () => {
     const rep = await runCron(w.deps);
     expect(rep.ingestsRetried).toBe(1);
     expect(w.twilio.deleted).toEqual([SID]);
-    expect(await w.deps.repo.grandmaSince(null, 10)).toHaveLength(1);
+    expect(await w.deps.repo.callerMessagesSince(null, 10)).toHaveLength(1);
   });
 
   it("only deletes recordings from calls that never entered the PIN", async () => {
     await send("/twilio/recording-status", status());
     expect(w.r2.objects.size).toBe(0);
     expect(w.twilio.deleted).toEqual([SID]);
-    expect(await w.deps.repo.grandmaSince(null, 10)).toHaveLength(0);
+    expect(await w.deps.repo.callerMessagesSince(null, 10)).toHaveLength(0);
   });
 
   it("ignores non-completed statuses and bad sids", async () => {

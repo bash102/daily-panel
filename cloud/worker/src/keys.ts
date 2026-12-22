@@ -2,7 +2,8 @@
 
 /** Prefixes the Pi may write (PUT /api/objects/<key>). */
 export const PUT_PREFIXES: readonly string[] = [
-  "recordings/zozo/",
+  "recordings/zozo/", // old name: remove with the PIN code
+  "recordings/child_user/",
   "prints/",
   "mood/",
   "content/",
@@ -12,8 +13,12 @@ export const PUT_PREFIXES: readonly string[] = [
   "control/",
 ];
 
-/** Prefixes the Pi may read (GET /api/objects/<key>): its own plus grandma's messages. */
-export const GET_PREFIXES: readonly string[] = [...PUT_PREFIXES, "recordings/grandma/"];
+/** Prefixes the Pi may read (GET /api/objects/<key>): its own plus callers' messages. */
+export const GET_PREFIXES: readonly string[] = [
+  ...PUT_PREFIXES,
+  "recordings/grandma/", // old name: remove with the PIN code
+  "recordings/allowed_callers/",
+];
 
 export const MAX_KEY_LENGTH = 512;
 
@@ -47,13 +52,14 @@ export const REC_ID_RE = /^[A-Za-z0-9_]{1,100}$/;
 
 export type ControlKey =
   | { kind: "config" }
-  | { kind: "zozo_new"; recId: string }
-  | { kind: "zozo_withhold"; recId: string }
+  | { kind: "child_new"; recId: string }
+  | { kind: "child_withhold"; recId: string }
   | { kind: "other" };
 
 export function parseControlKey(key: string): ControlKey {
   if (key === "control/config.json") return { kind: "config" };
-  const m = /^control\/zozo\/([A-Za-z0-9_]{1,100})(-withhold)?\.json$/.exec(key);
-  if (m) return m[2] ? { kind: "zozo_withhold", recId: m[1]! } : { kind: "zozo_new", recId: m[1]! };
+  // "zozo" is the old name: remove with the PIN code
+  const m = /^control\/(?:zozo|child_user)\/([A-Za-z0-9_]{1,100})(-withhold)?\.json$/.exec(key);
+  if (m) return m[2] ? { kind: "child_withhold", recId: m[1]! } : { kind: "child_new", recId: m[1]! };
   return { kind: "other" };
 }

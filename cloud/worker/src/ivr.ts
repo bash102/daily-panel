@@ -1,5 +1,5 @@
 /**
- * Grandma's phone line (SPEC 7.2): PIN, then a two-option menu.
+ * The callers' phone line (SPEC 7.2): PIN, then a two-option menu.
  *
  *   POST /twilio/voice             greeting + <Gather> 4-digit PIN
  *   POST /twilio/pin               check PIN -> menu | retry | hang up
@@ -103,7 +103,7 @@ export async function handleMenu(d: Deps, p: URLSearchParams, url: URL): Promise
   }
   const digit = p.get("Digits") ?? "";
   if (digit === "1") {
-    const msg = await d.repo.latestPublishedZozo();
+    const msg = await d.repo.latestPublishedChildMessage();
     if (!msg || !msg.media_key) {
       return twimlResponse(menuTwiml(d, "There's no message from Zozo yet. Please check back soon!"));
     }
@@ -202,18 +202,18 @@ export async function ingestRecording(d: Deps, row: IngestRow): Promise<void> {
     if (row.status === "pending") {
       const cfg = await d.repo.getConfig();
       const recordedAt = parseIso(row.recorded_at) ?? d.now();
-      const key = `recordings/grandma/${localDatePath(recordedAt, cfg.timezone)}/${sid}.wav`;
+      const key = `recordings/allowed_callers/${localDatePath(recordedAt, cfg.timezone)}/${sid}.wav`;
       const { data } = await d.twilio.fetchRecording(row.recording_url);
       await d.archive.put(key, data, {
         httpMetadata: { contentType: "audio/wav" },
         customMetadata: { recording_sid: sid, recorded_at: iso(recordedAt) },
       });
-      await d.repo.insertGrandma(
+      await d.repo.insertCallerMessage(
         { id: sid, key, recorded_at: iso(recordedAt), duration_s: row.duration_s, call_sid: row.call_sid },
         iso(d.now()),
       );
       await d.repo.updateIngest(sid, "stored", iso(d.now()));
-      d.log.info(`ivr: archived grandma message ${sid} at ${key}`);
+      d.log.info(`ivr: archived caller message ${sid} at ${key}`);
     }
     // Twilio's copy goes only once ours is confirmed archived (SPEC 7.2).
     await d.twilio.deleteRecording(sid);

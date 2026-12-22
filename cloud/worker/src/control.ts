@@ -1,6 +1,6 @@
 /** Commands the Pi sends as JSON objects under control/ (see docs/SYNC.md). */
 
-import { canGet, parseControlKey } from "./keys";
+import { canGet, hasPrefix, parseControlKey } from "./keys";
 import type { Repo } from "./repo";
 import { MAX_REVIEW_DELAY_S, iso, isHhmm, isValidTimeZone, parseIso, type BoxConfig } from "./time";
 
@@ -38,13 +38,17 @@ export function validateControl(key: string, body: unknown): void {
   }
   const o = obj(body);
   if (o.rec_id !== ck.recId) throw new ControlError("rec_id does not match the key");
-  if (ck.kind === "zozo_withhold") {
+  if (ck.kind === "child_withhold") {
     if (o.action !== "withhold") throw new ControlError('action must be "withhold"');
     return;
   }
   if (o.action !== "new") throw new ControlError('action must be "new"');
-  if (typeof o.media_key !== "string" || !canGet(o.media_key) || !o.media_key.startsWith("recordings/zozo/")) {
-    throw new ControlError("media_key must be a key under recordings/zozo/");
+  const childPrefixes = [
+    "recordings/child_user/",
+    "recordings/zozo/", // old name: remove with the PIN code
+  ];
+  if (typeof o.media_key !== "string" || !canGet(o.media_key) || !hasPrefix(o.media_key, childPrefixes)) {
+    throw new ControlError("media_key must be a key under recordings/child_user/");
   }
   if (!parseIso(o.recorded_at)) throw new ControlError("recorded_at must be ISO 8601 with a zone");
   if (o.duration_s !== undefined && o.duration_s !== null && typeof o.duration_s !== "number") {
@@ -61,12 +65,12 @@ export async function applyControl(repo: Repo, key: string, body: unknown, now: 
     case "config":
       await repo.setConfig(parseConfig(body), nowIso);
       return { applied: true, result: "config" };
-    case "zozo_withhold":
-      await repo.withholdZozo(ck.recId, nowIso);
+    case "child_withhold":
+      await repo.withholdChildMessage(ck.recId, nowIso);
       return { applied: true, result: "withheld" };
-    case "zozo_new": {
+    case "child_new": {
       const o = body as Record<string, unknown>;
-      const res = await repo.registerZozo(
+      const res = await repo.registerChildMessage(
         {
           rec_id: ck.recId,
           media_key: o.media_key as string,

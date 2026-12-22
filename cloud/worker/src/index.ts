@@ -15,12 +15,13 @@ export function depsFromEnv(env: Env): Deps {
     settings: {
       publicBaseUrl: env.PUBLIC_BASE_URL ?? "",
       voice: env.TWILIO_VOICE || DEFAULT_VOICE,
-      grandmaPin: env.GRANDMA_PIN ?? "",
+      // || so that an empty new secret falls back to the old one
+      callerPin: env.CALLER_PIN || env.GRANDMA_PIN || "", // old name: remove with the PIN code
       boxToken: env.BOX_TOKEN ?? "",
       mediaSigningKey: env.MEDIA_SIGNING_KEY ?? "",
       twilioAuthToken: env.TWILIO_AUTH_TOKEN ?? "",
       fromNumber: env.TWILIO_FROM_NUMBER ?? "",
-      grandmaNumber: env.GRANDMA_NUMBER ?? "",
+      replyContactNumber: env.REPLY_CONTACT_NUMBER || env.GRANDMA_NUMBER || "", // old name: remove with the PIN code
       parentNumbers: parseNumberList(env.PARENT_NUMBER ?? ""),
       pin: Number.isInteger(limit) && limit >= 0 && (env.GLOBAL_PIN_FAILURE_LIMIT ?? "").trim() !== "" ? { globalLimit: limit } : {},
     },

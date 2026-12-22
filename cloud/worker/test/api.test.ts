@@ -17,7 +17,7 @@ describe("auth", () => {
   it("requires the bearer token on every API route", async () => {
     for (const [m, p] of [
       ["GET", "/api/health"],
-      ["GET", "/api/grandma/messages"],
+      ["GET", "/api/allowed_callers/messages"],
       ["GET", "/api/objects/prints/a.png"],
       ["PUT", "/api/objects/prints/a.png"],
     ] as const) {
@@ -44,7 +44,7 @@ describe("auth", () => {
 describe("key validation", () => {
   it("accepts media-relative keys under allowed prefixes", () => {
     for (const k of [
-      "recordings/zozo/2026/11/25/123456789-abcd1234.wav",
+      "recordings/child_user/2026/11/25/123456789-abcd1234.wav",
       "prints/2026/11/25/101500123-letter.png",
       "mood/2026/11/25/x.wav",
       "content/index/abc.json",
@@ -52,6 +52,9 @@ describe("key validation", () => {
     ]) {
       expect(canPut(k), k).toBe(true);
     }
+    expect(canGet("recordings/allowed_callers/2026/11/25/RE1.wav")).toBe(true);
+    // old names still work
+    expect(canPut("recordings/zozo/2026/11/25/a.wav")).toBe(true);
     expect(canGet("recordings/grandma/2026/11/25/RE1.wav")).toBe(true);
   });
 
@@ -67,7 +70,8 @@ describe("key validation", () => {
       "prints/a b.png",
       "prints/a%2e.png",
       "secret/a.png",
-      "recordings/grandma/2026/a.wav", // the Pi may not write grandma's slot
+      "recordings/allowed_callers/2026/a.wav", // the Pi may not write the callers' slot
+      "recordings/grandma/2026/a.wav",
       "x".repeat(600),
     ]) {
       expect(canPut(k), k).toBe(false);
@@ -80,13 +84,13 @@ describe("key validation", () => {
     expect((await call(apiRequest("PUT", "/api/objects/prints%2F..%2F..%2Fx", "x"))).status).toBe(400);
     expect((await call(apiRequest("PUT", "/api/objects/other/x.png", "x"))).status).toBe(400);
     expect((await call(apiRequest("GET", "/api/objects/%E0%A4%A", undefined))).status).toBe(400);
-    expect((await call(apiRequest("PUT", "/api/objects/recordings/grandma/2026/11/25/x.wav", "x"))).status).toBe(400);
+    expect((await call(apiRequest("PUT", "/api/objects/recordings/allowed_callers/2026/11/25/x.wav", "x"))).status).toBe(400);
   });
 
   it("parses control keys", () => {
     expect(parseControlKey("control/config.json")).toEqual({ kind: "config" });
-    expect(parseControlKey("control/zozo/abc123.json")).toEqual({ kind: "zozo_new", recId: "abc123" });
-    expect(parseControlKey("control/zozo/abc123-withhold.json")).toEqual({ kind: "zozo_withhold", recId: "abc123" });
+    expect(parseControlKey("control/child_user/abc123.json")).toEqual({ kind: "child_new", recId: "abc123" });
+    expect(parseControlKey("control/child_user/abc123-withhold.json")).toEqual({ kind: "child_withhold", recId: "abc123" });
     expect(parseControlKey("control/other.json")).toEqual({ kind: "other" });
   });
 });
@@ -94,7 +98,7 @@ describe("key validation", () => {
 describe("objects", () => {
   it("PUT stores raw bytes with the content type and is idempotent; GET downloads", async () => {
     const bytes = new Uint8Array([0, 1, 2, 250]);
-    const key = "recordings/zozo/2026/11/25/101500123-abcd1234.wav";
+    const key = "recordings/child_user/2026/11/25/101500123-abcd1234.wav";
     for (let i = 0; i < 2; i++) {
       const r = await call(apiRequest("PUT", `/api/objects/${key}`, bytes, { contentType: "audio/wav" }));
       expect(r.status).toBe(200);
@@ -114,7 +118,7 @@ describe("control commands", () => {
   const NEW = {
     action: "new",
     rec_id: "r1",
-    media_key: "recordings/zozo/2026/11/25/101500123-abcd1234.wav",
+    media_key: "recordings/child_user/2026/11/25/101500123-abcd1234.wav",
     recorded_at: "2026-11-25T15:15:00.123456+00:00",
     duration_s: 4.5,
   };
@@ -146,41 +150,41 @@ describe("control commands", () => {
   });
 
   it("new registers a pending message; repeating it is idempotent", async () => {
-    const r = await putJson("control/zozo/r1.json", NEW);
+    const r = await putJson("control/child_user/r1.json", NEW);
     expect(await r.json()).toMatchObject({ applied: true, result: "registered" });
-    expect(await (await putJson("control/zozo/r1.json", NEW)).json()).toMatchObject({ result: "exists" });
-    const row = await w.deps.repo.getZozo("r1");
+    expect(await (await putJson("control/child_user/r1.json", NEW)).json()).toMatchObject({ result: "exists" });
+    const row = await w.deps.repo.getChildMessage("r1");
     expect(row).toMatchObject({ status: "pending", recorded_at: "2026-11-25T15:15:00.123Z", duration_s: 4.5 });
-    expect(w.r2.objects.has("control/zozo/r1.json")).toBe(true);
+    expect(w.r2.objects.has("control/child_user/r1.json")).toBe(true);
   });
 
   it("new is validated", async () => {
-    expect((await putJson("control/zozo/r1.json", { ...NEW, rec_id: "other" })).status).toBe(422);
-    expect((await putJson("control/zozo/r1.json", { ...NEW, action: "withhold" })).status).toBe(422);
-    expect((await putJson("control/zozo/r1.json", { ...NEW, media_key: "prints/a.png" })).status).toBe(422);
-    expect((await putJson("control/zozo/r1.json", { ...NEW, media_key: "recordings/zozo/../x.wav" })).status).toBe(422);
-    expect((await putJson("control/zozo/r1.json", { ...NEW, recorded_at: "2026-11-25T15:15:00" })).status).toBe(422);
-    expect((await putJson("control/zozo/r1-withhold.json", { ...NEW })).status).toBe(422);
+    expect((await putJson("control/child_user/r1.json", { ...NEW, rec_id: "other" })).status).toBe(422);
+    expect((await putJson("control/child_user/r1.json", { ...NEW, action: "withhold" })).status).toBe(422);
+    expect((await putJson("control/child_user/r1.json", { ...NEW, media_key: "prints/a.png" })).status).toBe(422);
+    expect((await putJson("control/child_user/r1.json", { ...NEW, media_key: "recordings/child_user/../x.wav" })).status).toBe(422);
+    expect((await putJson("control/child_user/r1.json", { ...NEW, recorded_at: "2026-11-25T15:15:00" })).status).toBe(422);
+    expect((await putJson("control/child_user/r1-withhold.json", { ...NEW })).status).toBe(422);
   });
 
   it("withhold works before or after new", async () => {
-    await putJson("control/zozo/r1.json", NEW);
-    const r = await putJson("control/zozo/r1-withhold.json", { action: "withhold", rec_id: "r1" });
+    await putJson("control/child_user/r1.json", NEW);
+    const r = await putJson("control/child_user/r1-withhold.json", { action: "withhold", rec_id: "r1" });
     expect(await r.json()).toMatchObject({ applied: true, result: "withheld" });
-    expect((await w.deps.repo.getZozo("r1"))?.status).toBe("withheld");
+    expect((await w.deps.repo.getChildMessage("r1"))?.status).toBe("withheld");
 
-    await putJson("control/zozo/r2-withhold.json", { action: "withhold", rec_id: "r2" });
-    const late = await putJson("control/zozo/r2.json", { ...NEW, rec_id: "r2" });
+    await putJson("control/child_user/r2-withhold.json", { action: "withhold", rec_id: "r2" });
+    const late = await putJson("control/child_user/r2.json", { ...NEW, rec_id: "r2" });
     expect(await late.json()).toMatchObject({ result: "withheld" });
-    expect(await w.deps.repo.getZozo("r2")).toMatchObject({ status: "withheld", media_key: NEW.media_key });
+    expect(await w.deps.repo.getChildMessage("r2")).toMatchObject({ status: "withheld", media_key: NEW.media_key });
   });
 
   it("a newer message supersedes an older pending one; an older one arrives superseded", async () => {
-    await putJson("control/zozo/a.json", { ...NEW, rec_id: "a", recorded_at: "2026-11-25T10:00:00Z" });
-    await putJson("control/zozo/b.json", { ...NEW, rec_id: "b", recorded_at: "2026-11-25T11:00:00Z" });
-    expect((await w.deps.repo.getZozo("a"))?.status).toBe("superseded");
-    expect((await w.deps.repo.getZozo("b"))?.status).toBe("pending");
-    const r = await putJson("control/zozo/c.json", { ...NEW, rec_id: "c", recorded_at: "2026-11-25T09:00:00Z" });
+    await putJson("control/child_user/a.json", { ...NEW, rec_id: "a", recorded_at: "2026-11-25T10:00:00Z" });
+    await putJson("control/child_user/b.json", { ...NEW, rec_id: "b", recorded_at: "2026-11-25T11:00:00Z" });
+    expect((await w.deps.repo.getChildMessage("a"))?.status).toBe("superseded");
+    expect((await w.deps.repo.getChildMessage("b"))?.status).toBe("pending");
+    const r = await putJson("control/child_user/c.json", { ...NEW, rec_id: "c", recorded_at: "2026-11-25T09:00:00Z" });
     expect(await r.json()).toMatchObject({ result: "superseded" });
   });
 
@@ -197,23 +201,75 @@ describe("grandma messages", () => {
       ["RE1", "2026-11-24T12:00:00.000Z"],
       ["RE3", "2026-11-25T13:00:00.000Z"],
     ] as const) {
-      await w.deps.repo.insertGrandma(
-        { id, key: `recordings/grandma/x/${id}.wav`, recorded_at: t, duration_s: 10, call_sid: "CA" },
+      await w.deps.repo.insertCallerMessage(
+        { id, key: `recordings/allowed_callers/x/${id}.wav`, recorded_at: t, duration_s: 10, call_sid: "CA" },
         t,
       );
     }
   });
 
   it("lists all, oldest first (newest last)", async () => {
-    const r = await call(apiRequest("GET", "/api/grandma/messages"));
+    const r = await call(apiRequest("GET", "/api/allowed_callers/messages"));
     const list = (await r.json()) as { id: string }[];
     expect(list.map((m) => m.id)).toEqual(["RE1", "RE2", "RE3"]);
-    expect(list[0]).toEqual({ id: "RE1", key: "recordings/grandma/x/RE1.wav", recorded_at: "2026-11-24T12:00:00.000Z", duration_s: 10 });
+    expect(list[0]).toEqual({ id: "RE1", key: "recordings/allowed_callers/x/RE1.wav", recorded_at: "2026-11-24T12:00:00.000Z", duration_s: 10 });
   });
 
   it("filters by since (inclusive), in any ISO offset", async () => {
-    const r = await call(apiRequest("GET", "/api/grandma/messages?since=" + encodeURIComponent("2026-11-25T07:00:00-05:00")));
+    const r = await call(apiRequest("GET", "/api/allowed_callers/messages?since=" + encodeURIComponent("2026-11-25T07:00:00-05:00")));
     expect(((await r.json()) as { id: string }[]).map((m) => m.id)).toEqual(["RE2", "RE3"]);
-    expect((await call(apiRequest("GET", "/api/grandma/messages?since=yesterday"))).status).toBe(400);
+    expect((await call(apiRequest("GET", "/api/allowed_callers/messages?since=yesterday"))).status).toBe(400);
+  });
+});
+
+describe("old names from a box that has not upgraded", () => {
+  const at = "2026-11-25T12:00:00.000Z";
+
+  it("old and new message paths return the same rows", async () => {
+    await w.deps.repo.insertCallerMessage(
+      { id: "RE1", key: "recordings/allowed_callers/x/RE1.wav", recorded_at: at, duration_s: 10, call_sid: "CA" },
+      at,
+    );
+    await w.deps.repo.registerChildMessage(
+      { rec_id: "r1", media_key: "recordings/child_user/x/a.wav", recorded_at: at, duration_s: 5 },
+      at,
+    );
+    for (const [oldPath, newPath] of [
+      ["/api/grandma/messages", "/api/allowed_callers/messages"],
+      ["/api/zozo/messages", "/api/child_user/messages"],
+    ] as const) {
+      const rows = await (await call(apiRequest("GET", oldPath))).json();
+      expect(rows, oldPath).toHaveLength(1);
+      expect(await (await call(apiRequest("GET", newPath))).json(), newPath).toEqual(rows);
+    }
+  });
+
+  it("old control keys still apply", async () => {
+    for (const [dir, id] of [
+      ["zozo", "r1"],
+      ["child_user", "r2"],
+    ] as const) {
+      const media_key = `recordings/${dir}/2026/12/20/a.wav`;
+      const put = await putJson(`control/${dir}/${id}.json`, {
+        action: "new",
+        rec_id: id,
+        media_key,
+        recorded_at: at,
+      });
+      expect(put.status, dir).toBe(200);
+      await putJson(`control/${dir}/${id}-withhold.json`, { action: "withhold", rec_id: id });
+      expect(await w.deps.repo.getChildMessage(id)).toMatchObject({ status: "withheld", media_key });
+    }
+  });
+
+  it("a withhold under the new key stops a message registered under the old key", async () => {
+    await putJson("control/zozo/r1.json", {
+      action: "new",
+      rec_id: "r1",
+      media_key: "recordings/zozo/2026/12/20/a.wav",
+      recorded_at: at,
+    });
+    await putJson("control/child_user/r1-withhold.json", { action: "withhold", rec_id: "r1" });
+    expect((await w.deps.repo.getChildMessage("r1"))?.status).toBe("withheld");
   });
 });

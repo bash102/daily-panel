@@ -2,12 +2,12 @@
  * Pi sync API (docs/SYNC.md). Every request needs
  * "Authorization: Bearer <BOX_TOKEN>" (constant-time check).
  *
- *   PUT  /api/objects/<key>            store bytes in R2 (control/ keys are also applied)
- *   GET  /api/objects/<key>            download
- *   GET  /api/grandma/messages?since=  grandma's messages, oldest first
- *   GET  /api/zozo/messages            review/publish state of Zozo's messages
- *   GET  /api/config                   the config the worker is using
- *   GET  /api/health                   auth + liveness check
+ *   PUT  /api/objects/<key>                    store bytes in R2 (control/ keys are also applied)
+ *   GET  /api/objects/<key>                    download
+ *   GET  /api/allowed_callers/messages?since=  callers' messages, oldest first
+ *   GET  /api/child_user/messages              review/publish state of the child's messages
+ *   GET  /api/config                           the config the worker is using
+ *   GET  /api/health                           auth + liveness check
  */
 
 import { ControlError, applyControl, validateControl } from "./control";
@@ -72,7 +72,8 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
 
   if (req.method !== "GET") return err(405, "method not allowed");
 
-  if (path === "/api/grandma/messages") {
+  // /api/grandma and /api/zozo are old names: remove with the PIN code
+  if (path === "/api/allowed_callers/messages" || path === "/api/grandma/messages") {
     const s = url.searchParams.get("since");
     let since: string | null = null;
     if (s) {
@@ -81,12 +82,12 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
       since = iso(t);
     }
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? "50") || 50, 1), 200);
-    const rows = await d.repo.grandmaSince(since, limit);
+    const rows = await d.repo.callerMessagesSince(since, limit);
     return json(rows.map((r) => ({ id: r.id, key: r.key, recorded_at: r.recorded_at, duration_s: r.duration_s })));
   }
 
-  if (path === "/api/zozo/messages") {
-    const rows = await d.repo.listZozo(50);
+  if (path === "/api/child_user/messages" || path === "/api/zozo/messages") {
+    const rows = await d.repo.listChildMessages(50);
     return json(
       rows.map((r) => ({
         rec_id: r.rec_id,

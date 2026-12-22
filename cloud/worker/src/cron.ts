@@ -1,6 +1,6 @@
 /**
- * Every-5-minutes job: publish Zozo's messages whose review window is over,
- * text grandma once per published message, retry recording ingests, prune.
+ * Every-5-minutes job: publish the child's messages whose review window is over,
+ * text the reply contact once per published message, retry recording ingests, prune.
  */
 
 import type { Deps } from "./deps";
@@ -16,7 +16,7 @@ export interface CronReport {
   ingestsRetried: number;
 }
 
-export function grandmaSmsBody(fromNumber: string): string {
+export function replyContactSmsBody(fromNumber: string): string {
   return `New message from Zozo! Call ${fromNumber} to listen.`;
 }
 
@@ -24,7 +24,7 @@ export async function publishDue(d: Deps, report: CronReport): Promise<void> {
   const cfg = await d.repo.getConfig();
   const now = d.now();
   const quietNow = isQuiet(now, cfg);
-  for (const m of await d.repo.pendingZozo()) {
+  for (const m of await d.repo.pendingChildMessages()) {
     try {
       const recordedAt = parseIso(m.recorded_at);
       if (!recordedAt || !m.media_key) continue;
@@ -37,9 +37,9 @@ export async function publishDue(d: Deps, report: CronReport): Promise<void> {
         report.waitingForMedia.push(m.rec_id);
         continue;
       }
-      if (await d.repo.markZozoPublished(m.rec_id, iso(now))) {
+      if (await d.repo.markChildPublished(m.rec_id, iso(now))) {
         report.published.push(m.rec_id);
-        d.log.info(`cron: published Zozo message ${m.rec_id}`);
+        d.log.info(`cron: published child message ${m.rec_id}`);
       }
     } catch (e) {
       d.log.error(`cron: publishing ${m.rec_id} failed: ${String(e)}`);
@@ -47,18 +47,18 @@ export async function publishDue(d: Deps, report: CronReport): Promise<void> {
   }
 }
 
-export async function sendGrandmaTexts(d: Deps, report: CronReport): Promise<void> {
-  if (!d.settings.grandmaNumber) {
-    d.log.warn("cron: GRANDMA_NUMBER not set; not texting");
+export async function sendReplyContactTexts(d: Deps, report: CronReport): Promise<void> {
+  if (!d.settings.replyContactNumber) {
+    d.log.warn("cron: REPLY_CONTACT_NUMBER not set; not texting");
     return;
   }
-  for (const m of await d.repo.zozoNeedingSms(MAX_SMS_ATTEMPTS)) {
+  for (const m of await d.repo.childMessagesNeedingSms(MAX_SMS_ATTEMPTS)) {
     try {
-      await d.twilio.sendSms(d.settings.grandmaNumber, grandmaSmsBody(d.settings.fromNumber));
+      await d.twilio.sendSms(d.settings.replyContactNumber, replyContactSmsBody(d.settings.fromNumber));
       await d.repo.markSmsSent(m.rec_id, iso(d.now()));
       report.texted.push(m.rec_id);
     } catch (e) {
-      d.log.error(`cron: texting grandma about ${m.rec_id} failed: ${String(e)}`);
+      d.log.error(`cron: texting the reply contact about ${m.rec_id} failed: ${String(e)}`);
       await d.repo.bumpSmsAttempt(m.rec_id, iso(d.now()));
     }
   }
@@ -68,7 +68,7 @@ export async function runCron(d: Deps): Promise<CronReport> {
   const report: CronReport = { published: [], texted: [], waitingForMedia: [], ingestsRetried: 0 };
   const steps: [string, () => Promise<void>][] = [
     ["publish", () => publishDue(d, report)],
-    ["sms", () => sendGrandmaTexts(d, report)],
+    ["sms", () => sendReplyContactTexts(d, report)],
     [
       "ingest",
       async () => {

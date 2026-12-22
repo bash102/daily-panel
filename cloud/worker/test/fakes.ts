@@ -147,12 +147,12 @@ export const quietLog: Logger & { lines: string[] } = {
 export const TEST_SETTINGS: Settings = {
   publicBaseUrl: "https://box.example.test",
   voice: "Polly.Joanna",
-  grandmaPin: "4321",
+  callerPin: "4321",
   boxToken: "test-box-token",
   mediaSigningKey: "test-media-key",
   twilioAuthToken: "test-twilio-token",
   fromNumber: "+15550001111",
-  grandmaNumber: "+15550002222",
+  replyContactNumber: "+15550002222",
   parentNumbers: ["+15550003333"],
   pin: { globalLimit: 10 },
 };
