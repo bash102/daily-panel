@@ -12,8 +12,8 @@ Hardware is optional at runtime: a part that fails to initialize is logged
 (journal + an `error` event `hw_init_failed` for the dashboard) and replaced
 by an inert stand-in, so for example a missing printer never stops audio or
 buttons. Buttons and LEDs are retried every `app.hw_retry_s` (a GPIO chip or
-I2C bus that was not ready at boot comes back without a restart), the
-printer every `app.printer_retry_s`.
+I2C bus that was not ready at boot, or an LED driver that lost power later,
+comes back without a restart), the printer every `app.printer_retry_s`.
 
 Parent chord (red + yellow held 5 s, SPEC 3): a network-status chime (two
 beeps = the last sync reached the cloud, one = offline), the LEDs blink,
@@ -142,11 +142,14 @@ class App:
         if backend.ensure():
             self.health[name] = "ok"
         else:
-            err = backend.last_error or "unknown"  # already logged by the backend
-            self.health[name] = f"failed: {err} (retrying)"
-            self._event(EventType.ERROR, {"kind": HW_INIT_FAILED, "component": name,
-                                          "error": err[:300]})
+            self._retry_failed(name, backend)
         return backend
+
+    def _retry_failed(self, name: str, backend: Any) -> None:
+        err = backend.last_error or "unknown"  # already logged by the backend
+        self.health[name] = f"failed: {err} (retrying)"
+        self._event(EventType.ERROR, {"kind": HW_INIT_FAILED, "component": name,
+                                      "error": err[:300]})
 
     def _event(self, type_: str, payload: dict) -> None:
         if self.store is None:
@@ -284,12 +287,17 @@ class App:
         """Periodic housekeeping from the main loop: buttons, LEDs and printer
         re-init."""
         for name, backend in self.retrying.items():
-            if not backend.available and backend.ensure():
+            backend.check()
+            if backend.available:
+                continue
+            if backend.ensure():
                 self.health[name] = "ok"
                 log.warning("%s: hardware is up now", name)
                 self._event("hw_recovered", {"component": name, "attempts": backend.attempts})
                 if name == "leds" and self.leds is not None:
                     self.leds.invalidate()
+            elif self.health[name] == "ok":
+                self._retry_failed(name, backend)
         if self.printer_supervisor is not None and not self.printer_supervisor.available:
             if self.printer_supervisor.ensure():
                 self.health["printer"] = "ok"

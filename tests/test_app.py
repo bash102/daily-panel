@@ -1,7 +1,10 @@
+import dataclasses
 import io
 import threading
 import types
 from pathlib import Path
+
+import pytest
 
 from zozobox import app as app_mod
 from zozobox.app import App, Backends, OfflineClassifier, key_reader, main
@@ -10,13 +13,11 @@ from zozobox.boxconfig import DEFAULT_SHUTDOWN, AppConfig
 from zozobox.buttons import FakeButtonBackend, Hold, ParentChord, Press, Release
 from zozobox.config import Btn
 from zozobox.engine import FakeMoodClassifier
-from zozobox.leds import FakeLedBackend
+from zozobox.leds import FakeLedBackend, LedState
 from zozobox.printer import FakePrinter, PrinterError
 
 
 def cfg_for(tmp_path, **app_kw) -> AppConfig:
-    import dataclasses
-
     cfg = AppConfig(data_dir=tmp_path / "data")
     if app_kw:
         cfg = dataclasses.replace(cfg, app=dataclasses.replace(cfg.app, **app_kw))
@@ -56,8 +57,6 @@ def test_box_toml_default_volume_seeds_the_store_once(tmp_path):
     # [audio] default_volume is the volume until the dashboard sets one. The
     # engine applies the store's volume, so it must be seeded from box.toml
     # (it used to fall back to the store's hard-coded 0.7 and ignore box.toml).
-    import dataclasses
-
     cfg = cfg_for(tmp_path)
     cfg = dataclasses.replace(cfg, audio=dataclasses.replace(cfg.audio, default_volume=0.95))
     a = App(cfg, fake=True, start_threads=False).build()
@@ -307,6 +306,76 @@ def test_buttons_and_leds_are_retried_until_the_hardware_comes_up(tmp_path, monk
     finally:
         a.close()
     assert leds.closed
+
+
+@pytest.fixture
+def led_box(tmp_path, monkeypatch):
+    """An app whose LED driver can be unplugged (`chip.up = False`). Every set-up
+    makes a new FakeLedBackend, appended to `chip.made`."""
+    import zozobox.hw.pi as pi
+
+    chip = types.SimpleNamespace(up=True, made=[], t=0.0)
+
+    def pca(cfg):
+        if not chip.up:
+            raise ValueError("No I2C device at address: 0x40")
+        chip.made.append(FakeLedBackend())
+        return chip.made[-1]
+
+    monkeypatch.setattr(pi, "Pca9685LedBackend", pca)
+    cfg = cfg_for(tmp_path, hw_retry_s=30)
+    a = App(cfg, clock=lambda: chip.t, start_threads=False,
+            backends=dataclasses.replace(injected(cfg), leds=None)).build()
+    yield a, chip
+    a.close()
+
+
+def _kinds(a):
+    return ([e.payload["kind"] for e in a.store.events.query("error", limit=None)],
+            len(list(a.store.events.query("hw_recovered", limit=None))))
+
+
+def test_leds_come_back_after_the_driver_lost_power(led_box, caplog):
+    a, chip = led_box
+    a.leds.set_all(LedState.PULSE_NEW)
+    chip.t = 100.0
+    chip.up, chip.made[0].fail_next = False, 10**9
+    for _ in range(60 * 10):  # a minute, at 10 frames a second
+        chip.t += 0.1
+        a.leds.render()
+        if round(chip.t * 10) % 10 == 0:
+            a.maintain()
+    assert a.health["leds"].startswith("failed")
+    assert _kinds(a) == (["hw_init_failed"], 0)
+    assert len([r for r in caplog.records if "leds" in r.getMessage()]) == 2  # lost, retrying
+    chip.up = True
+    chip.t += 30
+    a.maintain()
+    a.leds.render()
+    assert a.health["leds"] == "ok" and _kinds(a) == (["hw_init_failed"], 1)
+    assert len(chip.made) == 2 and set(chip.made[1].duty) == set(a.cfg.box.leds.channels.values())
+
+
+def test_a_power_blip_between_writes_is_noticed(led_box):
+    """Steady lights write nothing, so no write fails."""
+    a, chip = led_box
+    a.leds.set_all(LedState.DIM)
+    a.leds.render()
+    chip.t = 100.0
+    a.maintain()
+    assert len(chip.made) == 1  # a healthy chip is left alone
+    chip.made[0].asleep = True
+    a.maintain()
+    a.leds.render()
+    assert a.health["leds"] == "ok" and _kinds(a) == ([], 1)
+    assert chip.made[1].duty == chip.made[0].duty
+    # Again before the next try is due: down until then, with the reason.
+    chip.made[1].asleep = True
+    a.maintain()
+    assert a.health["leds"] == "failed: lost: OSError: asleep (retrying)"
+    chip.t += 30
+    a.maintain()
+    assert a.health["leds"] == "ok" and len(chip.made) == 3
 
 
 def test_network_chime_ignores_a_stale_sync_status(tmp_path):

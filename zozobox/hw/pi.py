@@ -11,6 +11,7 @@ from typing import Callable
 
 from ..config import Btn, ButtonConfig, LedConfig
 
+PCA9685_SLEEP = 0x10  # MODE1
 PCA9685_MODE2 = 0x01
 MODE2_INVRT = 0x10
 MODE2_OUTDRV = 0x04  # 1 = totem-pole, 0 = open-drain
@@ -87,6 +88,12 @@ class Pca9685LedBackend:
 
     def set_duty(self, channel: int, duty: int) -> None:
         self._pca.channels[channel].duty_cycle = duty
+
+    def check(self) -> None:
+        """Raise OSError if the chip is gone, or was reset: after losing power it
+        takes writes again but sleeps, with its outputs off."""
+        if self._pca.mode1_reg & PCA9685_SLEEP:
+            raise OSError("the PCA9685 is asleep; it lost power")
 
     def close(self) -> None:
         for ch in range(16):

@@ -4,7 +4,8 @@ The engine must not run for hours with inert buttons because the GPIO chip
 or the I2C bus was not ready at boot. These wrappers start with no hardware
 (buttons read as released, LED writes go nowhere), and `ensure()` retries
 the real backend at most every `retry_s`. The engine's main loop calls
-`App.maintain()` once a second, which calls `ensure()`.
+`App.maintain()` once a second, which calls `ensure()`. An LED driver that
+stops answering or loses power later is dropped and set up again the same way.
 """
 
 from __future__ import annotations
@@ -74,6 +75,17 @@ class _Retrying:
     def _attach(self, inner: Any) -> None:
         pass
 
+    def check(self) -> None:
+        """Drop hardware that no longer works, for ensure() to set up again."""
+
+    def _lost(self, inner: Any, error: Exception) -> None:
+        with self._lock:
+            if self.inner is not inner:
+                return
+            self.inner = None
+            self.last_error = f"lost: {type(error).__name__}: {error}"
+        log.warning("%s: %s", self.name, self.last_error)
+
     def close(self) -> None:
         with self._lock:
             self._closed = True
@@ -109,17 +121,27 @@ class RetryingButtonBackend(_Retrying):
 
 
 class RetryingLedBackend(_Retrying):
-    """LedBackend: writes are dropped until the PCA9685 is up. After it comes
-    up, call LedController.invalidate() so every channel is rewritten."""
+    """LedBackend: writes are dropped while the PCA9685 is not up. After it
+    comes up, call LedController.invalidate() so every channel is rewritten."""
 
     def __init__(self, factory: Callable[[], Any], **kw):
         kw.setdefault("name", "leds")
         super().__init__(factory, **kw)
 
     def set_duty(self, channel: int, duty: int) -> None:
+        self._try(lambda inner: inner.set_duty(channel, duty))
+
+    def check(self) -> None:
+        self._try(lambda inner: inner.check())
+
+    def _try(self, call: Callable[[Any], None]) -> None:
         inner = self.inner
-        if inner is not None:
-            inner.set_duty(channel, duty)
+        if inner is None:
+            return
+        try:
+            call(inner)
+        except OSError as e:
+            self._lost(inner, e)
 
 
 __all__ = ["RetryingButtonBackend", "RetryingLedBackend"]
