@@ -106,7 +106,7 @@ JS = r"""
       csrf_token:suggest.form.elements.csrf_token.value,
       town:document.getElementById("ln").value
     })}).then(function(r){
-      if(r.redirected||r.status===401||r.status===403){
+      if(r.redirected||r.status===403){
         done("Please reload the page and log in again. Copy anything you typed first.");return;}
       return r.json().then(show);
     }).catch(fail);
@@ -421,7 +421,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <div><label for="lon">Longitude</label><input id="lon" name="location_lon" value="{{ f.location_lon }}" inputmode="decimal"></div></div>
 <p><button type="button" id="use-location">Use my location</button> <span id="use-location-msg" role="status" class="small muted"></span></p>
 <h2>{{ child_name }}'s world</h2>
-<p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude, and names in stories are sent to OpenAI to be spoken.</p>
+<p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to OpenAI and kept in your cloud archive.</p>
 <label for="care">Caregivers (one name per line)</label><textarea id="care" name="caregivers" rows="4">
 {{ f.caregivers }}</textarea>
 <label for="comfort">Comfort things (one per line, as Name: what it is)</label><textarea id="comfort" name="comfort_things" rows="4">

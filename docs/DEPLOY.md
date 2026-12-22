@@ -195,11 +195,14 @@ These settings let stories and coloring pages use people, things and places your
 4. **Places.** One per line, up to 8 (`the duck pond`). **Suggest places** asks Claude for ideas near the town in the Name field, or near the saved town if that field is empty, and adds them to the list. Read them and remove what doesn't fit. Each request to Claude costs a little and counts toward the monthly spend cap.
 5. Press **Save settings**. Neither button saves anything by itself.
 
+Famous characters and brands are still not allowed in stories and drawings, so a comfort thing called `Elmo` won't be used.
+
 **Where these settings go.**
 
 - **Claude** gets the three lists, with the child's name and age range, each time it writes or reviews a story or a coloring page. It gets the town's name only when you press **Suggest places**, and never the coordinates.
-- **OpenAI** speaks the stories and the coloring page introductions, so it gets any name or place in that text. For drawings it gets a short description of the picture, which can include a place or what a comfort thing looks like. Saved caregiver and comfort-thing names are taken out of drawing requests, also when they are written with more capitals than you typed. One exception: an everyday lowercase word that is part of its own description (`blanket: a soft blue blanket`) stays.
+- **OpenAI** speaks the stories and the coloring page introductions, so it gets any name or place in that text. For drawings it gets a short description of the picture, which can include a place or what a comfort thing looks like. Saved caregiver and comfort-thing names are taken out of drawing requests as you typed them, or with more capitals. Part of a name, a plural or a different spelling can slip through. One exception: an everyday lowercase word that is part of its own description (`blanket: a soft blue blanket`) stays.
 - **Open-Meteo**, the weather service, gets the coordinates and no names.
+- **Your Cloudflare archive (R2)** keeps finished stories and coloring pages (text, audio and drawings) and printed pages, with any names and places in them. The lists themselves are not uploaded. Deleting an item on the dashboard, even permanently, does not delete the archive's copy.
 
 Weather, letter words and the fixed phrases never use the lists.
 

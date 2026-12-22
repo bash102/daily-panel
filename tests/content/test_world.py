@@ -91,7 +91,8 @@ def test_story_and_coloring_prompts_with_a_world(settings):
     ) in P.story_prompt([], "sharing", "Ada", world)
     assert (
         "Now and then the subject can be one of Ada's comfort things or places. If it is a "
-        "comfort thing, put its name in comfort_thing and describe it in subject without its name."
+        "comfort thing, put its name in comfort_thing and describe it in subject without its name. "
+        "Never put a person's name in subject."
     ) in P.coloring_prompt([], "Ada", world)
 
 

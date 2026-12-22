@@ -203,8 +203,15 @@ def _parse_list(limit: int, entry: Callable[[Any, str], Any], key: Callable[[Any
     return parse
 
 
-def _phrases(limit: int, hi: int):
-    return _parse_list(limit, lambda v, name: _parse_phrase(v, name, 0, hi) or None, _ident)
+def _parse_caregiver(v: Any, name: str) -> str | None:
+    # Two names saved as one would not be recognized in a drawing request (content/world.py).
+    if isinstance(v, str) and ("," in v or ";" in v):
+        raise SettingsError(f"{name}: put each name on its own line")
+    return _parse_phrase(v, name, 0, CAREGIVER_MAX) or None
+
+
+def _parse_place(v: Any, name: str) -> str | None:
+    return _parse_phrase(v, name, 0, PLACE_MAX) or None
 
 
 def _parse_comfort_thing(v: Any, name: str) -> ComfortThing:
@@ -271,13 +278,13 @@ SPECS: dict[str, _Spec] = {
         None, _parse_date, lambda d: None if d is None else d.isoformat()
     ),
     "child_name": _Spec(DEFAULT_CHILD_NAME, _parse_child_name, _ident),
-    "caregivers": _Spec((), _phrases(MAX_CAREGIVERS, CAREGIVER_MAX), list),
+    "caregivers": _Spec((), _parse_list(MAX_CAREGIVERS, _parse_caregiver, _ident), list),
     "comfort_things": _Spec(
         (),
         _parse_list(MAX_COMFORT_THINGS, _parse_comfort_thing, lambda t: t.name),
         lambda ts: [{"name": t.name, "what": t.what} for t in ts],
     ),
-    "places": _Spec((), _phrases(MAX_PLACES, PLACE_MAX), list),
+    "places": _Spec((), _parse_list(MAX_PLACES, _parse_place, _ident), list),
 }
 
 

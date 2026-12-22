@@ -297,11 +297,6 @@ class Pipeline:
         return SimpleNamespace(child_name=s.child_name, caregivers=s.caregivers,
                                comfort_things=s.comfort_things, places=s.places)
 
-    @property
-    def world(self) -> str:
-        """The child's world for the prompts, read when used. Read it once per attempt."""
-        return world_block(self._saved_world())
-
     # -- cancellation ---------------------------------------------------------
     def _checkpoint(self) -> None:
         """Raise JobCancelled if the current job thread timed out."""
@@ -563,7 +558,7 @@ class Pipeline:
         value = self.rng.choice(values)
 
         def attempt(n: int) -> None:
-            world = self.world
+            world = world_block(self._saved_world())
             data = self._claude("story", P.generation_system(self.child, world),
                                 P.story_prompt(recent, value, self.child, world),
                                 P.STORY_SCHEMA, effort=self.config.gen_effort)

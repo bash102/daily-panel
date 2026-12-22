@@ -484,6 +484,7 @@ def test_world_lists_clear_or_stay_when_absent(dash, client):
 @pytest.mark.parametrize("field,typed,message", [
     ("caregivers", "a\nb\nc\nd\ne\nf\ng", "Caregivers: at most 6 entries"),
     ("caregivers", "Mama\n\n<b>Dad</b>", "Caregivers: line 3: no &lt; &gt;"),
+    ("caregivers", "Priya, Omar", "Caregivers: line 1: put each name on its own line"),
     ("comfort_things", "Bunny\n\n\n: a gray rabbit", "Comfort things: line 4 name:"),
     ("comfort_things", "\nBunny\n<i>: soft", "Comfort things: line 3 name:"),
     ("places", "</textarea><script>x</script>", "Places: line 1:"),
@@ -504,8 +505,9 @@ def test_world_section_and_location_button(dash, client):
     t = client.get("/settings").text
     title = t.index("<h2>O&#39;Neil's world</h2>")
     assert t.index("<h2>Weather location</h2>") < title < t.index("<h2>Box</h2>")
-    assert ("Used now and then in stories and coloring pages. These lists are sent to Claude, "
-            "and names in stories are sent to OpenAI to be spoken.") in t
+    assert ("Used now and then in stories and coloring pages. These lists are sent to Claude. "
+            "What a story or coloring page uses from them is also sent to OpenAI and kept in "
+            "your cloud archive.") in t
     assert '<button type="button" id="use-location">Use my location</button>' in t
     assert 'id="use-location-msg" role="status"' in t
     assert not re.search(r"\son\w+=", t)

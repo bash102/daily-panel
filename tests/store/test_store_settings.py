@@ -242,6 +242,15 @@ def test_list_limits_count_what_is_left_after_cleaning(store, key, limit, make):
     assert len(store.settings.get(key)) == limit
 
 
+@pytest.mark.parametrize("line", ["Priya, Omar", "Priya;Omar", "Mama,", "Priya, " * 10])
+def test_caregivers_are_one_name_each(store, line):
+    with pytest.raises(SettingsError, match="^entry 2: put each name on its own line$"):
+        store.settings.caregivers = ["Mama", line]
+    assert not store.settings.is_set("caregivers")
+    store.settings.places = ["the pond, by the bridge"]
+    store.settings.comfort_things = [thing("Bun, the bunny", "gray; very soft")]
+
+
 @pytest.mark.parametrize("key, lo_hi, make", [
     ("caregivers", 30, lambda v: v),
     ("comfort_things", 30, thing),

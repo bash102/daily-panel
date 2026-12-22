@@ -210,7 +210,7 @@ def coloring_prompt(recent: list[str], child: str, world: str = "") -> str:
     from_world = (
         f"- Now and then the subject can be one of {child}'s comfort things or places. If it is a "
         "comfort thing, put its name in comfort_thing and describe it in subject without its "
-        "name.\n"
+        "name. Never put a person's name in subject.\n"
     ) if world else ""
     return f"""\
 Pick today's coloring page theme for {child} (aged {AGE}).
