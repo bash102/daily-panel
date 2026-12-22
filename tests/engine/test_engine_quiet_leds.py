@@ -35,6 +35,35 @@ def test_empty_box_is_dim_but_print_has_mood(box):
     }
 
 
+def test_red_is_bright_while_any_listed_caller_has_an_unheard_message(box):
+    box.set_callers("Ana", "Ben")
+    box.add_caller_message("a", "ana")
+    box.clock.advance(60)
+    box.add_caller_message("b", "ben")
+    box.add_caller_message("x", "stranger")
+    box.refresh()
+    box.press(Role.MESSAGES)
+    box.step_through()
+    assert box.store.recordings.get("b").heard_at is not None
+    assert box.led(Role.MESSAGES) is LedState.BRIGHT  # the older one is still new
+    box.set_callers("Ben")
+    box.refresh()
+    assert box.led(Role.MESSAGES) is LedState.DIM  # only unlisted callers' are left
+    box.set_callers("Ana", "Ben")
+    box.refresh()
+    assert box.led(Role.MESSAGES) is LedState.BRIGHT
+    box.press(Role.MESSAGES)
+    box.step_through()
+    assert box.led(Role.MESSAGES) is LedState.DIM
+
+
+def test_red_is_dim_when_the_unheard_message_cannot_play(box):
+    rec = box.add_caller_message()
+    box.store.media_path(rec.media).unlink()
+    box.refresh()
+    assert box.led(Role.MESSAGES) is LedState.DIM
+
+
 def test_active_button_pulses_others_keep_state(box):
     box.add_story()
     box.press(Role.STORY)
@@ -94,9 +123,9 @@ def test_running_experience_finishes_when_quiet_starts(box):
     assert box.sounds()[-1] == "sleepy"
 
 
-def test_quiet_press_during_grandma_recording_saves_it(make_box):
+def test_quiet_press_during_reply_recording_saves_it(make_box):
     box = make_box(takes=[FakeTake(duration_s=4.0, wait_for_stop=True)])
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
     box.store.settings.set_quiet_hours("09:00", "12:00")
     box.press(Role.SOUNDBOARD)

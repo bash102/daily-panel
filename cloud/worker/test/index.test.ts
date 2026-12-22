@@ -31,6 +31,13 @@ describe("worker entry", () => {
     expect(depsFromEnv(env({ TWILIO_VOICE: "alice" })).settings.voice).toBe("alice");
   });
 
+  it("REQUIRE_PIN is on only when exactly \"true\"", () => {
+    expect(depsFromEnv(env({ REQUIRE_PIN: "true" })).settings.requirePin).toBe(true);
+    for (const off of ["1", "false", "TRUE", "", undefined]) {
+      expect(depsFromEnv(env({ REQUIRE_PIN: off })).settings.requirePin, String(off)).toBe(false);
+    }
+  });
+
   it("old secret names still work, and a non-empty new one wins", () => {
     const old = { GRANDMA_NUMBER: "+15550004444", GRANDMA_PIN: "5678" };
     for (const unset of [undefined, ""]) {

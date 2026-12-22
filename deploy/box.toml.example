@@ -14,6 +14,7 @@
 pins = { red = 17, green = 21, blue = 22, yellow = 20 }
 # debounce_s = 0.020
 # lockout_s = 1.0
+# hold_s = 1.0                       # red held this long stops the messages (0.3 to 5.0)
 # chord = ["red", "yellow"]          # hidden parent gesture (SPEC 3)
 # chord_hold_s = 5.0
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -41,6 +41,18 @@ class CallerMessage:
     recorded_at: datetime
     recorded_at_raw: str
     duration_s: float | None
+    # None when the worker did not say.
+    caller_id: str | None = None
+    caller: str | None = field(default=None, repr=False)  # the phone number
+    caller_name: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class RejectedCall:
+    id: str
+    caller: str | None = field(repr=False)  # the phone number; None when hidden
+    called_at: datetime
+    called_at_raw: str
 
 
 @dataclass(frozen=True)
@@ -69,6 +81,10 @@ def parse_iso(s: Any) -> datetime | None:
     if dt.tzinfo is None:
         return None
     return dt.astimezone(timezone.utc)
+
+
+def _str_or_none(v: Any) -> str | None:
+    return v if isinstance(v, str) else None
 
 
 def quote_key(key: str) -> str:
@@ -160,7 +176,27 @@ class CloudApi:
                 continue
             dur = m.get("duration_s")
             out.append(CallerMessage(mid, key, ts, m["recorded_at"],
-                                     float(dur) if isinstance(dur, (int, float)) else None))
+                                     float(dur) if isinstance(dur, (int, float)) else None,
+                                     _str_or_none(m.get("caller_id")), _str_or_none(m.get("caller")),
+                                     _str_or_none(m.get("caller_name"))))
+        return out
+
+    def rejected_calls(self, since: str | None = None, limit: int = 50) -> list[RejectedCall]:
+        """Calls from people not on the list, oldest first; `since` is inclusive."""
+        q = {"limit": str(limit)}
+        if since:
+            q["since"] = since
+        data = self._json(self._call("GET", "/api/phone/rejected?" + urllib.parse.urlencode(q)))
+        if not isinstance(data, list):
+            raise CloudError("rejected calls: expected a list")
+        out = []
+        for m in data:
+            if not isinstance(m, dict):
+                continue
+            ts, cid = parse_iso(m.get("called_at")), m.get("id")
+            if ts is None or not isinstance(cid, str):
+                continue
+            out.append(RejectedCall(cid, _str_or_none(m.get("caller")), ts, m["called_at"]))
         return out
 
     def child_messages(self) -> list[ChildMessageStatus]:
@@ -171,6 +207,13 @@ class CloudApi:
                 out.append(ChildMessageStatus(m["rec_id"], str(m.get("status")),
                                       parse_iso(m.get("published_at")), parse_iso(m.get("publish_at"))))
         return out
+
+    def config(self) -> dict[str, Any]:
+        """The config the worker is using."""
+        data = self._json(self._call("GET", "/api/config"))
+        if not isinstance(data, dict):
+            raise CloudError("config: expected an object")
+        return data
 
     def health(self) -> dict:
         return self._json(self._call("GET", "/api/health"))

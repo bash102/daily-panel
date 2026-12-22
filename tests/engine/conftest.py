@@ -14,7 +14,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from zozobox.audio import FakeAudioIn, FakeAudioOut, FakeTake, Output
-from zozobox.buttons import ParentChord, Press
+from zozobox.buttons import Hold, ParentChord, Press, Release
 from zozobox.config import BoxConfig, LedConfig, Role
 from zozobox.engine.sources import phrase_base
 from zozobox.engine import (
@@ -26,6 +26,7 @@ from zozobox.engine import (
     PauseStep,
 )
 from zozobox.leds import FakeLedBackend, LedController
+from zozobox.phone_line import Caller, PhoneLine, dump_phone_line
 from zozobox.printer import FakePrinter
 from zozobox.store import Kind, Slot, Store
 
@@ -94,6 +95,29 @@ class Box:
     # -- input ------------------------------------------------------------
     def press(self, role: Role) -> None:
         self.eng.handle(Press(self.btn[role], self.clock.mono()))
+
+    def release(self, role: Role) -> None:
+        self.eng.handle(Release(self.btn[role], self.clock.mono()))
+
+    def hold(self, role: Role) -> None:
+        self.eng.handle(Hold(self.btn[role], self.clock.mono()))
+
+    def tap(self, role: Role) -> None:
+        self.press(role)
+        self.release(role)
+
+    def record_reply(self) -> None:
+        """A parent asks for a message; play up to the beep."""
+        self.request_message()
+        self.finish_audio()
+
+    def request_message(self) -> None:
+        self.store.requests.add("record_message")
+        self.poll_state()
+
+    def poll_state(self) -> None:
+        self.clock.advance(self.settings.state_poll_s)
+        self.tick()
 
     def chord(self) -> None:
         self.eng.handle(ParentChord(self.clock.mono()))
@@ -191,9 +215,15 @@ class Box:
         self.add_coloring()
         self.add_story()
 
-    def add_caller_message(self, name="g1"):
+    def add_caller_message(self, name="g1", caller_id=None):
         rel = self.media(f"grandma/{name}.wav")
-        return self.store.recordings.put(Slot.ALLOWED_CALLERS, rel, duration_s=3.0)
+        return self.store.recordings.put(Slot.ALLOWED_CALLERS, rel, duration_s=3.0, rec_id=name,
+                                         caller_id=caller_id)
+
+    def set_callers(self, *names):
+        """Callers with their lower-case name as id."""
+        self.store.settings.phone_line = dump_phone_line(PhoneLine(
+            tuple(Caller(n.lower(), n, f"+1555123456{i}") for i, n in enumerate(names)), None))
 
     def events(self, type_):
         return self.store.events.query(type_, limit=None)

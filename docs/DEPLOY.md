@@ -27,7 +27,7 @@ The unit runs `python -m zozobox.run`, a small supervisor ([`zozobox/run.py`](..
 | `sync` | `python -m zozobox.sync run` | When `ZOZOBOX_CLOUD_URL` and `ZOZOBOX_BOX_TOKEN` are filled in (https only). |
 | `nightly` | `python -m zozobox.content nightly` | Daily at about 02:30 box-local time. If the Pi was off then, or the run was cut short, it runs at the next start. |
 | `mood` | `python -m zozobox.mood reprocess` | Hourly: mood takes recorded while offline. |
-| `bootstrap` | `python -m zozobox.content bootstrap` | Automatically while fixed phrases are missing (not just awaiting approval), at most once every 12 hours. |
+| `bootstrap` | `python -m zozobox.content bootstrap` | Automatically while fixed phrases, the callers' names included, are missing (not just awaiting approval). Checked a minute after start and then every 6 hours, and run at most once every 12 hours. |
 
 `nightly`, `mood` and `bootstrap` need both AI keys. These three heavy jobs never run at the same time (the supervisor waits, and content also holds its own lock), and the content CLI enforces the spend cap. A child that exits with its configuration-error status (engine or dashboard `2`, a bad `box.toml` or a store that cannot be opened; sync `3`) is not restarted in a loop: the supervisor logs the error and retries every 5 minutes. Any other exit, an uncaught exception (`1`) included, is restarted with backoff. Anything missing from the env file is logged once at start-up and only the parts that need it are skipped, so the engine and the dashboard keep running and the health check stays green.
 
@@ -146,8 +146,8 @@ Twilio:
 
 1. Buy a US local voice-capable number in the Twilio console (about $1.15/month).
 2. Under Phone Numbers, open the number. Set **A call comes in** to Webhook, `POST https://<worker host>/twilio/voice`. Leave the SMS webhook empty.
-3. The texts (to the reply contact when the child's reply is published, and to the parent on a PIN lockout) are sent from this number. For US numbers, complete Twilio's A2P 10DLC registration, or texts may be filtered.
-4. Test: call the number, enter the PIN, press 2 and leave a message. Within a sync pass (30 s) the Grandma-La button's LED should be bright. [BRINGUP.md](BRINGUP.md) has the full call test.
+3. The texts (to the reply contact when the child's reply is published, and to the parent on a PIN lockout, if `REQUIRE_PIN` is on) are sent from this number. For US numbers, complete Twilio's A2P 10DLC registration, or texts may be filtered.
+4. Test: call the number from the phone in `REPLY_CONTACT_NUMBER`, press 2 and leave a message. Within a sync pass (30 s) the red button's LED should be bright. [BRINGUP.md](BRINGUP.md), step 9, has the full test. Then save the caller list (step 8, "Phone line").
 
 ## 6. Install with git-deploy
 
@@ -205,6 +205,43 @@ Famous characters and brands are still not allowed in stories and drawings, so a
 - **Your Cloudflare archive (R2)** keeps finished stories and coloring pages (text, audio and drawings) and printed pages, with any names and places in them. The lists themselves are not uploaded. Deleting an item on the dashboard, even permanently, does not delete the archive's copy.
 
 Weather, letter words and the fixed phrases never use the lists.
+
+### Phone line
+
+**Settings → Phone line** decides who can leave messages and who hears the child's.
+
+- **Only listed numbers can call.** Up to 20 callers, each with a name and a number. A number without a country code is read as a US one. Everyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." Nothing is recorded. **Recent unknown callers** on the same page shows who was turned away, for the last 90 days and at most 20 numbers.
+- **While the list is empty**, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La, and she hears the child's messages. The first list you save replaces that, so include her. Emptying the list brings it back.
+- **One message is kept per caller.** A new one replaces only that caller's older one. The archive keeps them all.
+- **Hears the messages**: one caller, or Nobody. That person gets a text when a message from the child is published, and can listen by calling and pressing 1. **Choosing someone else also lets them hear the latest message already published**, because pressing 1 plays the newest one that is not withheld.
+- **Messages from before the first list** have no caller. Saving the first list gives them for good to the caller named Grandma-La or, if there is none, to whoever hears the child's messages. They are announced with that name, also when you choose someone else later. If you list no Grandma-La and choose Nobody, they stay Grandma-La's until you choose someone, and then count as from that person. So does a message from a call made just before the worker got the list.
+- **Caller ID can be faked.** Someone who fakes a listed number can leave a message, and someone who fakes the chosen contact's number could hear the child's latest message. `REQUIRE_PIN` (see "PIN" below) adds a second check.
+
+| Change | What happens to that person's messages |
+|---|---|
+| Change the name, or the number, but not both | They stay. A new name needs a new clip. |
+| Change the name and the number in one save | It counts as someone else: the old message stops playing. To correct both for the same person, save twice. |
+| Remove (clear both fields) | They stop playing, on the box and for the light. They stay in the archive and in the history. |
+| Add a removed person again | They start fresh: their old message stays silent until they leave a new one. |
+
+**New names are voiced** ("A message from <name>!") usually within a day. During the first month they then wait in **Approvals**. Until then the message plays without the announcement. To voice them now, run `zbox zozobox.content bootstrap` (see "Run content by hand").
+
+**Record a message** on the **Recordings** page makes the box invite the child to talk. This is the only way the box records for the phone line. It waits up to 5 minutes while the box is busy. The request is dropped in quiet hours, when nobody is chosen, after a restart or power cut, and when the parent buttons are held; the page says what happened, and you can ask again.
+
+**PIN.** Callers are not asked for one. To ask listed callers for `CALLER_PIN` as well, uncomment `REQUIRE_PIN = "true"` in `cloud/worker/wrangler.toml` and run `npm run deploy` in `cloud/worker`. The PIN code stays until the owner signs off the testing cycle ([BRINGUP.md](BRINGUP.md), step 9).
+
+**Where names and numbers are stored**
+
+| Place | What | How long |
+|---|---|---|
+| Box: `zozobox.db` | The list (settings, and in the upload queue only until it is sent), the caller of each message, rejected calls (event log, at most 200 a day), the text of each voiced name | Not deleted automatically |
+| Box: `media/phrases/` | The voiced names, no numbers | Kept, also after a caller is removed |
+| Box: `sync_state.json` (mode `600`) | The list last queued for the cloud | Until the next change |
+| Cloudflare D1 | The list, the caller of each message, calls let in, rejected calls | List: until the next change. Messages: kept. Calls let in: about a day. Rejected calls: 90 days. Wrong-PIN counts (only with `REQUIRE_PIN` on): kept |
+| Cloudflare R2: `control/config.json` | The list | Until the next change |
+| Cloudflare R2: `phrases/`, `content/index/` | The voiced names, no numbers | Kept |
+
+**Who receives them.** Names go to Cloudflare, Twilio (which greets callers by name) and OpenAI (which speaks them for the box). Numbers go to Cloudflare and Twilio. Nothing from the list goes to Claude. Backups of the box's data hold all of it too.
 
 ### Soundboard clips
 
@@ -353,7 +390,7 @@ npx wrangler secret put REPLY_CONTACT_NUMBER   # prompts for <+1XXXXXXXXXX>
 npx wrangler secret put CALLER_PIN             # prompts for <4-digit PIN>
 ```
 
-Call the line and check that the PIN works. Only then delete the old ones:
+Call the line and check that it still works. (The PIN is only asked for with `REQUIRE_PIN` on.) Only then delete the old ones:
 
 ```bash
 npx wrangler secret delete GRANDMA_NUMBER
@@ -377,6 +414,114 @@ npx wrangler secret delete GRANDMA_PIN
 The new worker stays: the migrations are not undone, and it still accepts the old box's paths and keys. The old box imports the messages the new worker recorded, including those left since the backup.
 
 **Restoring the backup undoes what parents did on the dashboard since then**: settings, approvals and withheld or deleted messages. A caller message that was withheld or purged after the backup becomes playable again, so withhold it again. The worker keeps the quiet hours, time zone and review delay it was last sent, because the box does not notice that its own went back. If you changed one of them since the backup, change it to something else on the dashboard, wait a minute, then set it to what you want. Anything else saved on the box after the backup is only in the `~/zozobox-migrated-...` folder.
+
+## Changing over to the caller list
+
+This applies once, to a box and worker from before the caller list. **Merging deploys the Pi within 10 minutes, so back up the box, migrate and deploy the worker before the merge.** The box is stopped from the backup until the merge, so that the backup is complete. Pick a quiet time when nobody is calling.
+
+**If a command in steps 2 to 5 fails, or you stop there for any reason, start the box again** with `sudo systemctl start app-zozobox` on the Pi. The old box works with the old and the new worker, and with the migrations applied. When you go on, **repeat steps 1 and 2 first**: the box has been running, so the old backup is out of date.
+
+**If step 6 fails, start the box too**, with the same command. The last line of step 6 tells which program starts:
+
+- **It is not the merge:** the old program, as above. If the status doesn't show `blocked` or `PAUSED`, run `git-deploy pause daily-panel --reason "changeover"`, so that the new program can't arrive before you have a fresh backup. Fix the cause and repeat steps 1 and 2. Then run `git-deploy resume daily-panel` (after a block, `git-deploy unblock daily-panel`) and step 6 again.
+- **It is the merge:** the new program, even when the status shows `blocked`, because `git-deploy` puts the new code in place before it checks it. It upgrades the data as it starts, and it works with the new worker. **Don't repeat step 2**: the backup you have is the one the old program can still read. Fix the cause, run `git-deploy unblock daily-panel` and `git-deploy sync daily-panel`, and go on with step 7. If the new program doesn't keep running, roll the box back (below).
+
+1. **On the computer you deploy the worker from**, check out the branch of the pull request (not `main`) and check that no recording is waiting:
+   ```bash
+   git fetch origin && git checkout --detach origin/feat/voicemail-box
+   cd cloud/worker
+   npm ci
+   npx wrangler d1 execute zozobox --remote --command \
+     "SELECT status, count(*) AS n FROM twilio_ingest WHERE status IN ('pending', 'stored', 'rejected') GROUP BY status"
+   ```
+   **If it lists `pending`, wait 5 minutes and run it again.** The old worker retries these every 5 minutes. The new one deletes a waiting recording when it can't tell who left it, or when that number can't call any more. `stored` and `rejected` are fine.
+2. **On the Pi**, stop the box and back up its data:
+   ```bash
+   backup=~/zozobox-backup-$(date +%Y%m%d-%H%M%S)
+   sudo systemctl stop app-zozobox &&
+     cp -a ~/.local/share/zozobox "$backup" && echo "backup complete: $backup"
+   ```
+   **If it does not print `backup complete`, stop here** and start the box again. Write down the folder name. Rolling back needs it.
+3. **Apply both migrations**, in `cloud/worker` on the computer:
+   ```bash
+   npm run migrate:remote
+   npx wrangler d1 migrations list zozobox --remote
+   ```
+   The first command applies `0004_voicemail.sql` and `0005_call_caller.sql`. The second must say that nothing is left to apply. The old worker keeps working. **If either command fails, or something is left, do not deploy the worker**: it needs both migrations. Start the box again and find the cause. Running `migrate:remote` once more is safe: it applies only what is missing.
+4. **Deploy the worker:**
+   ```bash
+   npm run deploy
+   ```
+   **If it fails**, the old worker keeps answering calls. Start the box again and find the cause.
+5. **Check the line.** On the Pi, all four should print `200`:
+   ```bash
+   (set -a; . ~/.config/zozobox/env
+    for p in health config allowed_callers/messages phone/rejected; do
+      curl -s -o /dev/null -w "$p %{http_code}\n" -H "Authorization: Bearer $ZOZOBOX_BOX_TOKEN" "$ZOZOBOX_CLOUD_URL/api/$p"
+    done)
+   ```
+   Then call from any phone except the one in `REPLY_CONTACT_NUMBER`: you hear "This line is only for family and friends. Contact the child's caretakers for access." If Grandma-La is around, have her call too: the line greets her by name and doesn't ask for a PIN.
+
+   **If something is wrong, do not merge.** Roll the worker back (below) and start the box again.
+6. **Merge the pull request.** Then on the Pi:
+   ```bash
+   git-deploy sync daily-panel
+   git-deploy status daily-panel
+   git -C ~/apps/daily-panel log --oneline -1
+   ```
+   The last line must be the merge. If it isn't, or the status shows blocked or paused, follow "If step 6 fails" above (the table under [Operating](#operating) helps to find the cause). Otherwise start the box. This does nothing if the deploy already started it:
+   ```bash
+   sudo systemctl start app-zozobox
+   ```
+7. **Check the box.** `journalctl -u app-zozobox -g 'migrated schema' -n 5` shows `v2 -> v3` and `v3 -> v4`, and `journalctl -u app-zozobox -g '^sync:' -n 20` shows no errors. On the dashboard, **Recordings** still lists the old messages.
+8. **Save the caller list** in **Settings → Phone line**. Include Grandma-La, and choose who hears the child's messages. If the box still has messages from before, name her exactly `Grandma-La`: this first save gives them for good to the caller with that name. Without one, they go to the person you choose and are announced with that name. After a minute, check on the Pi that the worker has the list:
+   ```bash
+   (set -a; . ~/.config/zozobox/env
+    curl -s -H "Authorization: Bearer $ZOZOBOX_BOX_TOKEN" "$ZOZOBOX_CLOUD_URL/api/config" |
+      python3 -c 'import json, sys; print(len((json.load(sys.stdin)["phone_line"] or {"callers": []})["callers"]), "callers")')
+   ```
+   It prints the number of callers you saved.
+9. **Voice the names and approve them.** Run `zbox zozobox.content bootstrap` (see "Run content by hand" under [Operating](#operating)), or wait up to a day. Then approve the new clips in **Approvals**: one "A message from ...!" per caller, and one "Let's send a message to ...!".
+10. **Do the testing cycle** in [BRINGUP.md](BRINGUP.md), step 9.
+
+**What works in between**
+
+| State | Who can call | The box |
+|---|---|---|
+| Migrations applied, old worker (after step 3) | As before: anyone with the PIN | As before (stopped for the changeover) |
+| New worker, old box (after step 4) | Only the number in `REPLY_CONTACT_NUMBER`, without a PIN. **Everyone else who used the PIN is turned away** | Messages wait in the cloud while the box is stopped. If you start the old box, it plays them as before |
+| New worker, new box, no saved list (after step 6) | The same | Red only plays messages. The child's message is recorded only when a parent asks. Names are not spoken until their clips are approved |
+| List saved (after step 8) | Everyone on the list | Everything, names once their clips are approved |
+
+**Rolling the worker back.** The old worker runs on the migrated tables, so nothing in D1 is undone. On the computer, at the top of the repo, check out the last commit of `main` before this change and deploy it:
+
+```bash
+git checkout a158458
+cd cloud/worker
+npm ci
+npm run deploy
+```
+
+It asks for the PIN again, lets in anyone who has it, ignores the caller list and texts `REPLY_CONTACT_NUMBER`. The new box keeps working with it, but the messages have no caller: they count as from the person who hears the child's messages, and each replaces the one before. The list is not lost: the new worker uses it again once it is back, and a change made in between reaches it within about an hour.
+
+**Rolling the box back.** The old program refuses the newer database, so restoring the backup is part of going back. Do it in this order:
+
+1. Stop the box: `sudo systemctl stop app-zozobox`
+2. Restore the data, keeping the newer copy aside. Put the folder name from step 2 in the first line:
+   ```bash
+   backup=~/zozobox-backup-YYYYMMDD-HHMMSS
+   test -d "$backup" &&
+     mv ~/.local/share/zozobox ~/zozobox-migrated-$(date +%Y%m%d-%H%M%S) &&
+     cp -a "$backup" ~/.local/share/zozobox && echo restored
+   ```
+   If it does not print `restored`, stop: do not start the box or revert the merge yet. Check the folder name and the free space (`df -h ~`).
+3. Remove `hold_s` from `~/.config/zozobox/box.toml` if you added it: the old program doesn't know it.
+4. Revert the merge on `main`. Do this after the restore: the revert deploys and starts the box.
+5. On the Pi, run the three `git` commands of step 6. The last line must now be the revert. Then run `sudo systemctl start app-zozobox`.
+
+The new worker can stay. The old box imports the messages left since the backup, but plays only the newest one, whoever left it, and doesn't say who it is from. The worker keeps using the saved caller list until you change the quiet hours, time zone, review delay or child's name on the old box. After that only `REPLY_CONTACT_NUMBER` can call.
+
+What parents did on the dashboard since the backup is undone, as described at the end of "Changing over to the generic names". If you move forward again later, start from step 1 and save the list again. Older messages have then lost their caller: saving the list gives them all to Grandma-La or, if she isn't listed by that name, to the person who hears the child's messages. Only the last one the old box held plays.
 
 ## Moving from the old standalone install
 

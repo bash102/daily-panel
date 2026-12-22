@@ -14,15 +14,19 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from ..audio import Output
 from ..config import Btn, Role, LETTER_CARD_WORDS
+from ..phone_line import announce_key, effective, invite_key
 from ..printer import render_coloring_page, render_letter_card, render_mood_card, render_weather_card
 from ..store import Kind, PRINT_ROTATION, Slot
 from ..store.events import EventType
+from ..store.recordings import next_message
 from .experience import Experience
 from .sources import RECOGNIZED_MOODS, MoodResult
 from .steps import CallStep, ClassifyStep, PauseStep, PlayStep, PrintStep, RecordStep, Step
 
 if TYPE_CHECKING:  # pragma: no cover
-    from ..store import ContentItem
+    from ..audio import Playback
+    from ..phone_line import Caller
+    from ..store import ContentItem, Recording
     from .engine import Engine
 
 log = logging.getLogger(__name__)
@@ -307,40 +311,69 @@ def mood_steps(eng: "Engine", will_print: bool) -> list[Step]:
 # --------------------------------------------------------------- messages ---
 
 
-def build_messages(eng: "Engine", btn: Btn) -> Experience:
+def playable_messages(eng: "Engine") -> "list[tuple[Recording, Caller]]":
+    """The listed callers' messages whose audio is here, newest first."""
     store = eng.store
-    steps: list[Step] = []
-    msg = store.recordings.live(Slot.ALLOWED_CALLERS)
-    if msg is not None:
-        try:
-            path = store.media_path(msg.media)
-        except Exception:
-            path = None
-        if path is not None and path.is_file():
-            def heard(eng: "Engine", rec_id=msg.id) -> None:
-                eng.store.recordings.mark_heard(rec_id)
-                eng.store.daily.mark_message_heard()
-
-            steps.append(PlayStep(path, label="caller_message", on_played=heard, tag="message"))
+    out = []
+    for rec, caller in store.recordings.caller_messages(effective(store.settings.phone_line)):
+        if store.has_sound(rec):
+            out.append((rec, caller))
         else:
-            log.warning("caller message %s has no audio file", msg.id)
-    steps.append(PlayStep(phrase="say_hi_grandma", tag="say_hi"))
-    steps.append(PlayStep(eng.settings.beep, output=Output.SPEAKER, label="beep", tag="beep"))
+            log.debug("caller message %s has no audio file", rec.id)  # asked every few seconds
+    return out
+
+
+def build_messages(eng: "Engine", btn: Btn) -> Experience | None:
+    """The next caller's message, after saying who it is from. The engine
+    handles red presses while it plays (skip on release, stop on hold)."""
+    store = eng.store
+    chosen = next_message(playable_messages(eng), store.daily.message_cursor)
+    if chosen is None:
+        return None
+    msg, caller = chosen
+
+    def started(eng: "Engine", pb: "Playback") -> None:
+        try:
+            eng.store.daily.set_message_cursor(msg.id)
+            if pb.started:
+                eng.store.recordings.mark_heard(msg.id)
+                eng.store.daily.mark_message_heard()
+        except Exception:  # the message still plays
+            log.exception("could not mark message %s heard", msg.id)
+
+    steps = [PlayStep(phrase=announce_key(caller.name)),
+             PlayStep(store.media_path(msg.media), label="caller_message", on_started=started)]
+    exp = Experience("messages", steps, button=btn, role=Role.MESSAGES)
+    exp.data["message"] = msg.id
+    return exp
+
+
+def build_record_message(eng: "Engine", btn: Btn | None) -> Experience | None:
+    """Invite, beep, then record the child's message for the reply contact,
+    saved also when interrupted. None without a reply contact."""
+    store = eng.store
+    line = effective(store.settings.phone_line)
+    contact = line.caller(line.reply_contact)
+    if contact is None:
+        return None
     cap = max(1.0, min(float(store.settings.rec_cap_s), 300.0))
     rel = new_media_rel(eng, "recordings/child_user")
-    steps.append(RecordStep(store.media_path(rel), cap, _reply_saved, save_on_cancel=True,
-                            name="caller-reply", tag="record"))
-    return Experience("messages", steps, button=btn, role=Role.MESSAGES,
-                      on_same_press=_messages_same_press)
+    invite = PlayStep(phrase=invite_key(contact.name))
+    steps = [invite,
+             PlayStep(eng.settings.beep, output=Output.SPEAKER, label="beep"),
+             RecordStep(store.media_path(rel), cap, _reply_saved, save_on_cancel=True,
+                        name="caller-reply")]
 
+    def same_press(eng: "Engine", exp: Experience) -> None:
+        """Red says no during the invite, and "done" during the recording."""
+        if exp.step is invite:
+            del exp.steps[exp.index + 1:]
+            exp.skip_current(eng)
+        elif isinstance(exp.step, RecordStep):
+            exp.step.stop_and_wait(eng)  # saved; the experience ends on the next drive
 
-def _messages_same_press(eng: "Engine", exp: Experience) -> None:
-    step = exp.step
-    if isinstance(step, RecordStep):
-        step.stop_and_wait(eng)  # saved; the experience ends on the next drive
-        return
-    if step is not None and step.tag in ("message", "say_hi"):
-        exp.skip_to(eng, "beep")
+    return Experience("record_message", steps, button=btn, role=Role.MESSAGES,
+                      on_same_press=same_press)
 
 
 def _reply_saved(eng: "Engine", step: RecordStep, rec, error) -> None:

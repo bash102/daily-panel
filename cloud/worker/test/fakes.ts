@@ -148,6 +148,7 @@ export const TEST_SETTINGS: Settings = {
   publicBaseUrl: "https://box.example.test",
   voice: "Polly.Joanna",
   callerPin: "4321",
+  requirePin: false,
   boxToken: "test-box-token",
   mediaSigningKey: "test-media-key",
   twilioAuthToken: "test-twilio-token",

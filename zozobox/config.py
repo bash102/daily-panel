@@ -36,10 +36,12 @@ class ButtonConfig:
     debounce_s: float = 0.020
     # After an accepted press, all presses (any button) are dropped, not queued.
     lockout_s: float = 1.0
+    # An accepted press still down after this long is a hold (red: stop the messages).
+    hold_s: float = 1.0
     # Hidden parent gesture: hold both for chord_hold_s.
     chord: tuple[Btn, Btn] = (Btn.RED, Btn.YELLOW)
     chord_hold_s: float = 5.0
-    # How often the input thread reconciles pin levels and checks the chord.
+    # How often the input thread reconciles pin levels and checks holds and the chord.
     poll_s: float = 0.010
 
 

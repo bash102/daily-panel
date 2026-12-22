@@ -4,6 +4,8 @@
  * runs from recording time and pauses during quiet hours).
  */
 
+import type { PhoneLine } from "./phoneLine";
+
 export interface QuietHours {
   start: string; // "HH:MM" local
   end: string; // "HH:MM" local; start == end means never quiet
@@ -14,6 +16,8 @@ export interface BoxConfig {
   timezone: string;
   review_delay_s: number;
   child_name: string;
+  /** null: the box sent none. */
+  phone_line: PhoneLine | null;
 }
 
 /** Same defaults as the Pi's store settings. */
@@ -22,6 +26,7 @@ export const DEFAULT_CONFIG: BoxConfig = {
   timezone: "America/New_York",
   review_delay_s: 3600,
   child_name: "Zozo",
+  phone_line: null,
 };
 
 export const MAX_REVIEW_DELAY_S = 7 * 86400;

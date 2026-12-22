@@ -74,8 +74,11 @@ The callers' archived messages with `recorded_at >= since`. The bound is **inclu
 The response is ordered oldest first (newest last), up to `limit` messages: the default is 50 and the maximum 200. The id is Twilio's RecordingSid.
 
 ```json
-[{"id": "RE…", "key": "recordings/allowed_callers/2026/11/25/RE….wav", "recorded_at": "2026-11-25T14:59:45.000Z", "duration_s": 15}]
+[{"id": "RE…", "key": "recordings/allowed_callers/2026/11/25/RE….wav", "recorded_at": "2026-11-25T14:59:45.000Z", "duration_s": 15,
+  "caller_id": "3f2a…", "caller": "+15555550123", "caller_name": "Grandma-La"}]
 ```
+
+`caller_id`, `caller` (E.164) and `caller_name` say who left it, as listed when the call was let in. All three are `null` on messages from before the caller list. While no list is saved, `caller_id` is `default`.
 
 The audio is 8 kHz WAV as Twilio recorded it. Download it with `GET /api/objects/<key>`.
 
@@ -90,6 +93,13 @@ The worker's view of the child's replies, at most the last 50:
 
 `status` is one of `pending`, `published`, `withheld` or `superseded`.
 
+### `GET /api/phone/rejected?since=<ISO>&limit=<n>`
+Calls that were turned away because the number is not listed. `since` (inclusive), `limit` and the order work as for the callers' messages. The id is Twilio's CallSid, and `caller` is `null` for a hidden number. The worker deletes rows after 90 days.
+
+```json
+[{"id": "CA…", "caller": "+15555550199", "called_at": "2026-12-21T15:00:00.000Z"}]
+```
+
 ### `GET /api/config`, `GET /api/health`
 - `/api/config` returns the config the worker is using (the defaults until the Pi pushes one).
 - `/api/health` returns `{"ok": true, "now": "<ISO>"}`.
@@ -98,12 +108,19 @@ The worker's view of the child's replies, at most the last 50:
 
 | Key | Body | Effect |
 |---|---|---|
-| `control/config.json` | `{"quiet_hours": {"start": "HH:MM", "end": "HH:MM"}, "timezone": "<IANA>", "review_delay_s": <int 0..604800>, "child_name": "<name>"}` | Replaces the worker's config. `child_name` is optional (see below). Defaults until the first push: 19:00–07:00, `America/New_York`, 3600, `Zozo`. |
+| `control/config.json` | `{"quiet_hours": {"start": "HH:MM", "end": "HH:MM"}, "timezone": "<IANA>", "review_delay_s": <int 0..604800>, "child_name": "<name>", "phone_line": {"callers": [{"id", "name", "number"}], "reply_contact": "<id>" or null}}` | Replaces the worker's config. `child_name` and `phone_line` are optional (see below). Defaults until the first push: 19:00–07:00, `America/New_York`, 3600, `Zozo`. |
 | `control/child_user/<rec_id>.json` | `{"action": "new", "rec_id", "media_key", "recorded_at", "duration_s"}` | Registers a pending message from the child. `rec_id` must match the key and be `[A-Za-z0-9_]{1,100}` (the store uses uuid hex). `media_key` must be under `recordings/child_user/` (or the old `recordings/zozo/`). `duration_s` is a number or null. |
 | `control/child_user/<rec_id>-withhold.json` | `{"action": "withhold", "rec_id"}` | Never publish it. If it is already published, unpublish it. Final. |
 | any other `control/...` | any JSON | Stored, not applied (`applied: false`). |
 
 `child_name` is what the phone line and the text call the child. When it is absent (a box from before the setting) the name is `Zozo`. When present it must be a string of 1 to 30 characters after trimming, with no control characters or line breaks, or the whole config is refused with a 422. The Pi also normalizes it to Unicode NFC and collapses runs of spaces before saving it.
+
+`phone_line` is who may call and who hears the child's messages:
+- At most 20 `callers`. An `id` is `[A-Za-z0-9_]{1,64}` and never `default`. A `name` follows the rules of `child_name`. A `number` is E.164 (`+` and 7 to 15 digits) and not one of the numbers Twilio reports for hidden callers. Ids and numbers are unique.
+- `reply_contact` is a listed caller's id, or `null` for nobody.
+- Anything else, an explicit `"phone_line": null` included, refuses the whole config with a 422. The error never quotes a number.
+- When it is absent (a box from before the caller list) or the list is empty, the worker uses `REPLY_CONTACT_NUMBER` as the only caller and the reply contact, under the name Grandma-La.
+- A stored list that no longer parses closes the line, and stops publishing and texting, until the box sends a good one. `GET /api/config` then shows `null`, so the box sends its list again.
 
 ### Registering a message ("new")
 - Repeating a "new" is a no-op (`result: "exists"`).
@@ -119,8 +136,8 @@ The worker's view of the child's replies, at most the last 50:
   - `now >= publish_at`
   - it is not quiet hours now
   - its `media_key` object exists in R2. The "new" command may arrive before the audio; the message then waits for it.
-- On publishing, the worker texts `REPLY_CONTACT_NUMBER` "New message from <child_name>! Call <TWILIO_FROM_NUMBER> to listen." once per published message (retried up to 5 times on failure).
-- The caller's "press 1" plays the newest (by `recorded_at`) published, non-withheld message. After a withhold, the caller hears the previous published one.
+- On publishing, the worker texts the reply contact "New message from <child_name>! Call <TWILIO_FROM_NUMBER> to listen." once per published message (retried up to 5 times on failure, to whoever is the reply contact by then). With no reply contact at that moment, nobody is texted about that message, then or later.
+- The reply contact's "press 1" plays the newest (by `recorded_at`) published, non-withheld message. After a withhold, they hear the previous published one. The message does not record whom it was for, so a new reply contact also hears the latest one already published.
 
 ## What the Pi sync client does (`zozobox/sync/`)
 
@@ -130,7 +147,7 @@ The Store must be opened with `recover_outbox=True` in this process, and only in
 
 Each pass:
 
-1. **Config.** `{quiet_hours, timezone, review_delay_s, child_name}` from `store.settings`. When it differs from the config last queued, the client queues `control/config.json` in the outbox. The first pass always queues it.
+1. **Config.** `{quiet_hours, timezone, review_delay_s, child_name, phone_line}` from `store.settings`. When it differs from the config last queued, the client queues `control/config.json` in the outbox. The last one queued is kept in `sync_state.json`, so a restart does not queue it again; without that file the first pass does. The log names only the settings that changed, never their values.
 2. **Announce.** Each new **live** recording in the `child_user` slot gets a `control/child_user/<rec_id>.json` "new" command queued in the outbox:
    - `media_key` is the recording's media path, which the engine already queued for upload.
    - `recorded_at` is the recording's `created_at`.
@@ -146,14 +163,16 @@ Each pass:
    - When the box is offline, only the item that was actually tried is marked failed. The rest of the batch goes back to the queue, due now, with its attempt count unchanged, and the pass skips its remaining network steps.
    - A 401/403 stops the batch the same way.
    - A file that no longer exists locally is closed out with a warning, because it can never upload.
-4. **Caller messages.** `GET /api/allowed_callers/messages?since=<watermark>`. A message is skipped when its id was imported before. The client checks, in order: the `caller_imported` ids in `sync_state.json`, the store, and the `recording` events with `source: "cloud"` in the store's event log. Events survive a purge, so a message the parent purged never comes back, even when `sync_state.json` is lost. Each new message is handled like this:
+4. **Config check.** `GET /api/config`. When the worker reports another config than the box's, the client queues it again: never while one is still waiting to upload, and at most once an hour. A worker that does not report `phone_line` is too old to store it, so the check is skipped.
+5. **Caller messages.** `GET /api/allowed_callers/messages?since=<watermark minus 2 hours>`, in pages of 50. `recorded_at` is when a recording started, so a long message, or one the worker had to copy again (it retries for about an hour), can appear after a newer one. Such a message is still imported: it goes live, or is archived as superseded when a newer message from the same caller is live. A message is skipped when its id was imported before. The client checks, in order: the `caller_imported` ids in `sync_state.json`, the store, and the `recording` events with `source: "cloud"` in the store's event log. Events survive a purge, so a message the parent purged never comes back, even when `sync_state.json` is lost. Each new message is handled like this:
    - The client downloads it and loudness-normalizes it to -16 LUFS, 48 kHz mono WAV (`zozobox.audio.loudness.normalize`, when ffmpeg is present). If normalizing fails, it keeps the original audio.
    - It writes the audio to `media/<key>`, i.e. `media/recordings/allowed_callers/YYYY/MM/DD/<id>.wav`.
-   - It calls `store.recordings.put(Slot.ALLOWED_CALLERS, key, rec_id=id, created_at=recorded_at, duration_s=..., meta={"source": "cloud", "key": key})`. The new message is live and supersedes the previous one, and the messages (Grandma-La) button's LED shows it as unheard. A message older than the live one is archived as superseded.
+   - It calls `store.recordings.put(Slot.ALLOWED_CALLERS, key, rec_id=id, created_at=recorded_at, duration_s=..., caller_id=..., meta={"source": "cloud", "key": key, "caller_id": ..., "caller": ..., "caller_name": ...})`. The new message is live and supersedes that caller's previous one only, and the messages (red) button's LED shows it as unheard. A message older than that caller's live one is archived as superseded. No `caller_id` and `default` count as the same caller.
    - It logs a `recording` event.
-   - The watermark advances per message, so a failed download is retried next pass.
+   - The watermark is the newest `recorded_at` handled. It advances per message and never goes back, so a failed download is retried next pass.
    - Offline, 408, 429 and 5xx errors are retried forever. A failure that retrying cannot fix (another 4xx such as a 404 for a missing object, a key outside `recordings/allowed_callers/` and `recordings/grandma/`, an empty body) is retried for 3 passes. After that the message is recorded in `caller_skipped`, reported once as an error, and the watermark moves past it, so newer messages still arrive.
-5. **Status.** `GET /api/child_user/messages`. When the Worker still lists a locally replaced reply as pending, the client requests withholding in the same pass. This covers a replacement that was itself withheld before sync. A previously uploaded reply can still publish before the Worker receives the cancellation. An acknowledgement cannot undo earlier playback or SMS. For each `published` reply, the client calls `store.recordings.mark_published(rec_id, at=published_at)`.
+6. **Rejected calls.** `GET /api/phone/rejected?since=<watermark>`, in pages of 50 and at most 4 pages a pass. Each new call becomes a `phone_rejected` event `{call_id, caller, called_at}`, at most 200 per box day. A 404 (a worker from before the caller list) is ignored.
+7. **Status.** `GET /api/child_user/messages`. When the Worker still lists a locally replaced reply as pending, the client requests withholding in the same pass. This covers a replacement that was itself withheld before sync. A previously uploaded reply can still publish before the Worker receives the cancellation. An acknowledgement cannot undo earlier playback or SMS. For each `published` reply, the client calls `store.recordings.mark_published(rec_id, at=published_at)`.
 
 `zozobox.sync.load_status(data_dir)` returns the last pass's summary for the dashboard: `last_run_at`, `last_ok_at`, `online`, `last_error` and totals.
 
@@ -164,14 +183,19 @@ Each pass:
   2. queue the command in the outbox: `zozobox.sync.enqueue_withhold(store, rec_id)`, which is `store.outbox.enqueue("control/child_user/<rec_id>-withhold.json", record={"action": "withhold", "rec_id": rec_id}, content_type="application/json")`
 - Never call the worker directly. The sync client uploads the command.
 - Deleting a caller's message is local only (`store.recordings.withhold`). The archive keeps it.
-- Settings changes need no action. The next pass notices them and pushes `control/config.json`.
+- Settings changes, the caller list included, need no action. The next pass notices them and pushes `control/config.json`.
+- Keep a caller's `id` when only the name or only the number changes. The messages belong to the id. Someone new gets a new id.
+- The dashboard reads rejected calls from the `phone_rejected` events, not from the worker.
+- Phone numbers and names in `phone_line`, message `meta` and `phone_rejected` events must not reach a log.
 
 ## The caller line: PIN lockouts
 
+**This applies only while the worker's `REQUIRE_PIN` is exactly `"true"`.** It is off by default: listed callers are let in without a PIN. Callers who are not listed are turned away before the PIN either way.
+
 - SPEC 7.2: 3 wrong PINs from one number within an hour lock that number out for an hour, and the parent gets one text.
 - Beyond the SPEC, a line-wide limit guards against guessing from many numbers: `GLOBAL_PIN_FAILURE_LIMIT` (default 10) wrong PINs from anyone in an hour lock the line for an hour and text the parent.
-- The line lock **never applies to `REPLY_CONTACT_NUMBER`** (compared by digits, with or without +1). Strangers therefore cannot lock the reply contact out of the line. That number still has its own 3-try lock.
-- Trade-off: caller ID can be spoofed. A caller spoofing the reply contact's number gets only that number's 3 tries per hour. They can also lock that number for an hour, which SPEC 7.2's per-number rule allows anyway.
+- The line lock **never applies to `REPLY_CONTACT_NUMBER`** (the secret, not the reply contact chosen on the dashboard; compared by digits, with or without +1). Other callers therefore cannot lock that number out of the line. That number still has its own 3-try lock.
+- Trade-off: caller ID can be spoofed. A caller spoofing that number gets only that number's 3 tries per hour. They can also lock that number for an hour, which SPEC 7.2's per-number rule allows anyway.
 - `GLOBAL_PIN_FAILURE_LIMIT=0` turns the line-wide lock off.
 
 ## Running it

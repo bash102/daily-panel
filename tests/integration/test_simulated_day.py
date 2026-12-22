@@ -1,9 +1,9 @@
 """A whole box day, end to end, with fake hardware and fake cloud clients:
 
 nightly content (bootstrap + nightly) -> parent approves -> Zozo presses
-through the Print rotation, Story, Grandma (records a reply) and the
-Soundboard -> prints archived -> the sync client drains the outbox to a fake
-worker over real localhost HTTP (docs/SYNC.md) -> caller calls in a
+through the Print rotation, Story and the Soundboard, and records a message ->
+prints archived -> the sync client drains the outbox to a fake worker over real
+localhost HTTP (docs/SYNC.md) -> caller calls in a
 message -> it is imported -> the Grandma LED is bright.
 
 Production paths on the way: prints go through LockedPrinter +
@@ -30,6 +30,7 @@ from zozobox.content import Clients, FakeClaude, FakeMedia, FakeWeather, run_boo
 from zozobox.content.soundboard import STARTER_CLIPS
 from zozobox.engine import FakeMoodClassifier, MoodResult
 from zozobox.leds import FakeLedBackend, LedState
+from zozobox.phone_line import invite_key
 from zozobox.printer import FakePrinter, LockedPrinter, SupervisedPrinter, lock_path
 from zozobox.store import Kind, Slot, Store
 from zozobox.sync import SyncClient
@@ -121,8 +122,18 @@ def test_simulated_day(tmp_path, worker):
         assert store.daily.story_heard
         assert led(Role.STORY) is LedState.DIM
 
-        # Grandma: no message yet, so "say hi", beep, record the reply.
+        # Red: no message yet, so only a click, and nothing is recorded.
+        n = len(audio.plays)
         press(Role.MESSAGES)
+        assert len(audio.plays) == n + 1 and store.recordings.live(Slot.CHILD_USER) is None
+
+        # A parent asks for a message, and Zozo records it.
+        store.requests.add("record_message")
+        clock.advance(1)
+        eng.tick()
+        assert audio.playing[-1].path == store.media_path(
+            store.content.phrase(invite_key("Grandma-La")).media["audio"])
+        step_through(eng, audio, clock)
         zozo = store.recordings.live(Slot.CHILD_USER)
         assert zozo is not None and zozo.duration_s == 4.0
         # SPEC: the box speaker is muted while recording (mood take + reply).

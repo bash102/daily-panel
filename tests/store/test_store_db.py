@@ -112,3 +112,20 @@ def test_migration_renames_slots(tmp_path, clock):
         z = s.recordings.live(Slot.CHILD_USER)
         assert (g.id, g.media, g.heard_at) == ("g", "rec/g.opus", parse_ts(heard))
         assert (z.id, z.media, z.heard_at) == ("z", "rec/z.opus", None)
+
+
+def test_migration_adds_caller_and_keeps_the_live_message(tmp_path, clock):
+    db = Database(tmp_path / "zozobox.db", migrations=MIGRATIONS[:2])
+    for rec_id, status in (("old", "superseded"), ("live", "live")):
+        db.conn.execute(
+            "INSERT INTO recordings(id, slot, media, created_at, status) VALUES (?,?,?,?,?)",
+            (rec_id, "allowed_callers", f"rec/{rec_id}.wav", ts_str(clock()), status),
+        )
+    db.close()
+    with Store(tmp_path, clock=clock) as s:
+        rec = s.recordings.live(Slot.ALLOWED_CALLERS)
+        assert (rec.id, rec.caller_id) == ("live", None)
+        assert not s.recordings.get("old").live
+        clock.advance(minutes=1)
+        s.recordings.put(Slot.ALLOWED_CALLERS, "rec/new.wav", rec_id="new", caller_id="default")
+        assert s.recordings.get("live").superseded_by == "new"

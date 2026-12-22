@@ -11,6 +11,7 @@ sync client delivers them.
 """
 
 
+import hashlib
 import hmac
 import io
 import json
@@ -27,7 +28,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 
-from ..store import RecStatus, Slot, Store, StoreError
+from ..phone_line import (
+    MAX_CALLERS, Caller, PhoneLine, dump_phone_line, effective, new_caller_id, parse_phone_line,
+)
+from ..store import RECORD_MESSAGE, RecStatus, Slot, Store, StoreError
 from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
 from ..sync.client import enqueue_withhold
 from . import queries as Q
@@ -81,6 +85,10 @@ FLASH: dict[str, tuple[str, bool]] = {
     "print_quiet": ("It's quiet hours, so the printer is resting. Tick “print anyway” to print now.", True),
     "print_unlogged": ("Printed, but the reprint couldn't be added to the archive.", True),
     "saved": ("Settings saved.", False),
+    "phone_line_saved": ("Phone line saved.", False),
+    "phone_line_new_names": ("Phone line saved. New names are usually voiced within a day. While "
+                             "manual review is on (normally the first month), they then wait in "
+                             "Approvals.", False),
     "review_extended": (f"Manual review now runs until at least {APPROVAL_PERIOD_DAYS} days from today (date below).", False),
     "review_unchanged": (f"Manual review already runs past {APPROVAL_PERIOD_DAYS} days from today; the date did not change.", False),
     "password_changed": ("Password changed. Other devices are logged out.", False),
@@ -562,7 +570,11 @@ def create_app(
             kind = "story"
         d = Q.parse_day(day)
         items = Q.safe(lambda: Q.archive(store, kind, d, cfg.archive_page_size), [], "archive")
+        callers = {}
+        if kind == "recordings":
+            callers = Q.safe(lambda: Q.describe_messages(store, items), {}, "caller names")
         return render(request, "archive.html", active="/archive", title="Archive", kind=kind,
+                      callers=callers,
                       kinds=Q.ARCHIVE_KINDS, content_kinds=Q.CONTENT_KINDS,
                       day=d.isoformat() if d else "", items=items)
 
@@ -612,12 +624,22 @@ def create_app(
     def recordings(request: Request, _s: Session = Depends(authed)):
         child = Q.safe(lambda: Q.review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
                        "child message")
-        caller = Q.safe(lambda: store.recordings.live(Slot.ALLOWED_CALLERS), None,
-                        "caller message")
+        messages = Q.safe(lambda: Q.caller_messages(store), None, "caller messages")
         history = Q.safe(lambda: store.recordings.history(limit=200), [], "recording history")
+        asked, waiting = Q.safe(lambda: Q.record_request(store), (None, False), "record request")
         return render(request, "recordings.html", active="/recordings", title="Recordings",
-                      child=child, caller=caller, history=history,
+                      child=child, messages=messages, history=history,
+                      callers=Q.safe(lambda: Q.describe_messages(store, history), {},
+                                     "caller names"),
+                      reply=Q.safe(lambda: Q.reply_name(store), "", "phone line"),  # None: nobody
+                      asked=asked, waiting=waiting,
+                      quiet=Q.safe(store.is_quiet, False, "quiet hours"),
                       withholds=Q.safe(lambda: Q.withhold_status(store), None, "withholds"))
+
+    @app.post("/recordings/request")
+    def request_recording(_s: Session = Depends(authed_csrf)):
+        store.requests.add(RECORD_MESSAGE)
+        return redirect("/recordings")
 
     @app.post("/recordings/{rec_id}/withhold")
     def withhold(request: Request, rec_id: str, _s: Session = Depends(authed_csrf)):
@@ -695,13 +717,29 @@ def create_app(
             "places": "\n".join(s.places),
         }
 
+    def phone_form() -> dict[str, Any]:
+        """The saved callers and a few empty rows to add more. Without a saved list
+        nobody is chosen yet (None), so that Nobody is never picked by accident."""
+        line = store.settings.phone_line
+        rows = [(c.id, c.name, c.number) for c in line.callers]
+        rows += [("", "", "")] * min(EMPTY_CALLER_ROWS, MAX_CALLERS - len(rows))
+        reply = next((str(i) for i, c in enumerate(line.callers, 1)
+                      if c.id == line.reply_contact), "" if line.callers else None)
+        return {"rows": rows, "reply": reply, "seen": phone_line_fingerprint(line)}
+
     def render_settings(request: Request, form: dict[str, Any], errors: list[str],
-                        status: int = 200):
+                        status: int = 200, phone: dict[str, Any] | None = None,
+                        unsaved: str = ""):
+        """`unsaved` names the form that shows refused input: "settings" or "phone"."""
         zl = zones()
         if form.get("timezone") and form["timezone"] not in zl:
             zl = [form["timezone"], *zl]
         return render(request, "settings.html", status, active="/settings", title="Settings",
-                      f=form, errors=errors, zones=zl)
+                      f=form, errors=errors, zones=zl, phone=phone or phone_form(),
+                      unsaved=unsaved,
+                      no_callers=not store.settings.phone_line.callers,
+                      unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
+                      unknown_days=Q.UNKNOWN_CALLER_DAYS)
 
     @app.get("/settings")
     def settings_page(request: Request, _s: Session = Depends(authed)):
@@ -724,7 +762,43 @@ def create_app(
                 errors.append(str(e))
         shown = settings_form()
         shown.update({k: v for k, v in form.items() if k in shown})
-        return render_settings(request, shown, errors, 400)
+        return render_settings(request, shown, errors, 400, unsaved="settings")
+
+    @app.post("/settings/phone-line")
+    async def phone_line_submit(request: Request, _s: Session = Depends(authed_csrf)):
+        form = await request.form()
+        ids, names, numbers = ([str(v) for v in form.getlist(k)]
+                               for k in ("caller_id", "caller_name", "caller_number"))
+        reply, seen = form.get("reply_contact"), str(form.get("phone_line_seen"))
+        # Rows are matched by position, so with a field missing a name could end
+        # up on someone else's number.
+        if not len(ids) == len(names) == len(numbers) > 0:
+            return render_settings(request, settings_form(), [
+                "Phone line: the form arrived incomplete, so nothing was saved. "
+                "Please try again"], 400)
+        rows = list(zip(ids, names, numbers))
+        with store.db.tx():
+            saved = store.settings.phone_line
+            line, errors = parse_phone_form(rows, reply, saved, store.settings.child_name)
+            if line == saved:  # also the same form sent twice, however old its page is
+                return redirect("/settings", "saved")
+            outdated = seen != phone_line_fingerprint(saved)
+            if not outdated and not errors:
+                store.settings.phone_line = line
+                _log_event("settings_changed", {"keys": ["phone_line"]})
+        if outdated:
+            return render_settings(request, settings_form(), [
+                "Phone line: the list was changed in another tab or on another device, so "
+                "nothing was saved. The current list is shown below"], 400)
+        if errors:
+            return render_settings(request, settings_form(),
+                                   [f"Phone line: {e}" for e in errors], 400,
+                                   phone={"rows": rows, "reply": reply, "seen": seen},
+                                   unsaved="phone")
+        # An empty list already stood for Grandma-La, so her name isn't new.
+        known = {c.name for c in effective(saved).callers}
+        new_names = any(c.name not in known for c in line.callers)
+        return redirect("/settings", "phone_line_new_names" if new_names else "phone_line_saved")
 
     def claude_client() -> "ClaudeAPI":
         with claude_lock:
@@ -934,3 +1008,65 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
                 str(comfort_lines[int(m[1]) - 1]) if key == "comfort_things" else m[1]), str(e))
             errors.append(f"{SETTINGS_LABELS.get(key, key)}: {message}")
     return values, errors
+
+
+EMPTY_CALLER_ROWS = 3
+
+
+def phone_line_fingerprint(line: PhoneLine) -> str:
+    """Changes with the list: tells whether a page was opened before the last change."""
+    return hashlib.sha256(json.dumps(dump_phone_line(line)).encode()).hexdigest()
+
+
+def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
+                    saved: PhoneLine) -> tuple[Caller, ...]:
+    """Give each caller the id of the saved person they are; the others keep
+    their new one. A posted id counts unless both the name and the number
+    changed: that is someone else typed over the row. After that, a saved id
+    nobody claimed goes to the caller with its number."""
+    unused = {c.id: c for c in saved.callers}
+    out = list(callers)
+    for i, (c, cid) in enumerate(zip(callers, posted, strict=True)):
+        old = unused.get(cid)
+        if old and (c.name == old.name or c.number == old.number):
+            out[i] = replace(c, id=unused.pop(cid).id)
+    by_number = {c.number: c.id for c in unused.values()}
+    for i, c in enumerate(out):
+        if c is callers[i] and c.number in by_number:
+            out[i] = replace(c, id=by_number[c.number])
+    return tuple(out)
+
+
+def parse_phone_form(rows: list[tuple[str, str, str]], reply: str | None, saved: PhoneLine,
+                     child: str) -> tuple[PhoneLine | None, list[str]]:
+    """Turn the (id, name, number) rows into a phone line; `reply` is a row's
+    position counted from 1, or "" for nobody. Empty rows are dropped, and with
+    no callers left the choice doesn't matter. Returns (line, error messages);
+    the errors count rows as the page does and never quote a number."""
+    errors: list[str] = []
+    filled = [(pos, row) for pos, row in enumerate(rows, 1) if row[1].strip() or row[2].strip()]
+    if not filled:
+        return PhoneLine((), None), []
+    for pos, (_, name, number) in filled:
+        if not name.strip():
+            errors.append(f"Caller {pos}: add a name")
+        elif not number.strip():
+            errors.append(f"Caller {pos}: add a phone number")
+    positions = [str(pos) for pos, _ in filled]
+    if reply not in ("", *positions):
+        if reply in map(str, range(1, len(rows) + 1)):
+            errors.append(f"Caller {reply} is chosen for {child}'s messages, but that row is "
+                          "empty. Choose someone else, or Nobody.")
+        else:
+            errors.append(f"choose who hears {child}'s messages, or Nobody")
+    if errors:
+        return None, errors
+    try:
+        callers = parse_phone_line({"reply_contact": None, "callers": [
+            {"id": new_caller_id(), "name": name, "number": number}
+            for _, (_, name, number) in filled]}).callers
+    except SettingsError as e:
+        return None, [re.sub(r"^caller (\d+)", lambda m: f"Caller {positions[int(m[1]) - 1]}",
+                             str(e))]
+    callers = _with_saved_ids(callers, [row[0] for _, row in filled], saved)
+    return PhoneLine(callers, callers[positions.index(reply)].id if reply else None), []

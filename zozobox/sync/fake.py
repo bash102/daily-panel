@@ -25,6 +25,9 @@ from .transport import HttpResponse, TransportError
 PUT_PREFIXES = CHILD_PREFIXES + ("prints/", "mood/", "content/", "phrases/", "events/",
                                  "logs/", "control/")
 GET_PREFIXES = PUT_PREFIXES + CALLER_PREFIXES
+# What the worker reports until a box pushes its own config.
+DEFAULT_CONFIG = {"quiet_hours": {"start": "19:00", "end": "07:00"}, "timezone": "America/New_York",
+                  "review_delay_s": 3600, "child_name": "Zozo", "phone_line": None}
 _SAFE = re.compile(r"^[A-Za-z0-9._~+=@,\-/]+$")
 
 
@@ -61,6 +64,7 @@ class FakeCloud:
     config: dict[str, Any] | None = None
     child: dict[str, FakeChild] = field(default_factory=dict)
     callers: list[dict[str, Any]] = field(default_factory=list)
+    rejected: list[dict[str, Any]] | None = field(default_factory=list)  # None: an older worker
     requests: list[FakeRequest] = field(default_factory=list)
     _fail: list[int] = field(default_factory=list)
 
@@ -70,16 +74,24 @@ class FakeCloud:
         self._fail.extend(statuses)
 
     def add_caller(self, rec_id: str, audio: bytes, recorded_at: str | datetime,
-                    duration_s: float | None = 10.0, key: str | None = None) -> dict[str, Any]:
+                    duration_s: float | None = 10.0, key: str | None = None,
+                    **who: str | None) -> dict[str, Any]:
+        """`who`: caller_id, caller and caller_name, as a current worker sends them."""
         ts = recorded_at if isinstance(recorded_at, str) else iso_utc(recorded_at)
         dt = parse_iso(ts)
         assert dt is not None
         key = key or f"recordings/allowed_callers/{dt:%Y/%m/%d}/{rec_id}.wav"
         self.objects[key] = (audio, "audio/wav")
-        m = {"id": rec_id, "key": key, "recorded_at": ts, "duration_s": duration_s}
+        m = {"id": rec_id, "key": key, "recorded_at": ts, "duration_s": duration_s, **who}
         self.callers.append(m)
         self.callers.sort(key=lambda x: (x["recorded_at"], x["id"]))
         return m
+
+    def add_rejected(self, call_id: str, caller: str | None, called_at: str | datetime) -> None:
+        ts = called_at if isinstance(called_at, str) else iso_utc(called_at)
+        assert self.rejected is not None
+        self.rejected.append({"id": call_id, "caller": caller, "called_at": ts})
+        self.rejected.sort(key=lambda x: (x["called_at"], x["id"]))
 
     def publish(self, rec_id: str, at: str) -> None:
         z = self.child[rec_id]
@@ -123,13 +135,11 @@ class FakeCloud:
         if method != "GET":
             return self._json({"error": "method"}, 405)
         if path == "/api/allowed_callers/messages":
-            since = query.get("since")
-            if since is not None and parse_iso(since) is None:
-                return self._json({"error": "bad since"}, 400)
-            limit = int(query.get("limit", "50"))
-            since_n = iso_utc(parse_iso(since)) if since else ""
-            rows = [m for m in self.callers if iso_utc(parse_iso(m["recorded_at"])) >= since_n]
-            return self._json(rows[:limit])
+            return self._since(self.callers, "recorded_at", query)
+        if path == "/api/phone/rejected" and self.rejected is not None:
+            return self._since(self.rejected, "called_at", query)
+        if path == "/api/config":
+            return self._json(DEFAULT_CONFIG if self.config is None else self.config)
         if path == "/api/child_user/messages":
             return self._json([{"rec_id": z.rec_id, "status": z.status, "recorded_at": z.recorded_at,
                                 "publish_at": None, "published_at": z.published_at}
@@ -142,6 +152,14 @@ class FakeCloud:
     @staticmethod
     def _json(data: Any, status: int = 200) -> HttpResponse:
         return HttpResponse(status, json.dumps(data).encode(), {"content-type": "application/json"})
+
+    def _since(self, rows: list[dict[str, Any]], at: str, query: dict[str, str]) -> HttpResponse:
+        since = query.get("since")
+        if since is not None and parse_iso(since) is None:
+            return self._json({"error": "bad since"}, 400)
+        since_n = iso_utc(parse_iso(since)) if since else ""
+        found = [m for m in rows if iso_utc(parse_iso(m[at])) >= since_n]
+        return self._json(found[:int(query.get("limit", "50"))])
 
     def _put(self, key: str, body: bytes, ctype: str) -> HttpResponse:
         if not (safe_key(key) and key.startswith(PUT_PREFIXES)):

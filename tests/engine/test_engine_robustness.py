@@ -27,7 +27,9 @@ def test_slap_storm_never_crashes(make_box):
     rng = random.Random(42)
     roles = list(Role)
     for i in range(400):
-        box.press(rng.choice(roles))
+        role = rng.choice(roles)
+        box.press(role)
+        rng.choice([box.release, box.hold, lambda role: None])(role)
         for _ in range(rng.randint(0, 3)):
             if rng.random() < 0.5:
                 for p in list(box.audio.plays):
@@ -87,22 +89,20 @@ def test_failed_playback_is_logged_and_sequence_continues(box):
 
 
 def test_missing_phrases_are_skipped(make_box):
-    box = make_box(missing_phrases=["say_hi_grandma", "here_is_your_card", "praise_great_job",
-                                    "praise_well_done", "praise_you_did_it"])
+    box = make_box(missing_phrases=["here_is_your_card", "praise_great_job", "praise_well_done",
+                                    "praise_you_did_it"])
     box.add_letter()
     box.press(Role.PRINT)
     box.step_through()
     assert "here_is_your_card" not in box.sounds()
     assert box.printer.count == 1
-    box.press(Role.MESSAGES)
-    assert box.playing() == ["beep"]
 
 
 def test_missing_beep_and_click_are_harmless(make_box, tmp_path):
     from zozobox.engine import EngineSettings
 
     box = make_box(settings=EngineSettings(click=tmp_path / "nope.wav", beep=None))
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through()
     assert box.clicks() == 0
     assert box.store.recordings.live(Slot.CHILD_USER) is not None
@@ -140,6 +140,7 @@ def test_led_failure_is_contained(box):
 
 
 def test_unknown_event_and_unmapped_button(box):
+    box.add_caller_message()
     box.eng.handle("garbage")
     box.eng.handle(Press(Btn.RED, 0.0))  # mapped; fine
     box.eng.roles.pop(Btn.YELLOW)
@@ -238,10 +239,10 @@ def test_dir_phrasebook_and_store_phrasebook(box, tmp_path):
     dp = DirPhraseBook(d)
     assert dp.path_for("sleepy") == d / "sleepy.ogg"
     assert dp.path_for("nope") is None
-    rel = box.media("phrases/say_hi.wav")
-    box.add(Kind.PHRASE, {"audio": rel}, {"key": "say_hi_grandma"})
+    rel = box.media("phrases/ask_mood.wav")
+    box.add(Kind.PHRASE, {"audio": rel}, {"key": "ask_mood"})
     sp = StorePhraseBook(box.store, fallback=dp)
-    assert sp.path_for("say_hi_grandma") == box.store.media_path(rel)
+    assert sp.path_for("ask_mood") == box.store.media_path(rel)
     assert sp.path_for("sleepy") == d / "sleepy.ogg"
     assert StorePhraseBook(box.store).path_for("sleepy") is None
 
@@ -281,7 +282,7 @@ def test_late_recorder_stop_is_delivered_later(make_box):
         return real(path, max_s, threading.Event())
 
     box.audio_in.record = slow
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
     box.press(Role.STORY)  # switch: join times out
     assert box.store.recordings.live(Slot.CHILD_USER) is None

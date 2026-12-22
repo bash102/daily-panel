@@ -19,6 +19,7 @@ from zozobox.content import prompts as P
 from zozobox.content.pipeline import GenerationError
 from zozobox.content.world import world_block
 from zozobox.engine.sources import PHRASES, StorePhraseBook
+from zozobox.phone_line import announce_key, caller_phrases, effective, invite_key
 from zozobox.store import Approval, Safety
 
 KINDS = ("story", "letter", "weather", "coloring")
@@ -29,6 +30,10 @@ def servable(store, kind):
     if kind == "weather":
         return store.content.current_for_today(kind, store.weather_day())
     return store.content.current_for_today(kind)
+
+
+# the empty caller list stands for Grandma-La, who has two phrases of her own
+ALL_PHRASES = (*PHRASES, announce_key("Grandma-La"), invite_key("Grandma-La"))
 
 
 def approve_all(store):
@@ -653,13 +658,13 @@ def test_cap_hit_mid_run(store, clients, clock):
 def test_bootstrap_phrases_and_evergreen(store, clients, clock, media):
     p = Pipeline(store, clients, clock)
     out = p.bootstrap()
-    assert set(out["phrases"]) == set(PHRASES)
+    assert set(out["phrases"]) == set(ALL_PHRASES)
     assert set(out["phrases"].values()) == {"generated"}
     # SPEC 7.1: first month -> phrases wait for parent approval like every item
     assert all(store.content.phrase(name) is None for name in PHRASES)
     st = p.status()
-    assert set(st["phrases_missing"]) == set(PHRASES)
-    assert st["phrases_pending"] == sorted(PHRASES)
+    assert set(st["phrases_missing"]) == set(ALL_PHRASES)
+    assert st["phrases_pending"] == sorted(ALL_PHRASES)
     approve_all(store)
     book = StorePhraseBook(store)
     for name in PHRASES:
@@ -684,7 +689,7 @@ def test_bootstrap_rerun_skips_pending_phrases(store, clients, clock, media):
     n = len(media.tts_texts)
     assert set(p.bootstrap_phrases().values()) == {"skipped"}
     assert len(media.tts_texts) == n
-    assert len(store.content.list("phrase")) == len(PHRASES)
+    assert len(store.content.list("phrase")) == len(ALL_PHRASES)
 
 
 def test_phrases_after_first_month_are_auto(store, clients, clock):
@@ -849,7 +854,7 @@ def test_status_without_clients(store):
     assert st["needs_generation"] == {"weather": True, "story": True, "letter": True,
                                       "coloring": True}
     assert st["month_to_date_usd"] == 0 and st["spend_cap_usd"] == 30.0
-    assert len(st["phrases_missing"]) == len(PHRASES)
+    assert len(st["phrases_missing"]) == len(ALL_PHRASES)
 
 
 def test_content_queued_for_archive(store, pipeline):
@@ -1072,7 +1077,7 @@ def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
         "evergreen_coloring_image_review": "d69d124e9dda12ac",
         "evergreen_letter_image_review": "be5d250f958846f7",
         "image": "a20d55e4aa783cbd",
-        "tts": "2f7147f244ae4a08",
+        "tts": "9744d3c6d47b2fa6",
     }
 
 
@@ -1178,3 +1183,67 @@ def test_one_attempt_uses_one_world(store, clients, clock, media, world, kind):
     assert all(c.system.endswith(world) for c in clients.claude.calls)
     if kind == "coloring":
         assert media.image_prompts == [P.image_prompt("a gray stuffed rabbit")]
+
+
+# ------------------------------------------------------- caller names ----
+
+def test_recorded_clip_of_a_dropped_phrase_is_left_alone(store, clients, clock, media):
+    rel = "phrases/old.wav"
+    store.write_media(rel, b"RIFF")
+    old = store.content.add("phrase", media={"audio": rel}, safety="passed", approval="approved",
+                            meta={"key": "say_hi_grandma_2", "text": "Say hi!"})
+    p = Pipeline(store, clients, clock)
+    out = p.bootstrap_phrases()
+    assert set(out) == set(ALL_PHRASES) and set(out.values()) == {"generated"}
+    assert not [k for v in ("phrases_missing", "phrases_pending") for k in p.status()[v]
+                if k.startswith("say_hi")]
+    assert store.content.get(old.id).servable and store.media_exists(rel)
+
+
+def set_callers(store, *names, reply=None):
+    store.settings.phone_line = {
+        "callers": [{"id": f"c{i}", "name": n, "number": f"+1555123{i:04d}"}
+                    for i, n in enumerate(names)],
+        "reply_contact": reply}
+
+
+def test_bootstrap_voices_callers_pending_like_other_phrases(store, clients, clock, media):
+    set_callers(store, "Aunt Jo", "Pop", reply="c1")
+    p = Pipeline(store, clients, clock)
+    callers = caller_phrases(effective(store.settings.phone_line))
+    out = p.bootstrap_phrases()
+    assert set(out) == set(PHRASES) | set(callers)
+    assert set(out.values()) == {"generated"}
+    assert set(callers) <= set(p.status()["phrases_pending"])
+    assert all(store.content.phrase(k) is None for k in callers)
+    approve_all(store)
+    book = StorePhraseBook(store)
+    for key, text in callers.items():
+        assert book.path_for(key).is_file() and store.content.phrase(key).meta["text"] == text
+    # only names reach the voice service
+    assert not any("555" in t for t in media.tts_texts)
+
+
+def test_new_and_renamed_callers_are_missing(store, clients, clock):
+    set_callers(store, "Aunt Jo", reply="c0")
+    p = Pipeline(store, clients, clock)
+    p.bootstrap_phrases()
+    approve_all(store)
+    assert p.status()["phrases_missing"] == []
+    set_callers(store, "Aunt Jo", "Pop", reply="c0")
+    assert p.status()["phrases_missing"] == [announce_key("Pop")]
+    set_callers(store, "Auntie", reply="c0")
+    assert p.status()["phrases_missing"] == [announce_key("Auntie"), invite_key("Auntie")]
+
+
+def test_same_name_shares_one_phrase(store, clients, clock, media):
+    set_callers(store, "Pop", "Pop")
+    Pipeline(store, clients, clock).bootstrap_phrases()
+    assert media.tts_texts.count("A message from Pop!") == 1
+
+
+def test_failing_name_does_not_block_other_phrases(store, clients, clock, media):
+    set_callers(store, "Aunt Jo", "Pop")
+    media.fail_tts = lambda text: "Aunt Jo" in text
+    out = Pipeline(store, clients, clock).bootstrap_phrases()
+    assert [k for k, v in out.items() if v != "generated"] == [announce_key("Aunt Jo")]

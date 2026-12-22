@@ -1,9 +1,11 @@
 import json
+import logging
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from zozobox.phone_line import Caller, PhoneLine
 from zozobox.store import RecStatus, Slot
 from zozobox.sync import (
     CONFIG_KEY,
@@ -13,6 +15,8 @@ from zozobox.sync import (
     child_withhold_key,
 )
 from zozobox.sync.api import CloudError
+from zozobox.store.events import EventType
+from zozobox.sync.client import REJECTED_PER_DAY
 from zozobox.sync.state import STATE_FILE, load_state
 
 from zozobox.sync.fake import fake_normalizer
@@ -40,6 +44,7 @@ def test_first_pass_pushes_config(client, cloud):
         "timezone": "America/New_York",
         "review_delay_s": 3600,
         "child_name": "Zozo",
+        "phone_line": {"callers": [], "reply_contact": None},
     }
     assert cloud.puts() == [CONFIG_KEY]
     req = cloud.requests[0]
@@ -67,6 +72,111 @@ def test_config_state_survives_restart(make_client, cloud, store):
     make_client().run_once()
     assert not make_client().run_once().config_queued
     assert json.loads((store.data_dir / STATE_FILE).read_text())["last_config"]["timezone"] == "America/New_York"
+
+
+JO = Caller("c1", "Aunt Jo", "+15551234567")
+
+
+def test_changed_caller_list_is_pushed_once(client, cloud, store):
+    client.run_once()
+    store.settings.phone_line = PhoneLine((JO,), "c1")
+    assert client.run_once().config_queued
+    assert cloud.config["phone_line"] == {
+        "callers": [{"id": "c1", "name": "Aunt Jo", "number": "+15551234567"}], "reply_contact": "c1"}
+    assert not client.run_once().config_queued
+    assert len(cloud.puts(CONFIG_KEY)) == 2
+
+
+@pytest.mark.parametrize("field, value", [
+    ("child_name", "Ada"), ("timezone", "Europe/Paris"), ("review_delay_s", 60),
+    ("quiet_hours", {"start": "20:00", "end": "07:00"}),
+    ("phone_line", None),
+    ("phone_line", "nonsense"),
+])
+def test_config_the_worker_lost_is_pushed_again(client, cloud, store, clock, field, value):
+    store.settings.phone_line = PhoneLine((JO,), "c1")
+    client.run_once()
+    sent = dict(cloud.config)
+    cloud.config[field] = value
+    clock.advance(hours=1)
+    rep = client.run_once()
+    assert rep.ok and rep.config_queued
+    client.run_once()  # uploads it
+    assert cloud.config == sent
+    clock.advance(hours=1)
+    assert not client.run_once().config_queued
+
+
+def test_config_the_worker_spells_differently_is_not_pushed_again(client, cloud, store, clock):
+    client.run_once()
+    cloud.config["phone_line"] = None  # what an empty list means to the worker
+    cloud.config["child_name"] = " Zozo "
+    clock.advance(hours=1)
+    rep = client.run_once()
+    assert rep.ok and not rep.config_queued
+
+
+def test_older_worker_without_a_phone_line_is_left_alone(client, cloud, clock):
+    client.run_once()
+    del cloud.config["phone_line"]
+    cloud.config["child_name"] = "Ada"
+    clock.advance(hours=1)
+    rep = client.run_once()
+    assert rep.ok and not rep.config_queued
+
+
+def test_worker_that_keeps_another_config_is_sent_ours_once_an_hour(make_client, cloud, clock):
+    client = make_client()
+    client.run_once()
+    for _ in range(120):  # two hours of passes; the worker always reports another name
+        cloud.config["child_name"] = "Ada"
+        clock.advance(minutes=1)
+        client.run_once()
+        client = make_client()  # a restart does not reset the hour
+    assert len(cloud.puts(CONFIG_KEY)) in (2, 3)
+
+
+def test_clock_set_back_does_not_hold_the_config(client, cloud, clock):
+    client.run_once()
+    cloud.config["child_name"] = "Ada"
+    clock.advance(days=-30)
+    assert client.run_once().config_queued
+
+
+def test_refused_config_is_not_queued_again_while_pending(client, cloud, store, clock, monkeypatch):
+    client.run_once()
+    real = cloud._put
+
+    def refuse(key, body, ctype):
+        return cloud._json({"error": "bad config"}, 422) if key == CONFIG_KEY else real(key, body, ctype)
+
+    monkeypatch.setattr(cloud, "_put", refuse)
+    store.settings.child_name = "Ada"
+    assert client.run_once().config_queued
+    for _ in range(300):  # five hours
+        clock.advance(minutes=1)
+        assert not client.run_once().config_queued
+    [item] = store.outbox.pending()
+    assert item.remote_key == CONFIG_KEY
+    assert len(cloud.puts(CONFIG_KEY)) < 20  # the outbox's own backoff
+
+
+def test_logs_never_show_a_caller(client, cloud, store, clock, caplog):
+    store.settings.phone_line = PhoneLine((JO,), "c1")
+    cloud.add_rejected("CA1", "+15557654321", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z", caller_id="c1",
+                     caller="+15551234567", caller_name="Aunt Jo")
+    with caplog.at_level(logging.DEBUG):
+        assert client.run_once().config_queued
+        cloud.config["phone_line"] = None
+        clock.advance(hours=1)
+        assert client.run_once().config_queued
+        cloud.fail_next(422)
+        client.run_once()
+    assert "phone_line" in caplog.text
+    for secret in ("Aunt Jo", "5551234567", "5557654321"):
+        assert secret not in caplog.text
+        assert secret not in repr(client.api.caller_messages()) + repr(client.api.rejected_calls())
 
 
 # -- uploads ----------------------------------------------------------------------
@@ -320,11 +430,11 @@ def test_imports_grandma_messages_into_the_live_slot(make_client, cloud, store):
     assert live.meta["source"] == "cloud"
     assert store.media_path(live.media).read_bytes() == b"NORM:two"
     assert store.recordings.get("RE1").status is RecStatus.SUPERSEDED
-    assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
-    # second pass: nothing new, asks with the watermark
+    assert live.heard_at is None
+    # second pass: nothing new, asks from two hours before the watermark
     assert client.run_once().imported == []
     last = [r for r in cloud.requests if r.path == "/api/allowed_callers/messages"][-1]
-    assert last.query["since"] == "2026-11-25T12:00:00.000Z"
+    assert last.query["since"] == "2026-11-25T10:00:00.000Z"
     ev = store.events.query(types=["recording"])
     assert [(e.payload["rec_id"], e.payload["source"], e.media) for e in ev] == [
         ("RE1", "cloud", "recordings/allowed_callers/2026/11/24/RE1.wav"),
@@ -336,11 +446,19 @@ def test_new_grandma_message_supersedes_the_heard_one(client, cloud, store):
     cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
     client.run_once()
     store.recordings.mark_heard("RE1")
-    assert not store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z")
     client.run_once()
-    assert store.recordings.live(Slot.ALLOWED_CALLERS).id == "RE2"
-    assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
+    live = store.recordings.live(Slot.ALLOWED_CALLERS)
+    assert live.id == "RE2" and live.heard_at is None
+
+
+def test_each_caller_keeps_a_live_message(client, cloud, store):
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z", caller_id="c1")
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z", caller_id="c2")
+    cloud.add_caller("RE3", b"three", "2026-11-25T14:00:00.000Z", caller_id="c1")
+    client.run_once()
+    recs = [store.recordings.get(i) for i in ("RE1", "RE2", "RE3")]
+    assert [(r.caller_id, r.live) for r in recs] == [("c1", False), ("c2", True), ("c1", True)]
 
 
 def test_caller_paging(make_client, cloud, store):
@@ -348,6 +466,55 @@ def test_caller_paging(make_client, cloud, store):
         cloud.add_caller(f"RE{i}", b"x", f"2026-11-25T1{i}:00:00.000Z")
     rep = make_client(caller_page=2).run_once()
     assert rep.imported == [f"RE{i}" for i in range(5)]
+
+
+def downloads(cloud):
+    return [r.path.rsplit("/", 1)[1] for r in cloud.requests
+            if r.method == "GET" and r.path.startswith("/api/objects/")]
+
+
+def test_message_that_started_first_but_arrives_last_is_imported(client, cloud, store):
+    """Ann talks for 100 s; Bob starts later, talks for 5 s and is imported first."""
+    cloud.add_caller("BOB", b"bob", "2026-11-25T12:01:00.000Z", caller_id="bob")
+    assert client.run_once().imported == ["BOB"]
+    cloud.add_caller("ANN", b"ann", "2026-11-25T12:00:00.000Z", caller_id="ann")
+    assert client.run_once().imported == ["ANN"]
+    assert store.recordings.get("ANN").live and store.recordings.get("BOB").live
+    # The watermark did not move back, and nothing is fetched twice.
+    assert client.state.caller_since == "2026-11-25T12:01:00.000Z"
+    assert client.run_once().imported == []
+    assert downloads(cloud) == ["BOB.wav", "ANN.wav"]
+
+
+def test_message_late_after_worker_retries_does_not_replace_a_newer_one(client, cloud, store):
+    cloud.add_caller("NEW", b"new", "2026-11-25T13:10:00.000Z", caller_id="ann")
+    client.run_once()
+    cloud.add_caller("OLD", b"old", "2026-11-25T12:00:00.000Z", caller_id="ann")
+    assert client.run_once().imported == ["OLD"]
+    assert store.recordings.get("OLD").status is RecStatus.SUPERSEDED
+    assert store.recordings.live(Slot.ALLOWED_CALLERS).id == "NEW"
+
+
+def test_withheld_message_inside_the_overlap_stays_withheld(client, cloud, store):
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z", caller_id="ann")
+    cloud.add_caller("RE2", b"two", "2026-11-25T12:30:00.000Z", caller_id="bob")
+    client.run_once()
+    store.recordings.withhold("RE1")
+    client.state.caller_imported.clear()  # forgotten: the store still knows it
+    rep = client.run_once()
+    assert rep.ok and rep.imported == []
+    assert store.recordings.get("RE1").status is RecStatus.WITHHELD
+    assert downloads(cloud) == ["RE1.wav", "RE2.wav"]
+
+
+def test_pages_of_imported_messages_do_not_stall_the_paging(make_client, cloud, store):
+    client = make_client(caller_page=2)
+    for i in range(7):
+        cloud.add_caller(f"RE{i}", b"x", f"2026-11-25T12:0{i}:00.000Z")
+    client.run_once()
+    cloud.add_caller("NEXT", b"x", "2026-11-25T12:08:00.000Z")
+    assert client.run_once().imported == ["NEXT"]
+    assert client.state.caller_since == "2026-11-25T12:08:00.000Z"
 
 
 def test_caller_download_failure_keeps_watermark(client, cloud, store):
@@ -466,6 +633,91 @@ def test_caller_server_errors_are_retried_forever(client, cloud, store):
         assert rep.caller_skipped == [] and rep.imported == []
     client.api.get_object = real
     assert client.run_once().imported == ["RE1"]
+
+
+def test_imported_message_keeps_who_called(client, cloud, store):
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")  # a worker without the fields
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z", caller_id="c1",
+                     caller="+15551234567", caller_name="Aunt Jo")
+    assert client.run_once().imported == ["RE1", "RE2"]
+
+    def who(rec_id):
+        meta = store.recordings.get(rec_id).meta
+        return meta["caller_id"], meta["caller"], meta["caller_name"]
+
+    assert who("RE1") == (None, None, None)
+    assert who("RE2") == ("c1", "+15551234567", "Aunt Jo")
+
+
+# -- rejected calls -------------------------------------------------------------------------
+
+
+def rejected_ids(store):
+    return [e.payload["call_id"] for e in store.events.query(EventType.PHONE_REJECTED, limit=None)]
+
+
+def test_rejected_calls_become_one_event_each(client, cloud, store):
+    cloud.add_rejected("CA1", "+15557654321", "2026-11-25T12:00:00.000Z")
+    cloud.add_rejected("CA2", None, "2026-11-25T13:00:00.000Z")
+    cloud.add_rejected("CA2", None, "2026-11-25T13:00:00.000Z")
+    assert client.run_once().ok
+    cloud.add_rejected("CA3", "+15557654321", "2026-11-25T13:00:00.000Z")  # same moment, seen later
+    client.run_once()
+    client.run_once()
+    evs = store.events.query(EventType.PHONE_REJECTED)
+    assert [e.payload for e in evs] == [
+        {"call_id": "CA1", "caller": "+15557654321", "called_at": "2026-11-25T12:00:00.000Z"},
+        {"call_id": "CA2", "caller": None, "called_at": "2026-11-25T13:00:00.000Z"},
+        {"call_id": "CA3", "caller": "+15557654321", "called_at": "2026-11-25T13:00:00.000Z"}]
+    assert evs[0].ts == datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
+    asked = [r.query.get("since") for r in cloud.requests if r.path == "/api/phone/rejected"]
+    assert asked == [None, "2026-11-25T13:00:00.000Z", "2026-11-25T13:00:00.000Z"]
+
+
+def test_rejected_calls_are_not_repeated_after_state_loss(client, cloud, store, make_client):
+    cloud.add_rejected("CA1", None, "2026-11-25T12:00:00.000Z")
+    client.run_once()
+    (store.data_dir / STATE_FILE).unlink()
+    make_client().run_once()
+    assert rejected_ids(store) == ["CA1"]
+
+
+def test_long_list_of_rejected_calls_is_spread_over_passes(client, cloud, store):
+    start = datetime(2026, 11, 20, 15, tzinfo=timezone.utc)
+    ids = [f"CA{i:03d}" for i in range(300)]
+    for i, call_id in enumerate(ids):
+        cloud.add_rejected(call_id, None, start + timedelta(minutes=20 * i))
+    client.run_once()
+    first = rejected_ids(store)
+    assert 0 < len(first) < 300 and first == ids[:len(first)]
+    client.run_once()
+    assert rejected_ids(store) == ids
+
+
+def test_redialing_does_not_fill_the_event_log(client, cloud, store, clock):
+    start = datetime(2026, 11, 24, 15, tzinfo=timezone.utc)
+    for i in range(REJECTED_PER_DAY + 50):
+        cloud.add_rejected(f"CA{i:03d}", "+15557654321", start + timedelta(seconds=i))
+    cloud.add_rejected("NEXTDAY", None, "2026-11-25T15:00:00.000Z")
+    for _ in range(4):
+        assert client.run_once().ok
+    assert store.events.count(EventType.PHONE_REJECTED) == REJECTED_PER_DAY + 1
+    assert rejected_ids(store)[-1] == "NEXTDAY"
+
+
+def test_worker_without_rejected_calls_is_fine(client, cloud, store):
+    cloud.rejected = None  # 404
+    assert client.run_once().ok
+    assert rejected_ids(store) == []
+
+
+def test_rejected_calls_error_is_reported(client, cloud, store, monkeypatch):
+    def down(since, limit):
+        raise CloudError("503", status=503)
+
+    monkeypatch.setattr(client.api, "rejected_calls", down)
+    rep = client.run_once()
+    assert not rep.ok and rep.errors == ["rejected: 503"]
 
 
 # -- robustness / status ------------------------------------------------------------------
@@ -675,7 +927,7 @@ def test_old_sync_state_is_kept(make_client, cloud, store):
     rep = client.run_once()
     assert rep.ok and rep.imported == []
     asked = [r for r in cloud.requests if r.path == "/api/allowed_callers/messages"]
-    assert asked[0].query["since"] == "2026-11-25T12:00:00.000Z"
+    assert asked[0].query["since"] == "2026-11-25T10:00:00.000Z"
     saved = (store.data_dir / STATE_FILE).read_text()
     assert "caller_since" in saved and "grandma" not in saved
 

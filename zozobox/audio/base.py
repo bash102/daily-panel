@@ -56,6 +56,9 @@ class Playback:
     - `failed`: the sound did not play properly: it could not start, or an
       output's player exited non-zero without being stopped by us (e.g. aplay
       "No such device" after a USB card dropped out).
+    - `started`: at least one output started, so it can be heard even if
+      another one failed.
+    - `all_failed`: no output played properly.
     - `suppressed`: nothing was played on purpose because the box speaker is
       muted (a recording is running). Callers that must be heard (the button
       click) can replay it once recording has ended.
@@ -77,6 +80,10 @@ class Playback:
             return all(p.poll() is not None for p in self._procs)
 
     @property
+    def started(self) -> bool:
+        return bool(self._procs)
+
+    @property
     def failed(self) -> bool:
         if self._failed:
             return True
@@ -85,6 +92,15 @@ class Playback:
                 return False
             procs = [p for p in self._procs if id(p) not in self._released]
         return any(p.poll() not in (None, 0) for p in procs)
+
+    @property
+    def all_failed(self) -> bool:
+        if not self._procs:
+            return self._failed
+        with self._lock:
+            if self._stopped or self._released:
+                return False
+        return all(p.poll() not in (None, 0) for p in self._procs)
 
     @property
     def stopped(self) -> bool:

@@ -19,6 +19,8 @@ export interface Env {
   PUBLIC_BASE_URL: string;
   /** Optional: Twilio <Say> voice (default "Polly.Joanna"). */
   TWILIO_VOICE?: string;
+  /** Optional: exactly "true" asks listed callers for CALLER_PIN too (default off). */
+  REQUIRE_PIN?: string;
   /** Optional: wrong PINs from all callers per hour before the line locks (default 10). */
   GLOBAL_PIN_FAILURE_LIMIT?: string;
 }

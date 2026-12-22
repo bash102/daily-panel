@@ -24,6 +24,7 @@ The source of truth for behavior is [SPEC.md](../SPEC.md). This file covers *ord
 | M9 | Parent dashboard (FastAPI): settings, approvals, archive, mood log, stats, reprint, review/delete, spend | M4, M5 | done |
 | M10 | App wiring (`zozobox.app`), ALSA config, deployment via pi-ops (`deploy/pi.toml`, the `zozobox.run` supervisor, `deploy/host-setup.sh`), Tailscale-only dashboard | all | done (see docs/DEPLOY.md) |
 | M11 | Hardware bring-up and end-to-end test on the real box (owner) | M10 | pending (owner; checklist in docs/BRINGUP.md) |
+| M12 | Voicemail box: caller list, one message per caller on the red button, parent-started messages from the child | M8, M9 | code done; rollout (docs/DEPLOY.md, "Changing over to the caller list") and testing cycle (docs/BRINGUP.md, step 9) pending (owner) |
 
 **Sequence:**
 1. M0 → M1.
@@ -55,8 +56,8 @@ Remaining:
 - [ ] Mic threshold with Zozo's real voice (BRINGUP 6).
 
 **Phone line and sync**
-- [ ] Lockout test from a third phone: 3 wrong PINs, both parents get one text (BRINGUP 9).
-- [ ] Publish test: Zozo's reply publishes and Grandma-La gets the text (temporarily put your number in `GRANDMA_NUMBER`; needs the buttons).
+- [ ] The testing cycle of the phone line and the red button (BRINGUP 9).
+- [ ] After the owner signs it off: delete the PIN code, `REQUIRE_PIN` and the old names that are kept until then (docs/SYNC.md, "Old names").
 - [ ] Sync test: 10 minutes offline, then the outbox drains (BRINGUP 10).
 
 **Content and dashboard**
@@ -174,6 +175,7 @@ On the Pi: deployed by pi-ops (`git-deploy install daily-panel`, docs/DEPLOY.md)
 
 ## Later (not scheduled)
 
-- [ ] **WhatsApp for the grandma line and parent alerts.** Today grandma calls a Twilio voice number and parents get SMS. Twilio's WhatsApp channel (a WhatsApp Business sender, Meta-approved message templates for anything sent outside the 24 h customer window, and `whatsapp:+1...` addresses) could carry: grandma's published-message notice, the parents' lockout alerts, and possibly voice-note messages from grandma instead of a call. Open questions: whether grandma would use it, template approval, how voice notes map onto `recordings/grandma/` and the PIN (WhatsApp already authenticates the sender's number), and cost. Raised at bring-up, 2026-11-28.
-- [ ] **More than one person can leave Zozo a message.** Today there is one caller (Grandma-La): one PIN, one `GRANDMA_NUMBER` (the publish text, the line-lock exemption), one live slot for her messages (`recordings/grandma/`), one Grandma button and LED, and one "Say hi to Grandma-La!" phrase. Extending it needs: a caller list (name, number, own PIN or a PIN per person) in the worker, `from` on each message so the box can say who it is ("A message from Grandma-La!" / "...from Uncle X!"), several live messages, or a queue on the one button (play the newest, then the next), Zozo's reply addressed to the person who called (who gets the publish text?), and the dashboard showing who sent each message. The single live slot (SPEC 2.2) and the internal `grandma` names stay until then. Raised at bring-up, 2026-11-28.
+- [ ] **WhatsApp for the phone line and parent alerts.** Today callers use a Twilio voice number, and the reply contact and the parents get SMS. Twilio's WhatsApp channel (a WhatsApp Business sender, Meta-approved message templates for anything sent outside the 24 h customer window, and `whatsapp:+1...` addresses) could carry: the reply contact's published-message notice, the parents' lockout alerts, and possibly voice-note messages instead of a call. Open questions: whether Grandma-La would use it, template approval, how voice notes map onto `recordings/allowed_callers/` and the caller list (WhatsApp already authenticates the sender's number), and cost. Raised at bring-up, 2026-11-28.
+- [x] **More than one person can leave Zozo a message.** Built as M12: a caller list on the dashboard instead of PINs, the newest message per caller on the red button, and the child's messages for one chosen person. Raised at bring-up, 2026-11-28.
+- [ ] **Messages from Zozo to more than one person.** Today they go to the one reply contact. Out of scope of M12.
 

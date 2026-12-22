@@ -1,11 +1,11 @@
 """Voice-message slots (SPEC 2.2, 7.3).
 
-Two single-message slots:
+Two slots:
 - `child_user`: the child's live reply to callers (reviewed, then published by the cloud).
-- `allowed_callers`: a caller's latest message, played without review.
+- `allowed_callers`: each caller's latest message, played without review.
 
-`put()` makes a new recording live and marks the previous live one
-superseded. `withhold()` is the parent 'delete': the recording stops being
+`put()` makes a new recording live and marks the same person's previous live
+one superseded. `withhold()` is the parent 'delete': the recording stops being
 live/published but stays in the archive. Nothing is hard-deleted except by
 `purge()`.
 """
@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Callable
 
+from ..phone_line import DEFAULT_ID, Caller, PhoneLine, effective
 from .content import check_rel_path
 from .db import Database, StoreError, parse_ts, ts_str
 
@@ -53,6 +54,7 @@ class Recording:
     withheld_at: datetime | None = None
     heard_at: datetime | None = None
     published_at: datetime | None = None
+    caller_id: str | None = None  # null or DEFAULT_ID: from before the caller list
 
     @property
     def live(self) -> bool:
@@ -73,7 +75,22 @@ class Recording:
             withheld_at=parse_ts(r["withheld_at"]),
             heard_at=parse_ts(r["heard_at"]),
             published_at=parse_ts(r["published_at"]),
+            caller_id=r["caller_id"],
         )
+
+
+def next_message(
+    messages: list[tuple[Recording, Caller]], cursor: str | None
+) -> tuple[Recording, Caller] | None:
+    """What a red press plays, given `caller_messages` and the id played last:
+    unheard ones first, then round and round, newest first."""
+    ids = [r.id for r, _ in messages]
+    for pair in messages:
+        if pair[0].heard_at is None and pair[0].id != cursor:
+            return pair
+    if not messages:
+        return None
+    return messages[(ids.index(cursor) + 1) % len(ids) if cursor in ids else 0]
 
 
 class RecordingSlots:
@@ -96,10 +113,12 @@ class RecordingSlots:
         created_at: datetime | None = None,
         meta: dict[str, Any] | None = None,
         rec_id: str | None = None,
+        caller_id: str | None = None,
     ) -> Recording:
-        """Make a new recording live in `slot`; the old live one becomes superseded.
-        A recording older than the current live one (e.g. a late sync) is
-        archived as superseded instead of replacing it."""
+        """Make a new recording live in `slot`; the old live one from the same
+        caller becomes superseded. A recording older than that live one (e.g. a
+        late sync) is archived as superseded instead of replacing it. No caller
+        and the fallback caller count as the same person."""
         slot = Slot(slot)
         media = check_rel_path(media)
         created = created_at or self._clock()
@@ -109,12 +128,14 @@ class RecordingSlots:
             if c.execute("SELECT 1 FROM recordings WHERE id=?", (rec_id,)).fetchone():
                 raise StoreError(f"recording {rec_id!r} already exists")
             cur = c.execute(
-                "SELECT id, created_at FROM recordings WHERE slot=? AND status='live'", (slot.value,)
+                "SELECT id, created_at FROM recordings WHERE slot=? AND status='live' "
+                "AND COALESCE(caller_id, ?)=?",
+                (slot.value, DEFAULT_ID, caller_id or DEFAULT_ID),
             ).fetchone()
             newer = cur is None or ts_str(created) >= cur["created_at"]
             c.execute(
                 "INSERT INTO recordings(id, slot, media, created_at, duration_s, meta, status, "
-                "superseded_at, superseded_by) VALUES (?,?,?,?,?,?,?,?,?)",
+                "superseded_at, superseded_by, caller_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
                     rec_id,
                     slot.value,
@@ -125,6 +146,7 @@ class RecordingSlots:
                     RecStatus.LIVE.value if newer else RecStatus.SUPERSEDED.value,
                     None if newer else now,
                     None if newer else cur["id"],
+                    caller_id or None,
                 ),
             )
             if newer and cur is not None:
@@ -147,10 +169,56 @@ class RecordingSlots:
 
     def live(self, slot: Slot | str) -> Recording | None:
         r = self._db.query_one(
-            "SELECT * FROM recordings WHERE slot=? AND status='live' ORDER BY created_at DESC LIMIT 1",
+            "SELECT * FROM recordings WHERE slot=? AND status='live' "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
             (Slot(slot).value,),
         )
         return Recording.from_row(r) if r else None
+
+    def caller_messages(self, line: PhoneLine) -> list[tuple[Recording, Caller]]:
+        """The newest live message of each caller on `line`, newest first.
+        Messages from before the caller list that `assign_old` left, or that
+        arrived after it, belong to the reply contact, or stay Grandma-La's if
+        there is none."""
+        fallback = line.caller(line.reply_contact) or effective(PhoneLine((), None)).callers[0]
+        rows = self._db.query(
+            "SELECT * FROM recordings WHERE slot=? AND status='live' "
+            "ORDER BY created_at DESC, rowid DESC",
+            (Slot.ALLOWED_CALLERS.value,),
+        )
+        newest: dict[str, tuple[Recording, Caller]] = {}
+        for rec in map(Recording.from_row, rows):
+            old = rec.caller_id in (None, DEFAULT_ID)
+            caller = fallback if old else line.caller(rec.caller_id)
+            if caller is not None:
+                newest.setdefault(caller.id, (rec, caller))
+        return list(newest.values())
+
+    def assign_old(self, line: PhoneLine) -> None:
+        """Give the messages without a listed caller to one on `line` for good,
+        so that they don't move when the reply contact changes: to Grandma-La if
+        she is listed by that name, else to the reply contact, else to nobody."""
+        name = effective(PhoneLine((), None)).callers[0].name.casefold()
+        owner = next((c for c in line.callers if c.name.casefold() == name),
+                     line.caller(line.reply_contact))
+        if owner is None:
+            return
+        with self._db.tx() as c:
+            c.execute(
+                "UPDATE recordings SET caller_id=? WHERE slot=? AND COALESCE(caller_id, ?)=?",
+                (owner.id, Slot.ALLOWED_CALLERS.value, DEFAULT_ID, DEFAULT_ID),
+            )
+            live = c.execute(
+                "SELECT id FROM recordings WHERE slot=? AND status='live' AND caller_id=? "
+                "ORDER BY created_at DESC, rowid DESC",
+                (Slot.ALLOWED_CALLERS.value, owner.id),
+            ).fetchall()
+            for r in live[1:]:  # the list was emptied and now has this caller again
+                c.execute(
+                    "UPDATE recordings SET status='superseded', superseded_at=?, superseded_by=? "
+                    "WHERE id=?",
+                    (ts_str(self._clock()), live[0]["id"], r["id"]),
+                )
 
     def history(self, slot: Slot | str | None = None, *, limit: int = 100) -> list[Recording]:
         """Archive view, newest first, every status included."""
@@ -188,11 +256,6 @@ class RecordingSlots:
         return self._update(
             rec_id, "published_at=COALESCE(published_at, ?)", (ts_str(at or self._clock()),)
         )
-
-    def has_unheard(self, slot: Slot | str = Slot.ALLOWED_CALLERS) -> bool:
-        """LED 'something new' for a caller's message (SPEC 4)."""
-        rec = self.live(slot)
-        return rec is not None and rec.heard_at is None
 
     def review_ends_at(self, rec: Recording, review_delay_s: float) -> datetime:
         """Nominal end of the review window (recording time + delay). The cloud

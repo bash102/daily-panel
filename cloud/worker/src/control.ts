@@ -1,6 +1,7 @@
 /** Commands the Pi sends as JSON objects under control/ (see docs/SYNC.md). */
 
 import { canGet, hasPrefix, parseControlKey } from "./keys";
+import { DEFAULT_ID, HIDDEN_NUMBERS, type Caller, type PhoneLine } from "./phoneLine";
 import type { Repo } from "./repo";
 import { DEFAULT_CONFIG, MAX_REVIEW_DELAY_S, iso, isHhmm, isValidTimeZone, parseIso, type BoxConfig } from "./time";
 
@@ -18,16 +19,42 @@ function obj(v: unknown): Record<string, unknown> {
 
 /**
  * Same limits as the Pi (zozobox.store.settings), which also normalizes to NFC
- * and collapses spaces before sending. A box from before the setting sends none.
+ * and collapses spaces before sending.
  */
-function parseChildName(v: unknown): string {
-  if (v === undefined) return DEFAULT_CONFIG.child_name;
+function parseName(v: unknown, what: string): string {
   const name = typeof v === "string" ? v.trim() : "";
   const length = [...name].length; // characters, not UTF-16 units
   if (length < 1 || length > 30 || /[\p{Cc}\p{Zl}\p{Zp}\p{Cs}]/u.test(name)) {
-    throw new ControlError("child_name must be 1..30 characters without control characters");
+    throw new ControlError(`${what} must be 1..30 characters without control characters`);
   }
   return name;
+}
+
+const MAX_CALLERS = 20;
+const CALLER_ID_RE = /^[A-Za-z0-9_]{1,64}$/;
+const E164_RE = /^\+[1-9]\d{6,14}$/;
+
+/** Same limits as the Pi (zozobox.phone_line). Errors never quote a number: they may be logged. */
+export function parsePhoneLine(v: unknown): PhoneLine {
+  const o = obj(v);
+  if (!Array.isArray(o.callers)) throw new ControlError("phone_line.callers must be a list");
+  if (o.callers.length > MAX_CALLERS) throw new ControlError(`phone_line: at most ${MAX_CALLERS} callers`);
+  const callers: Caller[] = [];
+  o.callers.forEach((entry: unknown, i) => {
+    const where = `phone_line caller ${i + 1}`;
+    const { id, name, number } = obj(entry);
+    if (typeof id !== "string" || !CALLER_ID_RE.test(id) || id === DEFAULT_ID) throw new ControlError(`${where}: bad id`);
+    if (typeof number !== "string" || !E164_RE.test(number)) throw new ControlError(`${where}: number must be E.164`);
+    if (HIDDEN_NUMBERS.has(number)) throw new ControlError(`${where}: number stands for hidden callers`);
+    if (callers.some((c) => c.id === id)) throw new ControlError(`${where}: same id as another caller`);
+    if (callers.some((c) => c.number === number)) throw new ControlError(`${where}: same number as another caller`);
+    callers.push({ id, name: parseName(name, `${where} name`), number });
+  });
+  const reply = o.reply_contact;
+  if (reply !== null && !callers.some((c) => c.id === reply)) {
+    throw new ControlError("phone_line.reply_contact must be a listed caller's id or null");
+  }
+  return { callers, reply_contact: reply as string | null };
 }
 
 export function parseConfig(v: unknown): BoxConfig {
@@ -43,7 +70,9 @@ export function parseConfig(v: unknown): BoxConfig {
     quiet_hours: { start: q.start, end: q.end },
     timezone: o.timezone,
     review_delay_s: d,
-    child_name: parseChildName(o.child_name),
+    // A box from before these settings sends neither.
+    child_name: o.child_name === undefined ? DEFAULT_CONFIG.child_name : parseName(o.child_name, "child_name"),
+    phone_line: o.phone_line === undefined ? null : parsePhoneLine(o.phone_line),
   };
 }
 

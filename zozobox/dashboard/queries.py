@@ -16,14 +16,19 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from typing import Any, Callable
 
+from ..phone_line import DEFAULT_ID, effective, normalize_number
 from ..store import (
     PRINT_ROTATION,
+    RECORD_MESSAGE,
     Approval,
+    BoxRequest,
     ContentItem,
     Event,
+    EventType,
     Kind,
     Recording,
     RecStatus,
+    RequestStatus,
     Safety,
     Slot,
     Store,
@@ -202,6 +207,66 @@ def review_info(store: Store, rec: Recording | None) -> ReviewInfo | None:
     return ReviewInfo(rec, ends, (ends - now).total_seconds(), bool(quiet))
 
 
+# -- the callers' messages ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CallerMessage:
+    rec: Recording
+    name: str
+    state: str  # plays | no_sound | replaced | withheld | removed
+
+
+def caller_messages(store: Store) -> list[CallerMessage]:
+    """Each listed caller's current message, newest first."""
+    line = effective(store.settings.phone_line)
+    recs = [rec for rec, _ in store.recordings.caller_messages(line)]
+    return list(describe_messages(store, recs).values())
+
+
+def describe_messages(store: Store, recs: list[Recording]) -> dict[str, CallerMessage]:
+    """Who left each caller message in `recs` and whether the red button plays
+    it, by recording id. The child's own recordings are left out."""
+    line = effective(store.settings.phone_line)
+    current = {rec.id: caller for rec, caller in store.recordings.caller_messages(line)}
+    out = {}
+    for rec in recs:
+        if rec.slot is not Slot.ALLOWED_CALLERS:
+            continue
+        # Messages from before the caller list count as the reply contact's.
+        old = rec.caller_id in (None, DEFAULT_ID)
+        caller = current.get(rec.id) or line.caller(line.reply_contact if old else rec.caller_id)
+        if rec.status is RecStatus.WITHHELD:
+            state = "withheld"
+        elif rec.id in current:
+            state = "plays" if store.has_sound(rec) else "no_sound"
+        elif rec.status is RecStatus.LIVE and caller is None and not old:
+            state = "removed"
+        else:
+            state = "replaced"
+        name = caller.name if caller else (
+            rec.meta.get("caller_name") or ("Grandma-La" if old else "Someone not on the list"))
+        out[rec.id] = CallerMessage(rec, name, state)
+    return out
+
+
+def reply_name(store: Store) -> str | None:
+    """Who hears the child's messages, if anyone."""
+    line = effective(store.settings.phone_line)
+    contact = line.caller(line.reply_contact)
+    return contact.name if contact else None
+
+
+def record_request(store: Store) -> tuple[BoxRequest | None, bool]:
+    """The last request to record a message, if it was made today (box day),
+    and whether the box may still act on it."""
+    req, now = store.requests.latest(RECORD_MESSAGE), store.now()
+    waiting = req is not None and req.status is RequestStatus.PENDING and not req.stale(now)
+    if req is not None and not waiting and store.box_day(req.created_at) != store.box_day(now):
+        req = None
+    return req, waiting
+
+
 # -- sync status ------------------------------------------------------------------
 
 SYNC_STALE_S = 10 * 60
@@ -280,8 +345,8 @@ class Home:
     pending_approvals: int | None = None
     snapshot: Any = None
     rotation: tuple[str, ...] = PRINT_ROTATION
-    caller_unheard: bool | None = None
-    caller_live: Recording | None = None
+    caller_messages: list[CallerMessage] | None = None
+    reply_name: str | None = None
     child_review: ReviewInfo | None = None
     outbox: Any = None
     sync: SyncInfo | None = None
@@ -311,9 +376,8 @@ def home(store: Store) -> Home:
     h.content = safe(content_rows, [], "today's content")
     h.pending_approvals = safe(lambda: len(pending_approvals(store)), None, "approvals")
     h.snapshot = safe(store.daily.snapshot, None, "daily state")
-    h.caller_unheard = safe(lambda: store.recordings.has_unheard(Slot.ALLOWED_CALLERS), None,
-                             "caller")
-    h.caller_live = safe(lambda: store.recordings.live(Slot.ALLOWED_CALLERS), None, "caller")
+    h.caller_messages = safe(lambda: caller_messages(store), None, "caller messages")
+    h.reply_name = safe(lambda: reply_name(store), None, "phone line")
     h.child_review = safe(lambda: review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
                          "child message")
     h.outbox = safe(store.outbox.stats, None, "outbox")
@@ -417,6 +481,37 @@ def mood_log(store: Store, days: int = 30) -> tuple[list[MoodDay], list[tuple[st
     summary = [(lbl, counts.get(lbl, 0), round(100 * counts.get(lbl, 0) / total))
                for lbl in MOOD_BAR_LABELS]
     return out, summary
+
+
+# -- unknown callers --------------------------------------------------------------
+
+UNKNOWN_CALLER_DAYS = 90
+UNKNOWN_CALLER_GROUPS = 20
+
+
+@dataclass
+class UnknownCaller:
+    number: str | None = field(repr=False)  # None: hidden numbers, all together
+    last_at: datetime
+    count: int = 0
+
+
+def unknown_callers(store: Store) -> list[UnknownCaller]:
+    """Who was turned away lately, latest call first. Numbers added to the list
+    since then are left out."""
+    listed = {c.number for c in store.settings.phone_line.callers}
+    groups: dict[str | None, UnknownCaller] = {}
+    for ev in store.events.query(EventType.PHONE_REJECTED, limit=None, newest_first=True,
+                                 since=store.now() - timedelta(days=UNKNOWN_CALLER_DAYS)):
+        caller = ev.payload.get("caller")
+        number = caller if isinstance(caller, str) and caller else None
+        try:
+            number = number and normalize_number(number)
+        except ValueError:
+            pass  # not a usual phone number: show it as it came
+        if number not in listed:
+            groups.setdefault(number, UnknownCaller(number, ev.ts)).count += 1
+    return list(groups.values())[:UNKNOWN_CALLER_GROUPS]
 
 
 # -- stats ----------------------------------------------------------------------
