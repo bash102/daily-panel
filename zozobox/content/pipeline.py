@@ -50,6 +50,7 @@ import uuid
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Iterator
 
 from ..config import LETTER_CARD_WORDS
@@ -64,6 +65,7 @@ from .openai_media import (
 from .spend import SpendCapReached, SpendMeter
 from .weather import (FEEL_BANDS, TEMPLATE_ICONS, OpenMeteo, WeatherAPI, feel_slug,
                       template_text, template_weather)
+from .world import image_subject, world_block
 
 log = logging.getLogger(__name__)
 
@@ -288,6 +290,18 @@ class Pipeline:
         """The child's name, read when a text is built: it can change between runs."""
         return self.store.settings.child_name
 
+    def _saved_world(self) -> Any:
+        """A copy of the settings that `world_block` and `image_subject` read, so
+        both see the same lists when the settings change during a job."""
+        s = self.store.settings
+        return SimpleNamespace(child_name=s.child_name, caregivers=s.caregivers,
+                               comfort_things=s.comfort_things, places=s.places)
+
+    @property
+    def world(self) -> str:
+        """The child's world for the prompts, read when used. Read it once per attempt."""
+        return world_block(self._saved_world())
+
     # -- cancellation ---------------------------------------------------------
     def _checkpoint(self) -> None:
         """Raise JobCancelled if the current job thread timed out."""
@@ -370,12 +384,12 @@ class Pipeline:
         return ReviewUnavailable(f"review unavailable: {type(e).__name__}: {e}"[:400],
                                  retryable=getattr(e, "retryable", True) is not False)
 
-    def review_text(self, kind: str, text: str) -> Verdict:
+    def review_text(self, kind: str, text: str, world: str = "") -> Verdict:
         """Independent second Claude call. Raises ReviewUnavailable when no
         verdict could be had: unreviewed content is never served, but an
         outage is not reported as a safety failure."""
         try:
-            data = self._claude(f"{kind}_review", P.review_system(self.child),
+            data = self._claude(f"{kind}_review", P.review_system(self.child, world),
                                 P.review_text_prompt(kind, text), P.REVIEW_SCHEMA,
                                 effort=self.config.review_effort, max_tokens=4000)
         except SpendCapReached:
@@ -384,11 +398,11 @@ class Pipeline:
             raise self._unavailable(e) from None
         return self._verdict(data)
 
-    def review_image(self, kind: str, data: bytes, meant: str) -> Verdict:
+    def review_image(self, kind: str, data: bytes, meant: str, world: str = "") -> Verdict:
         try:
             png, mt = self._review_copy(data)
             out = self._claude(
-                f"{kind}_image_review", P.review_system(self.child),
+                f"{kind}_image_review", P.review_system(self.child, world),
                 [image_block(png, mt), {"type": "text", "text": P.review_image_prompt(kind, meant)}],
                 P.REVIEW_SCHEMA, effort=self.config.review_effort, max_tokens=4000,
             )
@@ -549,13 +563,15 @@ class Pipeline:
         value = self.rng.choice(values)
 
         def attempt(n: int) -> None:
-            data = self._claude("story", P.generation_system(self.child),
-                                P.story_prompt(recent, value, self.child),
+            world = self.world
+            data = self._claude("story", P.generation_system(self.child, world),
+                                P.story_prompt(recent, value, self.child, world),
                                 P.STORY_SCHEMA, effort=self.config.gen_effort)
             story = self.parse_story(data)
             meta = {"title": story.title, "theme": story.theme, "value": story.value,
                     "text": story.text, "source": "generated", "attempt": n}
-            v = self.review_text("story", f"Title: {story.title}\n\n" + "\n\n".join(story.chunks))
+            v = self.review_text("story", f"Title: {story.title}\n\n" + "\n\n".join(story.chunks),
+                                 world)
             if not v.passed:
                 self._reject("story", n, "text", v.reasons, {**meta, "chunks_text": story.chunks})
                 recent.append(story.title)
@@ -614,7 +630,7 @@ class Pipeline:
         return media
 
     def _drawing(self, kind: str, subject: str, rel: str, n: int, meta: dict,
-                 item_kind: str | None = None) -> tuple[str | None, bool]:
+                 item_kind: str | None = None, world: str = "") -> tuple[str | None, bool]:
         """Generate + review one line drawing (up to 2 tries). Returns
         (rel or None, whether any image was rejected by the reviewer).
         `kind` names the spend purpose; rejections are stored as `item_kind`.
@@ -631,7 +647,7 @@ class Pipeline:
                     break
                 continue
             try:
-                v = self.review_image(kind, data, subject)
+                v = self.review_image(kind, data, subject, world)
             except ReviewUnavailable as e:
                 if not e.retryable:
                     raise
@@ -751,24 +767,31 @@ class Pipeline:
         recent = self._recent_meta("coloring", "title", self.config.recent_n)
 
         def attempt(n: int) -> None:
-            data = self._claude("coloring_theme", P.generation_system(self.child),
-                                P.coloring_prompt(recent, self.child),
+            saved = self._saved_world()
+            world = world_block(saved)
+            data = self._claude("coloring_theme", P.generation_system(self.child, world),
+                                P.coloring_prompt(recent, self.child, world),
                                 P.COLORING_SCHEMA, effort=self.config.gen_effort, max_tokens=8000)
-            title, subject = _clean(data.get("title"), 40), _clean(data.get("subject"), 200)
-            intro = _clean(data.get("intro"), 200)
+            title, intro = _clean(data.get("title"), 40), _clean(data.get("intro"), 200)
+            thing = data.get("comfort_thing")
+            subject = image_subject(str(data.get("subject") or ""),
+                                    thing if isinstance(thing, str) else "", saved)
+            # Again after the cut to 200 characters: it can turn a longer word into a name.
+            subject = image_subject(_clean(subject, 200), "", saved)
             if not title or not subject or not intro or _words(intro) > 25:
                 raise GenerationError("coloring: unusable theme")
             meta = {"title": title, "subject": subject, "intro_text": intro,
                     "source": "generated", "attempt": n}
             v = self.review_text("coloring page theme",
-                                 f"Title: {title}\nPicture: {subject}\nSpoken: {intro}")
+                                 f"Title: {title}\nPicture: {subject}\nSpoken: {intro}", world)
             if not v.passed:
                 self._reject("coloring", n, "text", v.reasons, meta)
                 recent.append(title)
                 raise SafetyRejected("text", v.reasons)
             d = self._item_dir("coloring")
             try:
-                art, rejected = self._drawing("coloring", subject, f"{d}/art.png", n, meta)
+                art, rejected = self._drawing("coloring", subject, f"{d}/art.png", n, meta,
+                                              world=world)
                 if art is None:
                     if rejected:  # already stored and logged as safety_failed
                         raise SafetyRejected("image", ["no image passed the review"])

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 import threading
 import time
@@ -16,6 +17,7 @@ from zozobox.content import (
 from zozobox.content import evergreen as eg
 from zozobox.content import prompts as P
 from zozobox.content.pipeline import GenerationError
+from zozobox.content.world import world_block
 from zozobox.engine.sources import PHRASES, StorePhraseBook
 from zozobox.store import Approval, Safety
 
@@ -1013,3 +1015,166 @@ def test_name_change_makes_new_evergreen_audio_and_never_plays_the_old(store, cl
 
     store.settings.child_name = "Zozo"  # the first name's audio is still there
     assert p.status()["evergreen_stories_missing"] == []
+
+
+# --------------------------------------------------------- child's world ----
+
+
+# The Claude calls that get the child's world, by purpose.
+WORLD_PURPOSES = {"story", "story_review", "coloring_theme", "coloring page theme_review",
+                  "coloring_image_review"}
+PRIVATE_NAMES = ("Nana Jo", "Papi", "Bunny", "Lovey")
+PLACE = "Maple Pond"
+
+
+def coloring(subject="a smiling turtle", **extra):
+    return {"title": "Sleepy Bunny", "subject": subject,
+            "intro": "Here is Bunny for you to color!", **extra}
+
+
+@pytest.fixture
+def world(store):
+    store.settings.caregivers = ["Nana Jo", "Papi"]
+    store.settings.comfort_things = [{"name": "Bunny", "what": "a gray stuffed rabbit"},
+                                     {"name": "Lovey", "what": ""}]
+    store.settings.places = [PLACE]
+    return world_block(store.settings)
+
+
+def digest(requests):
+    return sha256(json.dumps(requests, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
+    """Hashes of every request from before the pipeline used the child's world."""
+    long_subject = "a  smiling turtle\n" + "with one more balloon " * 12  # cut at 200 characters
+    clients.claude = FakeClaude(responder({"coloring_theme": [coloring(long_subject)]}))
+    p = Pipeline(store, clients, clock, rng=random.Random(0))
+    assert set(p.run_nightly().values()) == {"generated"}
+    p.bootstrap()
+    claude = {}
+    for c in clients.claude.calls:
+        claude.setdefault(c.purpose, []).append(
+            [c.system, c.content, c.schema, c.effort, c.max_tokens])
+    sent = {**claude, "image": media.image_prompts,
+            "tts": [media.tts_texts, media.tts_instructions]}
+    assert {k: digest(v) for k, v in sent.items()} == {
+        "weather": "bf17df2fa463b7f8",
+        "weather sentence_review": "14cc9c064fb01ec4",
+        "story": "14867e24b139e546",
+        "story_review": "3033281fecf5ed80",
+        "letter_words": "21909c4d341fb887",
+        "letter_review": "0ff81280069d14a2",
+        "letter_image_review": "45614e33e72a3c02",
+        "coloring_theme": "1eff1da009ac950e",
+        "coloring page theme_review": "3fd162819ae621f7",
+        "coloring_image_review": "a137ce90376a716f",
+        "evergreen_coloring_image_review": "d69d124e9dda12ac",
+        "evergreen_letter_image_review": "be5d250f958846f7",
+        "image": "a20d55e4aa783cbd",
+        "tts": "2f7147f244ae4a08",
+    }
+
+
+def test_only_story_and_coloring_requests_contain_the_world(pipeline, claude, world):
+    assert set(pipeline.run_nightly().values()) == {"generated"}
+    pipeline.bootstrap()
+    assert WORLD_PURPOSES < {c.purpose for c in claude.calls}
+    for c in claude.calls:
+        if c.purpose in WORLD_PURPOSES:
+            assert c.system.endswith("\n\n" + world), c.purpose
+        else:
+            sent = c.system + c.text()
+            assert not [n for n in (*PRIVATE_NAMES, PLACE) if n in sent], c.purpose
+    prompts = {c.purpose: c.text() for c in claude.calls}
+    assert "one place from Zozo's world" in prompts["story"]
+    assert "put its name in comfort_thing" in prompts["coloring_theme"]
+
+
+def test_coloring_draws_a_comfort_thing_by_its_description(store, clients, clock, media, world):
+    clients.claude = FakeClaude(responder({
+        "coloring_theme": [coloring("a rabbit in a bed", comfort_thing="Bunny")]}))
+    assert Pipeline(store, clients, clock).job_coloring() == "generated"
+    assert media.image_prompts == [P.image_prompt("a gray stuffed rabbit")]
+    assert media.tts_texts == ["Here is Bunny for you to color!"]
+    meta = store.content.list("coloring")[0].meta
+    assert (meta["title"], meta["subject"], meta["intro_text"]) == (
+        "Sleepy Bunny", "a gray stuffed rabbit", "Here is Bunny for you to color!")
+    reviews = {c.purpose: c.text() for c in clients.claude.calls}
+    assert ("Title: Sleepy Bunny\nPicture: a gray stuffed rabbit\n"
+            "Spoken: Here is Bunny for you to color!") in reviews["coloring page theme_review"]
+    assert "meant to show: a gray stuffed rabbit." in reviews["coloring_image_review"]
+
+
+def test_no_private_name_reaches_the_image_model(store, clients, clock, media, world):
+    subject = "Nana Jo and Papi with Bunny and Lovey"
+    clients.claude = FakeClaude(responder({
+        "coloring_theme": [coloring(subject, comfort_thing="")] * 2,
+        "coloring page theme_review": [FAIL],
+        "coloring_image_review": [FAIL],  # the second try must be clean too
+    }))
+    assert set(Pipeline(store, clients, clock).run_nightly().values()) == {"generated"}
+    assert sum("a gray stuffed rabbit" in p for p in media.image_prompts) == 2
+    assert not [p for p in media.image_prompts if any(n in p for n in PRIVATE_NAMES)]
+
+
+@pytest.mark.parametrize("tail", ["Bunny", "Bunnyhop"])
+def test_cutting_a_long_subject_leaves_no_name(store, clients, clock, media, world, tail):
+    """The 200-character limit falls inside a name, or makes one from a longer word."""
+    keep = {"Bunny": 4, "Bunnyhop": 5}[tail]
+    subject = ("very " * 40)[:199 - keep] + " " + tail
+    clients.claude = FakeClaude(responder({"coloring_theme": [coloring(subject)]}))
+    assert Pipeline(store, clients, clock).job_coloring() == "generated"
+    assert "Bunn" not in media.image_prompts[0]
+
+
+@pytest.mark.parametrize("extra", [{}, {"comfort_thing": None}, {"comfort_thing": 5},
+                                   {"comfort_thing": ["Bunny"]}])
+def test_coloring_without_a_usable_comfort_thing(store, clients, clock, media, world, extra):
+    clients.claude = FakeClaude(responder({"coloring_theme": [coloring(**extra)]}))
+    assert Pipeline(store, clients, clock).job_coloring() == "generated"
+    assert media.image_prompts == [P.image_prompt("a smiling turtle")]
+    assert events(store, CONTENT_ERROR) == []
+
+
+def test_coloring_subject_with_nothing_left_is_unusable(store, clients, clock, media):
+    store.settings.comfort_things = [{"name": "soft toy", "what": ""}]
+    clients.claude = FakeClaude(responder({
+        "coloring_theme": [coloring("a rabbit", comfort_thing="soft toy")] * 2}))
+    assert Pipeline(store, clients, clock).job_coloring() == "failed"  # no evergreen yet
+    assert "unusable theme" in events(store, CONTENT_ERROR)[0].payload["error"]
+    assert media.image_prompts == []
+    assert clients.claude.purposes() == ["coloring_theme"] * 2
+
+
+def test_world_changes_show_up_in_the_next_run(pipeline, store, claude, world):
+    pipeline.run_nightly(jobs=("story", "coloring"))
+    store.settings.places = ["Cherry Hill"]
+    approve_all(store)
+    for kind in ("story", "coloring"):
+        store.content.mark_served(servable(store, kind).id)
+    n = len(claude.calls)
+    pipeline.run_nightly(jobs=("story", "coloring"))
+    first, second = claude.calls[:n], claude.calls[n:]
+    assert {c.purpose for c in second} == WORLD_PURPOSES
+    assert all(PLACE in c.system and "Cherry Hill" not in c.system for c in first)
+    assert all("Cherry Hill" in c.system and PLACE not in c.system for c in second)
+
+
+@pytest.mark.parametrize("kind", ["story", "coloring"])
+def test_one_attempt_uses_one_world(store, clients, clock, media, world, kind):
+    """The lists are cleared while Claude writes: that attempt keeps the old ones."""
+
+    def clear_lists(call):
+        if "review" not in call.purpose:
+            store.settings.caregivers = store.settings.comfort_things = store.settings.places = []
+        if call.purpose == "coloring_theme":
+            return coloring("a rabbit", comfort_thing="Bunny")
+        return default_fake_response(call)
+
+    clients.claude = FakeClaude(clear_lists)
+    p = Pipeline(store, clients, clock)
+    assert p.run_nightly(jobs=(kind,)) == {kind: "generated"}
+    assert all(c.system.endswith(world) for c in clients.claude.calls)
+    if kind == "coloring":
+        assert media.image_prompts == [P.image_prompt("a gray stuffed rabbit")]
