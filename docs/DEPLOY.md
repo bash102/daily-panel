@@ -248,7 +248,7 @@ Weather, letter words and the fixed phrases never use the lists.
 `bootstrap` TTS-generates the starter pack: 16 hand-reviewed silly clips (animal sounds, a robot, giggles, nursery rhymes), stored like the phrases in the content store. The texts are in `zozobox/content/soundboard.py`. They are TTS output, so in the first month each clip waits on the **Approvals** page like every other generated item (SPEC 7.1), and the soundboard plays only the approved ones. Until you approve some or import your own, Yellow plays nothing but the click. SPEC 2.3 asks for bundled CC0 sounds; those can't be redistributed from this repo, so the TTS pack stands in and your imported CC0 clips complete it. To add real recordings:
 
 1. On [freesound.org](https://freesound.org), search, then under **License** tick **Creative Commons 0**. CC0 needs no attribution. We still record the source.
-2. Prefer short clips (1 to 10 s), gentle sounds and no sudden loud parts. Listen to the whole clip before adding it. The file name matters: after a clip named `cow`, `duck`, `sheep`, `puppy`, `kitty`, `pig`, `horse`, `owl`, `frog` or `lion`, the box says the animal's name.
+2. Prefer short clips (1 to 10 s), gentle sounds and no sudden loud parts. Listen to the whole clip before adding it. The file name matters: after a clip named exactly `cow`, `duck`, `sheep`, `puppy`, `kitty`, `pig`, `horse`, `owl`, `frog` or `lion`, the box says the animal's name, once you approve that phrase.
 3. Copy it to the Pi and import it as the service user. This loudness-normalizes it to -16 LUFS, 48 kHz mono, and logs it in `soundboard/CREDITS.tsv`:
    ```bash
    ~/apps/daily-panel/.venv/bin/zozobox-import-clip ~/cow.flac \
