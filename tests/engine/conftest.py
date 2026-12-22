@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw
 from zozobox.audio import FakeAudioIn, FakeAudioOut, FakeTake, Output
 from zozobox.buttons import ParentChord, Press
 from zozobox.config import BoxConfig, LedConfig, Role
+from zozobox.engine.sources import phrase_base
 from zozobox.engine import (
     Engine,
     EngineSettings,
@@ -111,14 +112,15 @@ class Box:
         return p.path.name == "click.wav"
 
     def sounds(self) -> list[str]:
-        """Stems of everything played except clicks, in order."""
-        return [p.path.stem for p in self.audio.plays if not self.is_click(p)]
+        """Stems of everything played except clicks, in order. Alternate
+        wordings count as their phrase (sleepy_2 -> sleepy)."""
+        return [phrase_base(p.path.stem) for p in self.audio.plays if not self.is_click(p)]
 
     def clicks(self) -> int:
         return sum(1 for p in self.audio.plays if self.is_click(p))
 
     def playing(self) -> list[str]:
-        return [p.path.stem for p in self.audio.playing if not self.is_click(p)]
+        return [phrase_base(p.path.stem) for p in self.audio.playing if not self.is_click(p)]
 
     def finish_audio(self) -> None:
         for p in list(self.audio.plays):

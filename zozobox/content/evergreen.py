@@ -15,30 +15,41 @@ from dataclasses import dataclass
 
 PHRASE_TEXTS: dict[str, str] = {
     "say_hi_grandma": "Say hi to Grandma-La!",
+    "say_hi_grandma_2": "Let's say hello to Grandma-La!",
     # "Night night" was mispronounced by the TTS; the hyphenated form is not.
     "sleepy": "Shh, the box is sleeping. Night-night!",
+    "sleepy_2": "The box is sleeping now. See you in the morning!",
+    "sleepy_3": "Shh, it's sleepy time. Night-night, sweet dreams!",
     "printer_sleepy": "Oh! The printer is sleepy right now. Let's try again later.",
+    "printer_sleepy_2": "Oops, the printer needs a little rest. Let's try again later.",
     "no_story_yet": "Your story is still being made. Come back soon!",
+    "no_story_yet_2": "Your story isn't ready yet. Let's try again soon!",
     "print_not_ready": "That one is not ready yet. Let's try the next one!",
     "ask_mood": "How are you feeling today?",
+    "ask_mood_2": "How do you feel right now?",
     "ask_mood_again": "Can you tell me one more time? How do you feel?",
     "you_feel_happy": "You feel happy! Yay!",
     "you_feel_mad": "You feel mad. That's okay. Let's take a big breath together.",
     "you_feel_sad": "You feel sad. That's okay. A big hug for you.",
     "you_feel_neutral": "You feel okay. Thank you for telling me!",
     "all_printed_today": "You got all your cards today! More tomorrow!",
+    "all_printed_today_2": "That's all the cards for today. More cards tomorrow!",
+    "all_printed_today_3": "All done with cards today! We'll have more tomorrow!",
     "here_is_your_card": "Here is your card!",
+    "here_is_your_card_2": "Your card is coming out now!",
+    "here_is_your_card_3": "Look, here comes your card!",
     "praise_great_job": "Great job!",
     "praise_well_done": "Well done!",
     "praise_you_did_it": "You did it!",
 }
 
 # Per-phrase voice style overrides (default: openai_media.DEFAULT_VOICE_INSTRUCTIONS).
-# The quiet-hours line must sound sleepy, not cheerful.
+# The quiet-hours lines must sound sleepy, not cheerful.
+_SLEEPY_VOICE = ("A soft, sing-song bedtime voice, like a gentle lullaby teacher tucking a "
+                 "toddler in. Quiet, slow and soothing; 'night-night' sung softly, falling "
+                 "gently to sleep.")
 PHRASE_VOICE_INSTRUCTIONS: dict[str, str] = {
-    "sleepy": ("A soft, sing-song bedtime voice, like a gentle lullaby teacher tucking a "
-               "toddler in. Quiet, slow and soothing; 'night-night' sung softly, falling "
-               "gently to sleep."),
+    k: _SLEEPY_VOICE for k in PHRASE_TEXTS if k == "sleepy" or k.startswith("sleepy_")
 }
 
 

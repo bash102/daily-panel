@@ -9,6 +9,7 @@ import time
 from zozobox.audio import FakeAudioIn, FakeTake, Output, Playback
 from zozobox.audio.base import muted
 from zozobox.config import Role
+from zozobox.engine.sources import phrase_base
 from zozobox.engine import ClassifyStep, PrintStep, RecordStep
 from zozobox.leds import LedState
 from zozobox.printer import PrinterError
@@ -104,7 +105,7 @@ def test_quiet_press_during_mood_recording_waits_for_unmute(make_box):
     seen = watch_mute(box)
     box.store.settings.set_quiet_hours("09:00", "11:00")  # it is 10:00
     box.press(Role.STORY)
-    assert seen and seen[0][0] == "sleepy" and seen[0][2] is False
+    assert seen and phrase_base(seen[0][0]) == "sleepy" and seen[0][2] is False
 
 
 def test_click_lost_to_stuck_recorder_is_replayed(make_box):

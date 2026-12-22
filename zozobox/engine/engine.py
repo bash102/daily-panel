@@ -35,7 +35,7 @@ from ..store import Kind, Slot
 from ..store.events import EventType
 from . import builders
 from .experience import Experience
-from .sources import MoodClassifier, PhraseBook, Soundboard
+from .sources import MoodClassifier, PhraseBook, Soundboard, phrase_variants
 
 log = logging.getLogger(__name__)
 
@@ -93,6 +93,7 @@ class Engine:
         self.soundboard = soundboard
         self.clock = clock
         self.rng = rng or random.Random()
+        self._last_wording: dict[str, str] = {}  # phrase -> wording played last
         self.settings = settings or EngineSettings()
         self.on_parent_chord = on_parent_chord
 
@@ -221,14 +222,24 @@ class Engine:
 
     # ------------------------------------------------- helpers for steps ---
     def phrase_path(self, name: str) -> Path | None:
-        try:
-            p = self.phrases.path_for(name)
-        except Exception:
-            log.exception("phrase lookup failed: %s", name)
-            return None
-        if p is None:
+        """One available wording of `name`, at random, and not the one played
+        last time when there is another."""
+        found: dict[str, Path] = {}
+        for wording in phrase_variants(name):
+            try:
+                p = self.phrases.path_for(wording)
+            except Exception:
+                log.exception("phrase lookup failed: %s", wording)
+                continue
+            if p is not None:
+                found[wording] = p
+        if not found:
             log.info("phrase %r not available", name)
-        return p
+            return None
+        choices = [w for w in found if w != self._last_wording.get(name)] or list(found)
+        wording = self.rng.choice(choices)
+        self._last_wording[name] = wording
+        return found[wording]
 
     def log_event(self, type: str, payload: dict | None = None, *, media: str | None = None) -> None:
         try:
