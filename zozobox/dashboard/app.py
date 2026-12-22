@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 
+from ..phone_line import MAX_CALLERS, PhoneLine, new_caller_id, parse_phone_line
 from ..store import RecStatus, Slot, Store, StoreError
 from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
 from ..sync.client import enqueue_withhold
@@ -81,6 +82,9 @@ FLASH: dict[str, tuple[str, bool]] = {
     "print_quiet": ("It's quiet hours, so the printer is resting. Tick “print anyway” to print now.", True),
     "print_unlogged": ("Printed, but the reprint couldn't be added to the archive.", True),
     "saved": ("Settings saved.", False),
+    "phone_line_saved": ("Phone line saved. New names are voiced within about 12 hours. While "
+                         "manual review is on (normally the first month), they then wait in "
+                         "Approvals.", False),
     "review_extended": (f"Manual review now runs until at least {APPROVAL_PERIOD_DAYS} days from today (date below).", False),
     "review_unchanged": (f"Manual review already runs past {APPROVAL_PERIOD_DAYS} days from today; the date did not change.", False),
     "password_changed": ("Password changed. Other devices are logged out.", False),
@@ -695,13 +699,25 @@ def create_app(
             "places": "\n".join(s.places),
         }
 
+    def phone_form() -> dict[str, Any]:
+        """The saved callers and a few empty rows to add more."""
+        line = store.settings.phone_line
+        rows = [(c.id, c.name, c.number) for c in line.callers]
+        rows += [("", "", "")] * min(EMPTY_CALLER_ROWS, MAX_CALLERS - len(rows))
+        reply = next((str(i) for i, c in enumerate(line.callers, 1)
+                      if c.id == line.reply_contact), "")
+        return {"rows": rows, "reply": reply}
+
     def render_settings(request: Request, form: dict[str, Any], errors: list[str],
-                        status: int = 200):
+                        status: int = 200, phone: dict[str, Any] | None = None):
         zl = zones()
         if form.get("timezone") and form["timezone"] not in zl:
             zl = [form["timezone"], *zl]
         return render(request, "settings.html", status, active="/settings", title="Settings",
-                      f=form, errors=errors, zones=zl)
+                      f=form, errors=errors, zones=zl, phone=phone or phone_form(),
+                      no_callers=not store.settings.phone_line.callers,
+                      unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
+                      unknown_days=Q.UNKNOWN_CALLER_DAYS)
 
     @app.get("/settings")
     def settings_page(request: Request, _s: Session = Depends(authed)):
@@ -725,6 +741,33 @@ def create_app(
         shown = settings_form()
         shown.update({k: v for k, v in form.items() if k in shown})
         return render_settings(request, shown, errors, 400)
+
+    @app.post("/settings/phone-line")
+    async def phone_line_submit(request: Request, _s: Session = Depends(authed_csrf)):
+        form = await request.form()
+        ids, names, numbers = ([str(v) for v in form.getlist(k)]
+                               for k in ("caller_id", "caller_name", "caller_number"))
+        reply = str(form.get("reply_contact", "missing"))
+        positions = ["", *(str(i) for i in range(1, len(ids) + 1))]
+        # Rows are matched by position, so with a field missing a name could end
+        # up on someone else's number.
+        if not len(ids) == len(names) == len(numbers) > 0 or reply not in positions:
+            return render_settings(request, settings_form(), [
+                "Phone line: the form arrived incomplete, so nothing was saved. "
+                "Please try again"], 400)
+        rows = list(zip(ids, names, numbers))
+        with store.db.tx():
+            saved = store.settings.phone_line
+            line, errors = parse_phone_form(rows, reply, saved, store.settings.child_name)
+            changed = line is not None and line != saved
+            if changed:
+                store.settings.phone_line = line
+                _log_event("settings_changed", {"keys": ["phone_line"]})
+        if errors:
+            return render_settings(request, settings_form(),
+                                   [f"Phone line: {e}" for e in errors], 400,
+                                   phone={"rows": rows, "reply": reply})
+        return redirect("/settings", "phone_line_saved" if changed else "saved")
 
     def claude_client() -> "ClaudeAPI":
         with claude_lock:
@@ -934,3 +977,45 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
                 str(comfort_lines[int(m[1]) - 1]) if key == "comfort_things" else m[1]), str(e))
             errors.append(f"{SETTINGS_LABELS.get(key, key)}: {message}")
     return values, errors
+
+
+EMPTY_CALLER_ROWS = 3
+
+
+def parse_phone_form(rows: list[tuple[str, str, str]], reply: str, saved: PhoneLine,
+                     child: str) -> tuple[PhoneLine | None, list[str]]:
+    """Turn the (id, name, number) rows into a phone line; `reply` is a row's
+    position counted from 1, or "" for nobody. Empty rows are dropped. Returns
+    (line, error messages); the errors count rows as the page does and never
+    quote a number."""
+    errors: list[str] = []
+    callers: list[dict[str, str]] = []
+    positions: list[int] = []  # of each caller: empty rows aren't callers
+    unused = {c.id for c in saved.callers}
+    reply_id = None
+    for pos, (cid, name, number) in enumerate(rows, 1):
+        chosen = reply == str(pos)
+        if not name.strip() and not number.strip():
+            if chosen:
+                errors.append(f"Caller {pos} is chosen for {child}'s messages, but that row is "
+                              "empty. Choose someone else, or Nobody.")
+            continue
+        if not name.strip():
+            errors.append(f"Caller {pos}: add a name")
+        elif not number.strip():
+            errors.append(f"Caller {pos}: add a phone number")
+        if cid in unused:
+            unused.remove(cid)
+        else:
+            cid = new_caller_id()
+        if chosen:
+            reply_id = cid
+        callers.append({"id": cid, "name": name, "number": number})
+        positions.append(pos)
+    if errors:
+        return None, errors
+    try:
+        return parse_phone_line({"callers": callers, "reply_contact": reply_id}), []
+    except SettingsError as e:
+        return None, [re.sub(r"^caller (\d+)", lambda m: f"Caller {positions[int(m[1]) - 1]}",
+                             str(e))]

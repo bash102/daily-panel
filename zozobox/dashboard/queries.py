@@ -16,11 +16,13 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from typing import Any, Callable
 
+from ..phone_line import normalize_number
 from ..store import (
     PRINT_ROTATION,
     Approval,
     ContentItem,
     Event,
+    EventType,
     Kind,
     Recording,
     RecStatus,
@@ -417,6 +419,36 @@ def mood_log(store: Store, days: int = 30) -> tuple[list[MoodDay], list[tuple[st
     summary = [(lbl, counts.get(lbl, 0), round(100 * counts.get(lbl, 0) / total))
                for lbl in MOOD_BAR_LABELS]
     return out, summary
+
+
+# -- unknown callers --------------------------------------------------------------
+
+UNKNOWN_CALLER_DAYS = 90
+UNKNOWN_CALLER_GROUPS = 20
+
+
+@dataclass
+class UnknownCaller:
+    number: str | None = field(repr=False)  # None: hidden numbers, all together
+    last_at: datetime
+    count: int = 0
+
+
+def unknown_callers(store: Store) -> list[UnknownCaller]:
+    """Who was turned away lately, latest call first. Numbers added to the list
+    since then are left out."""
+    listed = {c.number for c in store.settings.phone_line.callers}
+    groups: dict[str | None, UnknownCaller] = {}
+    for ev in store.events.query(EventType.PHONE_REJECTED, limit=None, newest_first=True,
+                                 since=store.now() - timedelta(days=UNKNOWN_CALLER_DAYS)):
+        number = ev.payload.get("caller") or None
+        try:
+            number = number and normalize_number(number)
+        except ValueError:
+            pass  # not a usual phone number: show it as it came
+        if number not in listed:
+            groups.setdefault(number, UnknownCaller(number, ev.ts)).count += 1
+    return list(groups.values())[:UNKNOWN_CALLER_GROUPS]
 
 
 # -- stats ----------------------------------------------------------------------

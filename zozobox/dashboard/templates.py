@@ -50,7 +50,9 @@ form.inline{display:inline}
 label{display:block;margin:8px 0 2px;font-weight:600}
 input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
 background:var(--card);color:var(--fg);width:100%;max-width:360px}
-input[type=checkbox]{width:auto}
+input[type=checkbox],input[type=radio]{width:auto}
+fieldset{border:0;border-top:1px solid var(--line);margin:0 0 8px;padding:8px 0 0;min-width:0}
+legend{padding:0 8px 0 0;font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 120px}
 audio{width:100%;max-width:360px;display:block;margin:4px 0}
 img.preview{max-width:100%;width:240px;border:1px solid var(--line);background:#fff;display:block;
@@ -439,6 +441,28 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <label for="rd">Review delay for {{ child_name }}'s messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
 <label for="au">Automatic approval starts on (blank turns off manual review)</label><input id="au" type="date" name="approval_required_until" value="{{ f.approval_required_until }}">
 <p><button class="primary">Save settings</button></p></form>
+<form method="post" action="/settings/phone-line" class="card">""" + CSRF + r"""
+<h2>Phone line</h2>
+{% if no_callers %}<p class="warn">Once you save a list, only these numbers can call. Include Grandma-La.</p>
+{% else %}<p>Only these numbers can call.</p>{% endif %}
+<p class="small muted">To add someone, fill in an empty row. To remove someone, clear both the name and the number. Their messages stop playing but stay in the archive.</p>
+<p class="small muted">Numbers go to your family's own Cloudflare account, where they are used to recognize callers. They never go to Claude or OpenAI. Names go to OpenAI to be spoken.</p>
+<p class="small muted">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
+{% for id, name, number in phone.rows %}<fieldset><legend>Caller {{ loop.index }}</legend>
+<input type="hidden" name="caller_id" value="{{ id }}">
+<div class="row"><div><label for="pn{{ loop.index }}">Name</label><input id="pn{{ loop.index }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"></div>
+<div><label for="pp{{ loop.index }}">Phone number</label><input id="pp{{ loop.index }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
+<label class="small"><input type="radio" name="reply_contact" value="{{ loop.index }}"{{ ' checked' if phone.reply == loop.index|string }}> Hears {{ child_name }}'s messages</label></fieldset>
+{% endfor %}
+<fieldset><label class="small"><input type="radio" name="reply_contact" value=""{{ ' checked' if not phone.reply }}> Nobody hears {{ child_name }}'s messages</label></fieldset>
+<p><button class="primary">Save phone line</button></p>
+<h2>Recent unknown callers</h2>
+{% if unknown is none %}<p class="muted">Unavailable.</p>
+{% elif unknown %}<p class="small muted">These calls were turned away in the last {{ unknown_days }} days. To let someone call, add their number to the list above.</p>
+<div class="scroll"><table><tr><th>Number</th><th>Last call</th><th>Calls</th></tr>
+{% for u in unknown %}<tr><td>{{ u.number or 'Hidden number' }}</td><td>{{ u.last_at|local }}</td><td>{{ u.count }}</td></tr>
+{% endfor %}</table></div>
+{% else %}<p class="muted">No unknown callers in the last {{ unknown_days }} days.</p>{% endif %}</form>
 <form method="post" action="/settings/password" class="card">""" + CSRF + r"""
 <h2>Change password</h2>
 <label for="cp">Current password</label><input id="cp" type="password" name="current" autocomplete="current-password" required>
