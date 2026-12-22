@@ -238,13 +238,10 @@ class App:
             self.printer_supervisor = SupervisedPrinter(
                 brother_factory(cfg.printer), retry_s=cfg.app.printer_retry_s,
                 clock=self.clock, name="QL-800 printer")
-            if not self.printer_supervisor.ensure():
-                err = self.printer_supervisor.last_error or "unknown"
-                self.health["printer"] = f"failed: {err} (retrying)"
-                self._event(EventType.ERROR, {"kind": HW_INIT_FAILED, "component": "printer",
-                                              "error": err[:300]})
-            else:
+            if self.printer_supervisor.ensure():
                 self.health["printer"] = "ok"
+            else:
+                self._retry_failed("printer", self.printer_supervisor)
             self.printer = LockedPrinter(self.printer_supervisor, lock_path(cfg.data_dir),
                                          timeout_s=cfg.app.printer_lock_timeout_s)
 
@@ -294,8 +291,6 @@ class App:
                 self.health[name] = "ok"
                 log.warning("%s: hardware is up now", name)
                 self._event("hw_recovered", {"component": name, "attempts": backend.attempts})
-                if name == "leds" and self.leds is not None:
-                    self.leds.invalidate()
             elif self.health[name] == "ok":
                 self._retry_failed(name, backend)
         if self.printer_supervisor is not None and not self.printer_supervisor.available:

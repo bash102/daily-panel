@@ -121,14 +121,21 @@ class RetryingButtonBackend(_Retrying):
 
 
 class RetryingLedBackend(_Retrying):
-    """LedBackend: writes are dropped while the PCA9685 is not up. After it
-    comes up, call LedController.invalidate() so every channel is rewritten."""
+    """LedBackend: remembers each channel's duty while the PCA9685 is not up,
+    and writes them all when it comes up."""
 
     def __init__(self, factory: Callable[[], Any], **kw):
         kw.setdefault("name", "leds")
         super().__init__(factory, **kw)
+        self._duty: dict[int, int] = {}
+
+    def _attach(self, inner: Any) -> None:
+        for channel, duty in self._duty.items():
+            inner.set_duty(channel, duty)
 
     def set_duty(self, channel: int, duty: int) -> None:
+        with self._lock:
+            self._duty[channel] = duty
         self._try(lambda inner: inner.set_duty(channel, duty))
 
     def check(self) -> None:

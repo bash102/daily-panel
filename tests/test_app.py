@@ -351,7 +351,6 @@ def test_leds_come_back_after_the_driver_lost_power(led_box, caplog):
     chip.up = True
     chip.t += 30
     a.maintain()
-    a.leds.render()
     assert a.health["leds"] == "ok" and _kinds(a) == (["hw_init_failed"], 1)
     assert len(chip.made) == 2 and set(chip.made[1].duty) == set(a.cfg.box.leds.channels.values())
 
@@ -366,7 +365,6 @@ def test_a_power_blip_between_writes_is_noticed(led_box):
     assert len(chip.made) == 1  # a healthy chip is left alone
     chip.made[0].asleep = True
     a.maintain()
-    a.leds.render()
     assert a.health["leds"] == "ok" and _kinds(a) == ([], 1)
     assert chip.made[1].duty == chip.made[0].duty
     # Again before the next try is due: down until then, with the reason.
