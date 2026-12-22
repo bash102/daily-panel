@@ -63,12 +63,38 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
 
 ## Design
 
+### Generic names (owner, 2026-12-21)
+
+Code stops naming real people. Three concepts replace "grandma" and "zozo":
+
+| Concept | Name in code | Replaces |
+|---|---|---|
+| People who may leave messages, and the recording slot for their messages | `allowed_callers` (`Slot.ALLOWED_CALLERS`; owner's name) | `Slot.GRANDMA`, `grandma_messages`, `/api/grandma/messages` |
+| The one number the child's messages go to | `reply_contact` | `GRANDMA_NUMBER`, `grandmaNumber` |
+| The child, and the slot for their recordings | `child_user` (`Slot.CHILD_USER`) | `Slot.ZOZO`, `zozo_messages`, `/api/zozo/messages`, `control/zozo/` |
+
+The red button's role becomes `Role.MESSAGES` and `GRANDMA_PIN` becomes `CALLER_PIN` (my calls).
+
+- **Names people see or hear come from data:** callers' names from the caller list, and the child's
+  from a new `child_name` setting, default "Zozo" (my call). Spoken phrases, IVR and SMS wording,
+  AI prompts and dashboard labels use it.
+- **Unchanged:** the product name `zozobox` (package, commands, `ZOZOBOX_*` variables, paths).
+- **The rename is its own first PR, with no behavior change** (my call), so the feature PRs are
+  reviewable. This section uses the new names; "Today" above uses the current ones.
+- **Stored data and the changeover (my calls):**
+  - D1 and Pi database migrations rename the tables, slot values and daily-state keys in place.
+  - New audio goes under `recordings/allowed_callers/` and `recordings/child_user/`. Existing R2
+    objects are not moved; their rows keep the old keys, and the old prefixes stay readable.
+  - The worker accepts the old and new API paths, control keys and secret names, so it can be
+    deployed before the box. The old ones are removed with the PIN code.
+  - `box.toml` accepts the old role name `grandma` as `messages`.
+
 ### Settings (box) and config push
 
 - New settings spec `phone_line`: `{"callers": [{"id": str, "name": str, "number": E.164}],
-  "reply_to": caller id | null}`. The id is generated when a caller is added and never changes, so
+  "reply_contact": caller id | null}`. The id is generated when a caller is added and never changes, so
   editing a number keeps the same person (and their messages) together. Up to 20 callers (my call). Names 1..30 chars; numbers normalized to E.164
-  (US default, my call) and unique. `reply_to` must be a listed caller (my call: the reply person
+  (US default, my call) and unique. `reply_contact` must be a listed caller (my call: the reply person
   is someone who can also call in, e.g. Grandma-La).
 - The sync client adds `phone_line` to `control/config.json`. The worker validates it and stores it
   in D1 `config`.
@@ -95,23 +121,24 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
   - Listed number: greet by name ("Hi Ava's mom!"), skip the PIN. The reply person gets the
     current menu (1 hear Zozo's latest message, 2 leave a message); everyone else goes straight to
     leaving a message (my call: only the reply person can hear Zozo's messages).
-- The PIN, its lockouts and the line-wide lock retire with the allowlist (owner: "the PIN might be
-  avoided"). Keep the code path behind the secret for one release only if the builder finds it
-  cheaper; not required. Caller ID can be spoofed: accepted risk, mitigated by parents seeing every
-  message on the dashboard and being able to withhold it.
-- `grandma_messages` gains `caller` (E.164) and `caller_name` captured at ingest (migration). The
-  API returns them. R2 key prefix may stay `recordings/grandma/` (builder's call; renaming is not
-  required).
+- **PIN: keep the code until a testing cycle has passed (owner, 2026-12-21).** Listed callers skip
+  the PIN by default. The PIN prompt, lockouts and their tests stay behind a worker variable
+  `REQUIRE_PIN` (default off, my call); turning it on asks listed callers for the PIN again.
+  Unknown numbers are turned away either way. A follow-up PR deletes the PIN code after the owner
+  signs off the testing cycle. Caller ID can be spoofed: accepted risk, mitigated by parents seeing
+  every message on the dashboard and being able to withhold it.
+- The `allowed_callers` messages table gains `caller` (E.164) and `caller_name` captured at ingest (migration). The
+  API returns them. R2 keys follow "Generic names" above.
 - Zozo's published message is texted to whoever is the reply person **when it is published**, and
   press 1 plays the newest published message (my call, builder check Q5: no recipient column).
 
 ### Box (Pi)
 
-- Recordings: replace the single live `Slot.GRANDMA` with **one live message per caller**: a new
+- Recordings: `Slot.ALLOWED_CALLERS` holds **one live message per caller** instead of one in all: a new
   message from a caller supersedes only that caller's previous one. Recording meta gains
   `caller` and `caller_name`. Existing Grandma-La messages (no caller) count as from the reply
   person, or "Grandma-La" if unset (migration rule, my call).
-- Red button (`build_grandma`, renamed as the builder sees fit):
+- Red button (`build_messages`, today's `build_grandma`):
   - Each press plays the next message, newest first: first the unheard ones, then it cycles
     through all callers' latest messages, newest first, and starts over.
   - Only callers on the current list are in the rotation; a removed caller's messages leave it
@@ -136,7 +163,7 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
   It writes a request to the store; the engine, which already checks the store every second, starts
   the "record a message" experience when idle and not in quiet hours: a short invite ("Let's send
   a message to <name>! Talk after the beep."), beep, record (existing reply recording, cap,
-  saving into `Slot.ZOZO`). A request older than a few minutes, or made in quiet hours, is dropped
+  saving into `Slot.CHILD_USER`). A request older than a few minutes, or made in quiet hours, is dropped
   with a message on the dashboard (my call: 5 minutes).
 - `say_hi_grandma` and its variant are no longer used by the red button; the invite phrase replaces
   them.
@@ -148,11 +175,11 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
 
 ### Docs and tests
 
-- SPEC 7.2 rewritten (allowlist, no PIN, per-caller latest, red button, parent-started message);
+- SPEC 7.2 rewritten (allowlist, PIN off by default, per-caller latest, red button, parent-started message);
   SYNC.md `control/config.json` schema; DEPLOY.md (the secrets that remain, the migration, the
   fallback to `GRANDMA_NUMBER`); cloud README; PLAN.md backlog item ticked.
 - Worker tests: allowlist accept/reject before prompting, unknown-number wording, menu only for the
-  reply person, ingest stores the caller, SMS goes to `reply_to`, config validation and the
+  reply person, ingest stores the caller, SMS goes to `reply_contact`, config validation and the
   secrets fallback.
 - Box tests: per-caller supersede, press order and cycling, press-skips / hold-stops /
   press-after-hold-restarts, red acting on release only during playback, name announcement with and
@@ -162,6 +189,5 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
 
 ## Left to the builder
 
-Names of the new slot/experience, the exact TwiML wording other than the owner's unknown-number
-sentence, the dashboard layout, the D1 migration details, and whether the PIN code is deleted now
-or after one release.
+The exact phone wording other than the owner's unknown-number sentence, the dashboard layout, and
+the SQL of the migrations.
