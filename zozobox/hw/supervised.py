@@ -78,14 +78,6 @@ class _Retrying:
     def check(self) -> None:
         """Drop hardware that no longer works, for ensure() to set up again."""
 
-    def _lost(self, inner: Any, error: Exception) -> None:
-        with self._lock:
-            if self.inner is not inner:
-                return
-            self.inner = None
-            self.last_error = f"lost: {type(error).__name__}: {error}"
-        log.warning("%s: %s", self.name, self.last_error)
-
     def close(self) -> None:
         with self._lock:
             self._closed = True
@@ -136,19 +128,27 @@ class RetryingLedBackend(_Retrying):
     def set_duty(self, channel: int, duty: int) -> None:
         with self._lock:
             self._duty[channel] = duty
-        self._try(lambda inner: inner.set_duty(channel, duty))
+            self._try(lambda inner: inner.set_duty(channel, duty))
 
     def check(self) -> None:
-        self._try(lambda inner: inner.check())
+        with self._lock:
+            self._try(lambda inner: inner.check())
 
     def _try(self, call: Callable[[Any], None]) -> None:
+        """Call with the lock held: the Adafruit driver builds every transfer in
+        one shared buffer, so a check during a write would corrupt that write."""
         inner = self.inner
         if inner is None:
             return
         try:
-            call(inner)
+            try:
+                call(inner)
+            except OSError:
+                call(inner)  # one bus glitch is not a lost driver
         except OSError as e:
-            self._lost(inner, e)
+            self.inner = None
+            self.last_error = f"lost: {type(e).__name__}: {e}"
+            log.warning("%s: %s", self.name, self.last_error)
 
 
 __all__ = ["RetryingButtonBackend", "RetryingLedBackend"]

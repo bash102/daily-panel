@@ -376,6 +376,42 @@ def test_a_power_blip_between_writes_is_noticed(led_box):
     assert a.health["leds"] == "ok" and len(chip.made) == 3
 
 
+def test_one_failed_write_does_not_drop_the_led_driver(led_box):
+    a, chip = led_box
+    a.leds.set_all(LedState.DIM)
+    chip.made[0].fail_next = 1
+    a.leds.render()
+    assert a.retrying["leds"].available and all(chip.made[0].duty.values())
+
+
+def test_the_led_check_never_overlaps_a_write():
+    """The Adafruit driver shares one buffer between all transfers."""
+    from zozobox.hw.supervised import RetryingLedBackend
+
+    writing, finish, checked = threading.Event(), threading.Event(), threading.Event()
+
+    class Chip:
+        def set_duty(self, channel, duty):
+            writing.set()
+            finish.wait(5)
+
+        def check(self):
+            checked.set()
+
+    leds = RetryingLedBackend(Chip)
+    assert leds.ensure()
+    threads = [threading.Thread(target=leds.set_duty, args=(0, 1)),
+               threading.Thread(target=leds.check)]
+    threads[0].start()
+    assert writing.wait(5)
+    threads[1].start()
+    overlapped = checked.wait(0.1)
+    finish.set()
+    for t in threads:
+        t.join(5)
+    assert not overlapped and checked.is_set()
+
+
 def test_network_chime_ignores_a_stale_sync_status(tmp_path):
     """online=True from a sync that stopped hours ago must not chime 'online'."""
     from datetime import datetime, timedelta, timezone
