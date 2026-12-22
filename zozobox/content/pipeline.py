@@ -50,6 +50,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+from ..config import LETTER_CARD_WORDS
 from . import evergreen as eg
 from . import prompts as P
 from .claude import AnthropicClaude, ClaudeAPI, ClaudeError, DEFAULT_CLAUDE_MODEL, image_block
@@ -181,7 +182,8 @@ class JobCancelled(BaseException):
 
 
 # Letters with few toddler-familiar words: accept fewer words for them.
-MIN_WORDS: dict[str, int] = {"X": 2}
+# Letters with few drawable toddler words (evergreen.LETTER_WORDS matches these).
+MIN_WORDS: dict[str, int] = {"X": 1, "U": 2, "Z": 2}
 DEFAULT_MIN_WORDS = 3
 
 # (data_dir, job) -> the thread running it; survives Pipeline instances so a
@@ -249,6 +251,11 @@ def _clean(s: Any, limit: int = 200) -> str:
 
 # -------------------------------------------------------------- pipeline ----
 
+
+
+def _slug(word: str) -> str:
+    """A file-name-safe form of a word: "x-ray" -> "x-ray", "ice cream" -> "ice-cream"."""
+    return re.sub(r"[^a-z0-9]+", "-", word.lower()).strip("-")
 
 class Pipeline:
     def __init__(
@@ -646,11 +653,12 @@ class Pipeline:
             d = self._item_dir("letter")
             try:
                 media = self._letter_audio(d, letter, words)
-                # The drawing is optional: a rejected or failed image only drops it.
-                drawing, _ = self._drawing("letter", f"a {words[0]}", f"{d}/drawing.png", n,
-                                           meta)
-                if drawing:
-                    media["drawing"] = drawing
+                # Drawings are optional: a rejected or failed image only drops that one.
+                for i, w in enumerate(words[:LETTER_CARD_WORDS]):
+                    drawing, _ = self._drawing("letter", f"a {w}", f"{d}/drawing_{i}.png", n,
+                                               meta)
+                    if drawing:
+                        media[f"drawing_{i}"] = drawing
                 self._add_item("letter", media, meta)
             except BaseException:
                 self._remove_dir(d)
@@ -761,6 +769,13 @@ class Pipeline:
                 for i in range(len(s.chunks))}
 
     @staticmethod
+    def eg_letter_drawings(letter: str) -> dict[str, str]:
+        """Optional drawings for the first LETTER_CARD_WORDS words (not part of _ready)."""
+        words = eg.LETTER_WORDS.get(letter.upper(), ())[:LETTER_CARD_WORDS]
+        return {f"drawing_{i}": f"evergreen/letter/{letter.upper()}/drawing-{_slug(w)}.png"
+                for i, w in enumerate(words)}
+
+    @staticmethod
     def eg_coloring_media(c: eg.EvergreenColoring) -> dict[str, str]:
         return {"art": f"evergreen/coloring/{c.slug}/art.png",
                 "intro": f"evergreen/coloring/{c.slug}/intro.wav"}
@@ -774,8 +789,9 @@ class Pipeline:
     def eg_letter_media(letter: str) -> dict[str, str]:
         words = eg.LETTER_WORDS.get(letter.upper(), ())
         m = {"intro": f"evergreen/letter/{letter.upper()}/intro.wav"}
-        for i in range(len(words)):
-            m[f"word_{i}"] = f"evergreen/letter/{letter.upper()}/word_{i}.wav"
+        for i, w in enumerate(words):
+            # Named by the word, so changing a word list records fresh clips.
+            m[f"word_{i}"] = f"evergreen/letter/{letter.upper()}/word-{_slug(w)}.wav"
         return m
 
     def _ready(self, media: dict[str, str]) -> bool:
@@ -839,6 +855,8 @@ class Pipeline:
         for L in order:
             media = self.eg_letter_media(L)
             if self._ready(media):
+                media.update({k: rel for k, rel in self.eg_letter_drawings(L).items()
+                              if self.store.media_exists(rel)})
                 self._copy_evergreen("letter", media, {
                     "letter": L, "words": list(eg.LETTER_WORDS[L]), "evergreen_slug": L})
                 return True
@@ -941,6 +959,13 @@ class Pipeline:
                 self._ensure_tts(media["intro"], eg.letter_intro(L), "evergreen_tts", force=f)
                 for i, w in enumerate(words):
                     self._ensure_tts(media[f"word_{i}"], eg.word_prompt_text(L, w), "evergreen_tts", force=f)
+                # Optional, like a nightly letter's: a failed or rejected drawing is
+                # logged by _drawing and retried on the next bootstrap.
+                for rel, w in zip(self.eg_letter_drawings(L).values(), words):
+                    if not self.store.media_exists(rel):
+                        self._drawing("evergreen_letter", f"a {w}", rel, 1,
+                                      {"letter": L, "word": w, "evergreen_slug": L,
+                                       "source": "evergreen_bootstrap"}, item_kind="letter")
                 out[key] = "ready"
             except SpendCapReached:
                 out[key] = "capped"

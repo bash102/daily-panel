@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..audio import Output
-from ..config import Btn, Role
+from ..config import Btn, Role, LETTER_CARD_WORDS
 from ..printer import render_coloring_page, render_letter_card, render_mood_card, render_weather_card
 from ..store import Kind, PRINT_ROTATION, Slot
 from ..store.events import EventType
@@ -173,10 +173,13 @@ def letter_steps(eng: "Engine", c: "ContentItem", will_print: bool) -> list[Step
     if praise:
         steps.append(PlayStep(phrase=praise))
     if will_print:
-        drawing_path = media_file(eng, c, "drawing")
+        # One drawing per printed word; letters made before that have one
+        # "drawing", of the first word.
+        paths = [media_file(eng, c, f"drawing_{i}") for i in range(LETTER_CARD_WORDS)]
+        paths[0] = paths[0] or media_file(eng, c, "drawing")
 
         def render():
-            return render_letter_card(letter, words, _open_image(drawing_path))
+            return render_letter_card(letter, words, [_open_image(p) for p in paths])
 
         steps += _print_tail("letter", render, content_id=c.id, extra={"letter": letter})
     return steps

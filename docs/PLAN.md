@@ -98,7 +98,7 @@ class AudioIn(Protocol):
 ### M3 `zozobox/printer/`
 ```python
 WIDTH_PX = 696  # 62 mm continuous paper on the QL-800 at 300 dpi
-def render_letter_card(letter: str, words: list[str], drawing: Image | None) -> Image
+def render_letter_card(letter: str, words: list[str], drawings: Sequence[Image | None] = ()) -> Image
 def render_weather_card(summary: str, icon: str, hi_c: float, lo_c: float) -> Image
 def render_mood_card(mood: str | None) -> Image      # None = all four faces
 def render_coloring_page(art: Image) -> Image

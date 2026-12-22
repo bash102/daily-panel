@@ -1,6 +1,8 @@
 import math
 
 import pytest
+
+from zozobox.config import LETTER_CARD_WORDS
 from PIL import Image, ImageDraw
 
 from zozobox.printer import (
@@ -50,31 +52,43 @@ def sample_art(mode="RGB", size=(800, 600)):
 
 
 def test_letter_card_basic():
-    img = render_letter_card("b", ["ball", "bear"], None)
+    img = render_letter_card("b", ["ball", "bear"])
     check_card(img)
 
 
 def test_letter_card_with_drawing_is_taller():
-    a = render_letter_card("B", ["ball"], None)
-    b = render_letter_card("B", ["ball"], sample_art())
+    a = render_letter_card("B", ["ball"])
+    b = render_letter_card("B", ["ball"], [sample_art()])
     check_card(b)
     assert b.height > a.height + 200
 
 
+def test_letter_card_draws_each_word_full_width():
+    one = render_letter_card("B", ["ball", "bear"], [sample_art()])
+    two = render_letter_card("B", ["ball", "bear"], [sample_art(), sample_art()])
+    check_card(two)
+    assert two.height > one.height + 200
+    # The 800x600 drawing is wider than tall, so it spans the inner width.
+    art = render.line_art(sample_art(), max_h=render.INNER)
+    assert art.width == render.INNER
+    # A missing drawing (None) just leaves that word without one.
+    assert render_letter_card("B", ["ball", "bear"], [None, sample_art()]).height == one.height
+
+
 def test_letter_card_no_words():
-    check_card(render_letter_card("z", [], None))
+    check_card(render_letter_card("z", []))
 
 
 def test_letter_card_caps_words_and_skips_blank():
-    many = render_letter_card("a", ["apple", "ant", "alligator", "axe", "arm"], None)
-    three = render_letter_card("a", ["apple", "ant", "alligator"], None)
-    assert many.height == three.height
-    assert render_letter_card("a", ["", "  ", "apple"], None).height == render_letter_card("a", ["apple"], None).height
+    many = render_letter_card("a", ["apple", "ant", "alligator", "axe", "arm"])
+    shown = render_letter_card("a", ["apple", "ant"][:LETTER_CARD_WORDS])
+    assert many.height == shown.height
+    assert render_letter_card("a", ["", "  ", "apple"]).height == render_letter_card("a", ["apple"]).height
 
 
 @pytest.mark.parametrize("letter", ["W", "m", "i"])
 def test_letter_glyph_fits_width(letter):
-    img = render_letter_card(letter, ["word"], None)
+    img = render_letter_card(letter, ["word"])
     # Wide letters must not be clipped: the outermost columns stay blank.
     g = img.convert("L")
     assert min(g.crop((0, 0, 4, img.height)).tobytes()) == 255
@@ -84,17 +98,17 @@ def test_letter_glyph_fits_width(letter):
 @pytest.mark.parametrize("bad", ["", "ab", "1", " ", None, "?"])
 def test_letter_card_rejects_bad_letter(bad):
     with pytest.raises(ValueError):
-        render_letter_card(bad, ["x"], None)
+        render_letter_card(bad, ["x"])
 
 
 def test_letter_is_hollow_for_coloring():
     # Outlined glyph: the card's top half has far less ink than a solid glyph would.
-    img = render_letter_card("O", [], None)
+    img = render_letter_card("O", [])
     assert ink(img) < 0.25
 
 
 def test_long_word_shrinks_to_fit():
-    img = render_letter_card("s", ["supercalifragilisticexpialidocious"], None)
+    img = render_letter_card("s", ["supercalifragilisticexpialidocious"])
     check_card(img)
 
 
@@ -288,7 +302,7 @@ def test_font_fallback_when_dejavu_missing(monkeypatch):
     try:
         f = render.font(80)
         assert f is not None
-        check_card(render_letter_card("c", ["cat"], None))
+        check_card(render_letter_card("c", ["cat"]))
     finally:
         render.font.cache_clear()
 

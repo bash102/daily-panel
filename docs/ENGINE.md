@@ -71,7 +71,7 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 - Printer failure (`PrinterError` or any render or print exception): the item is not marked printed, an `error` event `print_failed` is logged, `printer_sleepy` plays, and nothing is archived.
 
 **Per item:**
-- Letter: intro → for each word, its prompt + `repeat_pause_s` pause → a random available `praise_*` → `here_is_your_card` → `render_letter_card(letter, words, drawing)`.
+- Letter: intro → for each word, its prompt + `repeat_pause_s` pause → a random available `praise_*` → `here_is_your_card` → `render_letter_card(letter, words, drawings)`: the first `LETTER_CARD_WORDS` (2) words, each under its own `drawing_<i>` (an item with only the older single `drawing` uses it for the first word).
 - Weather: summary audio → `here_is_your_card` → `render_weather_card(...)`.
 - Coloring: intro → `here_is_your_card` → `render_coloring_page(art, title)`.
 - Mood: `ask_mood` → record (≤ `mood_record_s`), then branch on the result:
@@ -136,7 +136,7 @@ All items must be servable (`safety=passed`, approval `approved` or `auto`). The
 | kind | `media` keys | `meta` keys | notes |
 |---|---|---|---|
 | `story` | `chunk_0`, `chunk_1`, … (natural sort), **or** any keys listed in order in `meta.chunks`, **or** a single `audio` | `chunks` (optional list of media keys), `title` (optional) | ~60 s total. One chunk is one skip unit (about 10–20 s each). No playable chunk counts as no story. |
-| `letter` | `intro` (announce the letter: "Today's letter is B!"), `word_<i>` for each word, by its index in `meta.words` ("B… ball! Can you say ball?"), `drawing` (optional PNG/JPEG line art for the card) | `letter` (**required**: one alphabetic character), `words` (list; the card shows the first 3) | Without a valid `letter` the item counts as missing. The praise after the words comes from the fixed phrases. |
+| `letter` | `intro` (announce the letter: "Today's letter is B!"), `word_<i>` for each word, by its index in `meta.words` ("B… ball! Can you say ball?"), `drawing_<i>` (optional PNG/JPEG line art for word i on the card; older items have one `drawing` for the first word) | `letter` (**required**: one alphabetic character), `words` (list; the card shows the first 2, each under its drawing) | Without a valid `letter` the item counts as missing. The praise after the words comes from the fixed phrases. |
 | `weather` | `audio` (spoken summary) | `summary` (text printed on the card), `icon` (`sunny`, `partly_cloudy`, `cloudy`, `rain`, `snow`, `storm`, `fog`, `wind`, or a synonym `normalize_icon` knows), `hi_c`, `lo_c` (numbers, °C) | `for_date` = the day it is for (the store defaults it). |
 | `coloring` | `art` (**required** image; thick black lines on white), `intro` (spoken intro) | `title` (optional, printed above the art) | Unreadable or missing `art` counts as missing. |
 | `phrase` | `audio` | `key` = the phrase name | Fixed TTS phrases, cached permanently. Read through `StorePhraseBook` (with a `DirPhraseBook` of bundled files as fallback). |

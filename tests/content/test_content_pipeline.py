@@ -71,7 +71,8 @@ def test_nightly_generates_all_items_in_contract_shape(pipeline, store, claude, 
     letter = servable(store, "letter")
     assert letter.meta["letter"] == "A"  # no previous letters: start of the cycle
     assert letter.meta["words"][:3] == ["apple", "ant", "alligator"]
-    assert set(letter.media) == {"intro", "word_0", "word_1", "word_2", "word_3", "drawing"}
+    assert set(letter.media) == {"intro", "word_0", "word_1", "word_2", "word_3",
+                                 "drawing_0", "drawing_1"}
 
     w = servable(store, "weather")
     assert w.for_date == store.weather_day()
@@ -97,10 +98,14 @@ def test_letter_item_shape(b_letter, store, media):
     it = store.content.list("letter", limit=1)[0]
     assert it.meta["letter"] == "B"
     assert it.meta["words"] == ["ball", "bear", "banana", "boat"]
-    assert set(it.media) == {"intro", "word_0", "word_1", "word_2", "word_3", "drawing"}
+    assert set(it.media) == {"intro", "word_0", "word_1", "word_2", "word_3",
+                             "drawing_0", "drawing_1"}
     assert "Today's letter is B! B says buh!" in media.tts_texts
     assert "B... ball! Can you say ball?" in media.tts_texts
+    # One drawing per printed word, and only those.
     assert any("a ball" in p for p in media.image_prompts)
+    assert any("a bear" in p for p in media.image_prompts)
+    assert not any("a banana" in p for p in media.image_prompts)
 
 
 def test_after_auto_approval_items_are_servable(store, pipeline):
@@ -317,12 +322,14 @@ def test_coloring_all_images_rejected_falls_back(store, clients, clock):
 
 
 def test_letter_drawing_rejected_keeps_letter_without_drawing(b_letter, store, clients, clock):
+    # Both tries of the first word's drawing fail review; the second word's passes.
     clients.claude = FakeClaude(responder({"letter_image_review": [FAIL, FAIL]}))
     p = Pipeline(store, clients, clock)
     assert p.job_letter() == "generated"
     it = [i for i in store.content.list("letter") if i.safety is Safety.PASSED
           and i.meta.get("source") == "generated"][0]
-    assert "drawing" not in it.media and it.meta["letter"] == "B"
+    assert "drawing_0" not in it.media and "drawing_1" in it.media
+    assert it.meta["letter"] == "B"
     assert len(events(store, SAFETY_FAILED)) == 2
 
 
@@ -334,7 +341,8 @@ def test_letter_bad_words_fall_back_to_bundled(store, clients, clock):
     assert p.job_letter() == "fallback"
     it = [i for i in store.content.list("letter") if i.meta.get("source") == "evergreen"][0]
     assert it.meta["letter"] == "A" and it.meta["words"] == list(eg.LETTER_WORDS["A"])
-    assert {"intro", "word_0", "word_1", "word_2"} == set(it.media)
+    # The evergreen drawings made at bootstrap are copied with the audio.
+    assert {"intro", "word_0", "word_1", "word_2", "drawing_0", "drawing_1"} == set(it.media)
 
 
 def test_weather_falls_back_to_template(store, clients, clock):
@@ -697,6 +705,42 @@ def test_phrase_texts_cover_engine_phrases():
     assert all(0 < len(t.split()) <= 15 for t in eg.PHRASE_TEXTS.values())
 
 
+def test_bootstrap_draws_evergreen_letters_once(store, clients, clock, media):
+    p = Pipeline(store, clients, clock)
+    p.bootstrap_evergreen()
+    for L, words in eg.LETTER_WORDS.items():
+        rels = p.eg_letter_drawings(L)
+        assert list(rels) == [f"drawing_{i}" for i in range(min(len(words), 2))]
+        assert all(store.media_exists(r) for r in rels.values()), L
+        assert any(f"a {words[:2][-1]}" in q for q in media.image_prompts)
+    n = len(media.image_prompts)
+    p.bootstrap_evergreen()
+    assert len(media.image_prompts) == n  # existing drawings are kept
+
+
+def test_changed_evergreen_words_get_fresh_audio_and_drawings(store, clients, clock, media,
+                                                              monkeypatch):
+    p = Pipeline(store, clients, clock)
+    p.bootstrap_evergreen()
+    old_clip = p.eg_letter_media("U")["word_1"]
+    monkeypatch.setitem(eg.LETTER_WORDS, "U", ("umbrella", "unicycle"))
+    p.bootstrap_evergreen()
+    media_now = p.eg_letter_media("U")
+    assert media_now["word_1"] != old_clip and store.media_exists(media_now["word_1"])
+    assert media_now["word_0"] == p.eg_letter_media("U")["word_0"]  # unchanged word kept
+    assert store.media_exists(p.eg_letter_drawings("U")["drawing_1"])
+    assert any("a unicycle" in q for q in media.image_prompts)
+
+
+def test_evergreen_letter_drawing_rejected_keeps_letter_ready(store, clients, clock):
+    clients.claude = FakeClaude(responder({"evergreen_letter_image_review": [FAIL, FAIL]}))
+    p = Pipeline(store, clients, clock)
+    out = p.bootstrap_evergreen()
+    assert out["letter:A"] == "ready"
+    assert not store.media_exists(p.eg_letter_drawings("A")["drawing_0"])
+    assert p.status()["evergreen_ready"]["letter"] == 26
+
+
 def test_evergreen_image_rejected_is_not_ready(store, clients, clock):
     clients.claude = FakeClaude(responder({"evergreen_coloring_image_review": [FAIL, FAIL]}))
     p = Pipeline(store, clients, clock)
@@ -717,7 +761,7 @@ def test_choose_letter_cycles_and_avoids_recent(store, pipeline):
     assert pipeline.choose_letter() == "B"
 
 
-def test_letter_x_accepts_two_words(store, clients, clock):
+def test_letter_x_needs_fewer_words(store, clients, clock):
     for L in "ABCDEFGHIJKLMNOPQRSTUVW":
         it = store.content.add("letter", meta={"letter": L, "words": ["w"]}, safety="passed")
         store.content.mark_served(it.id)
@@ -729,15 +773,16 @@ def test_letter_x_accepts_two_words(store, clients, clock):
     assert [c.purpose for c in clients.claude.calls].count("letter_words") == 1
     it = store.content.list("letter", limit=1)[0]
     assert it.meta["letter"] == "X" and it.meta["words"] == ["xylophone", "x-ray"]
-    assert "Pick 2 to 4 words" in clients.claude.calls[0].text()
+    assert "(1 is fine: few familiar words start with X" in clients.claude.calls[0].text()
     assert events(store, CONTENT_ERROR) == []
 
 
 def test_min_words_per_letter():
-    assert Pipeline.min_words("x") == 2 and Pipeline.min_words("B") == 3
-    assert Pipeline.parse_words("x", {"words": ["xylophone", "x-ray"]}) == ["xylophone", "x-ray"]
+    assert Pipeline.min_words("x") == 1 and Pipeline.min_words("B") == 3
+    assert Pipeline.min_words("u") == 2 and Pipeline.min_words("z") == 2
+    assert Pipeline.parse_words("x", {"words": ["xylophone"]}) == ["xylophone"]
     with pytest.raises(GenerationError):
-        Pipeline.parse_words("x", {"words": ["xylophone"]})
+        Pipeline.parse_words("x", {"words": []})
     with pytest.raises(GenerationError):
         Pipeline.parse_words("b", {"words": ["ball", "bear"]})
     # every bundled evergreen letter meets its own minimum

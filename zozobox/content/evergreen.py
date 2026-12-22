@@ -143,7 +143,8 @@ LETTER_SOUNDS: dict[str, str] = {
     "V": "vvv", "W": "wuh", "X": "ks", "Y": "yuh", "Z": "zzz",
 }
 
-# Hand-picked, concrete, drawable, cheerful words (first is the drawing).
+# Hand-picked, concrete, drawable, cheerful words. The first two are drawn and
+# printed (config.LETTER_CARD_WORDS); the voice says them all.
 LETTER_WORDS: dict[str, tuple[str, ...]] = {
     "A": ("apple", "ant", "alligator"),
     "B": ("ball", "bear", "banana", "boat"),
@@ -165,12 +166,12 @@ LETTER_WORDS: dict[str, tuple[str, ...]] = {
     "R": ("rabbit", "rainbow", "rocket"),
     "S": ("sun", "sock", "star"),
     "T": ("tree", "truck", "turtle"),
-    "U": ("umbrella", "up", "unicorn"),
+    "U": ("umbrella", "unicorn"),
     "V": ("van", "violin", "vase"),
     "W": ("whale", "wagon", "water"),
-    "X": ("xylophone", "x-ray"),
+    "X": ("xylophone",),  # x-ray drew skeletons, which the image review rejects
     "Y": ("yo-yo", "yak", "yogurt"),
-    "Z": ("zebra", "zoo", "zipper"),
+    "Z": ("zebra", "zipper"),
 }
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"

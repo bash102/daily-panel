@@ -86,7 +86,7 @@ def test_card(kind: str):
     d.ellipse((350, 220, 400, 270), fill=0)
     d.arc((180, 260, 420, 440), 20, 160, fill=0, width=14)
     if kind == "letter":
-        return render_letter_card("B", ["ball", "bear", "bus"], art)
+        return render_letter_card("B", ["ball", "bear"], [art, art])
     if kind == "weather":
         return render_weather_card("Sunny and cold. Wear your jacket!", "sunny", 8, -2)
     if kind == "mood":

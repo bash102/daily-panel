@@ -232,7 +232,7 @@ def test_real_convert_produces_raster_bytes():
         card(),
         render_mood_card(None),
         render_weather_card("Rain", "rain", 10, 5),
-        render_letter_card("b", ["ball"], None),
+        render_letter_card("b", ["ball"]),
         render_coloring_page(Image.new("RGB", (400, 300), "white")),
     ):
         data = p.instructions(img)

@@ -197,6 +197,34 @@ def test_switch_during_print_keeps_bookkeeping(box):
     assert box.store.daily.print_item == "letter"  # abandoned: next press replays audio only
 
 
+def test_letter_prints_a_drawing_per_word_and_old_single_drawing(box):
+    bare = box.add_letter("B", ("ball", "bear"), drawing=False, tag="bare")
+    box.press(Role.PRINT)
+    box.step_through()
+    h_bare = box.printer.images[-1].height
+
+    box.clock.set_local(2026, 3, 11, 7, 30)  # next day: letter again
+    old = box.add_letter("C", ("cat", "cup"), drawing=True, tag="old")  # pre-change "drawing"
+    box.tick()
+    box.press(Role.PRINT)
+    box.step_through()
+    h_old = box.printer.images[-1].height
+
+    box.clock.set_local(2026, 3, 12, 7, 30)
+    new = box.add_letter("D", ("duck", "dog"), drawing=False, tag="new")
+    png = box.store.media_path(old.media["drawing"]).read_bytes()
+    box.store.content.set_media(new.id, {**new.media,
+                                         "drawing_0": box.media("letter/new/drawing_0.png", png),
+                                         "drawing_1": box.media("letter/new/drawing_1.png", png)})
+    box.tick()
+    box.press(Role.PRINT)
+    box.step_through()
+    h_new = box.printer.images[-1].height
+
+    assert [e.payload["letter"] for e in box.events("print")] == ["B", "C", "D"]
+    assert h_bare < h_old < h_new  # one drawing, then one per word
+
+
 def test_unapproved_content_is_not_served(box):
     box.store.content.add(Kind.LETTER, media={"intro": box.media("x/intro.wav")},
                           meta={"letter": "Q", "words": []}, safety="passed", approval="pending")
