@@ -14,6 +14,9 @@ pi = [
   "gpiozero>=2.0",
   "lgpio",
   "adafruit-blinka",
+  # Blinka rejects Debian's gpiod 2.2.0 unless a 3 s dpkg-query succeeds, which it
+  # does not on a cold boot of the Pi 3; the failure is cached and the LEDs stay off.
+  "gpiod>=2.2.2,<3",
   "adafruit-circuitpython-pca9685",
   "brother_ql==0.9.4",
   "pyusb",
