@@ -257,7 +257,7 @@ def test_dir_soundboard(tmp_path):
     assert DirSoundboard(tmp_path / "missing").clips() == []
 
 
-def test_grandma_message_led_cleared_by_hearing(box):
+def test_message_led_cleared_by_hearing(box):
     box.add_caller_message()
     box.refresh()
     assert box.led(Role.MESSAGES) is LedState.BRIGHT

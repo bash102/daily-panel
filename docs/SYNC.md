@@ -142,7 +142,7 @@ Each pass:
    - Then the client claims outbox batches:
    - File items are sent with `PUT` as raw bytes, with the item's `content_type`, or a type guessed from the file name.
    - JSON records are sent with `PUT` as JSON (`application/json`).
-   - A 2xx answer normally means `mark_done`. Withhold commands also require the matching key, `ok: true`, `applied: true` and `result: "withheld"`. Missing confirmation leaves the request queued for retry.
+   - A 2xx answer normally means `mark_done`. Withhold commands also require the matching key, `ok: true`, `applied: true` and `result: "withheld"`. "New" commands require `applied: true`, with any `result`: a worker from before the rename stores the new key without applying it. Without that confirmation the command stays queued: a withhold is sent again on the next pass, a "new" after the normal backoff.
    - When the box is offline, only the item that was actually tried is marked failed. The rest of the batch goes back to the queue, due now, with its attempt count unchanged, and the pass skips its remaining network steps.
    - A 401/403 stops the batch the same way.
    - A file that no longer exists locally is closed out with a warning, because it can never upload.

@@ -247,23 +247,51 @@ describe("caller messages", () => {
 describe("old names from a box that has not upgraded", () => {
   const at = "2026-11-25T12:00:00.000Z";
 
-  it("old and new message paths return the same rows", async () => {
-    await w.deps.repo.insertCallerMessage(
-      { id: "RE1", key: "recordings/allowed_callers/x/RE1.wav", recorded_at: at, duration_s: 10, call_sid: "CA" },
-      at,
-    );
+  const listed = async (path: string) => (await call(apiRequest("GET", path))).json();
+  const store = async (id: string, key: string, text: string) => {
+    await w.r2.put(key, text, { httpMetadata: { contentType: "audio/wav" } });
+    await w.deps.repo.insertCallerMessage({ id, key, recorded_at: at, duration_s: 10, call_sid: "CA" }, at);
+  };
+
+  it("old and new child message paths return the same rows", async () => {
     await w.deps.repo.registerChildMessage(
       { rec_id: "r1", media_key: "recordings/child_user/x/a.wav", recorded_at: at, duration_s: 5 },
       at,
     );
-    for (const [oldPath, newPath] of [
-      ["/api/grandma/messages", "/api/allowed_callers/messages"],
-      ["/api/zozo/messages", "/api/child_user/messages"],
-    ] as const) {
-      const rows = await (await call(apiRequest("GET", oldPath))).json();
-      expect(rows, oldPath).toHaveLength(1);
-      expect(await (await call(apiRequest("GET", newPath))).json(), newPath).toEqual(rows);
+    const rows = await listed("/api/zozo/messages");
+    expect(rows).toHaveLength(1);
+    expect(await listed("/api/child_user/messages")).toEqual(rows);
+  });
+
+  it("a new caller message is listed on the old path with an old key that downloads", async () => {
+    await store("RE1", "recordings/allowed_callers/x/RE1.wav", "new bytes");
+    const row = { id: "RE1", recorded_at: at, duration_s: 10 };
+    expect(await listed("/api/grandma/messages")).toEqual([{ ...row, key: "recordings/grandma/x/RE1.wav" }]);
+    expect(await listed("/api/allowed_callers/messages")).toEqual([
+      { ...row, key: "recordings/allowed_callers/x/RE1.wav" },
+    ]);
+    const got = await call(apiRequest("GET", "/api/objects/recordings/grandma/x/RE1.wav"));
+    expect(got.status).toBe(200);
+    expect(got.headers.get("content-type")).toBe("audio/wav");
+    expect(await got.text()).toBe("new bytes");
+    const head = await call(apiRequest("HEAD", "/api/objects/recordings/grandma/x/RE1.wav"));
+    expect([head.status, head.headers.get("content-length")]).toEqual([200, "9"]);
+  });
+
+  it("a caller message really stored under the old prefix is still served", async () => {
+    await store("RE0", "recordings/grandma/x/RE0.wav", "old bytes");
+    await w.r2.put("recordings/allowed_callers/x/RE0.wav", "other bytes");
+    for (const path of ["/api/grandma/messages", "/api/allowed_callers/messages"]) {
+      expect(await listed(path), path).toMatchObject([{ key: "recordings/grandma/x/RE0.wav" }]);
     }
+    const got = await call(apiRequest("GET", "/api/objects/recordings/grandma/x/RE0.wav"));
+    expect(await got.text()).toBe("old bytes");
+  });
+
+  it("an old caller key missing in both places is 404, and writing one is refused", async () => {
+    const path = "/api/objects/recordings/grandma/x/RE9.wav";
+    expect((await call(apiRequest("GET", path))).status).toBe(404);
+    expect((await call(apiRequest("PUT", path, "x"))).status).toBe(400);
   });
 
   it("old control keys still apply", async () => {

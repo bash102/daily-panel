@@ -2,7 +2,7 @@
 
 /** Prefixes the Pi may write (PUT /api/objects/<key>). */
 export const PUT_PREFIXES: readonly string[] = [
-  "recordings/zozo/", // old name: remove with the PIN code
+  "recordings/zozo/", // old name: stop writing it with the PIN code, but keep it in GET_PREFIXES: old rows use it
   "recordings/child_user/",
   "prints/",
   "mood/",
@@ -16,7 +16,7 @@ export const PUT_PREFIXES: readonly string[] = [
 /** Prefixes the Pi may read (GET /api/objects/<key>): its own plus callers' messages. */
 export const GET_PREFIXES: readonly string[] = [
   ...PUT_PREFIXES,
-  "recordings/grandma/", // old name: remove with the PIN code
+  "recordings/grandma/", // old name, keep: old rows use it
   "recordings/allowed_callers/",
 ];
 

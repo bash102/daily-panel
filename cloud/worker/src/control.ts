@@ -16,7 +16,10 @@ function obj(v: unknown): Record<string, unknown> {
   return v as Record<string, unknown>;
 }
 
-/** Same rules as the Pi (zozobox.store.settings). A box from before the setting sends none. */
+/**
+ * Same limits as the Pi (zozobox.store.settings), which also normalizes to NFC
+ * and collapses spaces before sending. A box from before the setting sends none.
+ */
 function parseChildName(v: unknown): string {
   if (v === undefined) return DEFAULT_CONFIG.child_name;
   const name = typeof v === "string" ? v.trim() : "";
@@ -61,7 +64,7 @@ export function validateControl(key: string, body: unknown): void {
   if (o.action !== "new") throw new ControlError('action must be "new"');
   const childPrefixes = [
     "recordings/child_user/",
-    "recordings/zozo/", // old name: remove with the PIN code
+    "recordings/zozo/", // old name, keep: old rows use it
   ];
   if (typeof o.media_key !== "string" || !canGet(o.media_key) || !hasPrefix(o.media_key, childPrefixes)) {
     throw new ControlError("media_key must be a key under recordings/child_user/");

@@ -376,6 +376,10 @@ class SyncClient:
                             and ack.get("key") == item.remote_key and ack.get("applied") is True
                             and ack.get("result") == "withheld"):
                         raise CloudError("Worker did not confirm withholding")
+                elif _is_new_command(item.remote_key):
+                    # A worker from before the rename stores the key without applying it.
+                    if not (isinstance(ack, dict) and ack.get("applied") is True):
+                        raise CloudError("Worker did not apply the new message command")
             self.store.outbox.mark_done(item.id)
             rep.uploaded += 1
             return True

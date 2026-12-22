@@ -16,6 +16,9 @@ import type { Deps } from "./deps";
 import { canGet, canPut } from "./keys";
 import { iso, parseIso } from "./time";
 
+const CALLER_PREFIX = "recordings/allowed_callers/";
+const OLD_CALLER_PREFIX = "recordings/grandma/";
+
 export const MAX_OBJECT_BYTES = 50 * 1024 * 1024;
 
 export function json(data: unknown, status = 200): Response {
@@ -57,7 +60,11 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
     }
     if (req.method === "GET" || req.method === "HEAD") {
       if (key === null || !canGet(key)) return err(400, "bad key");
-      const obj = await d.archive.get(key);
+      let obj = await d.archive.get(key);
+      // old name: remove with the PIN code
+      if (!obj && key.startsWith(OLD_CALLER_PREFIX)) {
+        obj = await d.archive.get(CALLER_PREFIX + key.slice(OLD_CALLER_PREFIX.length));
+      }
       if (!obj) return err(404, "not found");
       return new Response(req.method === "HEAD" ? null : obj.body, {
         headers: {
@@ -83,7 +90,13 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
     }
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? "50") || 50, 1), 200);
     const rows = await d.repo.callerMessagesSince(since, limit);
-    return json(rows.map((r) => ({ id: r.id, key: r.key, recorded_at: r.recorded_at, duration_s: r.duration_s })));
+    // old name: remove with the PIN code. An old box skips keys under the new prefix for good.
+    const oldPath = path === "/api/grandma/messages";
+    const keyFor = (key: string) =>
+      oldPath && key.startsWith(CALLER_PREFIX) ? OLD_CALLER_PREFIX + key.slice(CALLER_PREFIX.length) : key;
+    return json(
+      rows.map((r) => ({ id: r.id, key: keyFor(r.key), recorded_at: r.recorded_at, duration_s: r.duration_s })),
+    );
   }
 
   if (path === "/api/child_user/messages" || path === "/api/zozo/messages") {

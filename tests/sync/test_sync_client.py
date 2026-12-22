@@ -343,14 +343,14 @@ def test_new_grandma_message_supersedes_the_heard_one(client, cloud, store):
     assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
 
 
-def test_grandma_paging(make_client, cloud, store):
+def test_caller_paging(make_client, cloud, store):
     for i in range(5):
         cloud.add_caller(f"RE{i}", b"x", f"2026-11-25T1{i}:00:00.000Z")
     rep = make_client(caller_page=2).run_once()
     assert rep.imported == [f"RE{i}" for i in range(5)]
 
 
-def test_grandma_download_failure_keeps_watermark(client, cloud, store):
+def test_caller_download_failure_keeps_watermark(client, cloud, store):
     cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
     cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z")
     del cloud.objects["recordings/allowed_callers/2026/11/25/RE2.wav"]
@@ -385,7 +385,7 @@ def test_no_normalizer_stores_raw(make_client, cloud, store):
     assert store.media_path(store.recordings.get("RE1").media).read_bytes() == b"raw"
 
 
-def test_grandma_messages_already_in_the_store_are_skipped(client, cloud, store):
+def test_caller_messages_already_in_the_store_are_skipped(client, cloud, store):
     cloud.add_caller("RE1", b"x", "2026-11-25T12:00:00.000Z")
     client.run_once()
     (store.data_dir / STATE_FILE).unlink()  # lost state: re-lists everything
@@ -453,7 +453,7 @@ def test_empty_grandma_download_is_skipped_after_retries(client, cloud, store):
     assert reps[-1].caller_skipped == ["RE1"] and reps[-1].imported == ["RE2"]
 
 
-def test_grandma_server_errors_are_retried_forever(client, cloud, store):
+def test_caller_server_errors_are_retried_forever(client, cloud, store):
     cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
     real = client.api.get_object
 
@@ -623,6 +623,37 @@ def test_unconfirmed_withhold_stays_queued(client, cloud, store, monkeypatch):
         assert any("withhold" in e for e in rep.errors)  # visible on the Sync card
     assert client.run_once().ok
     assert cloud.child[rec.id].status == "withheld"
+    assert store.outbox.stats().pending == 0
+
+
+def test_unapplied_new_command_stays_queued(client, cloud, store, clock, monkeypatch):
+    """A worker from before the rename stores control/child_user/ without applying it."""
+    client.run_once()
+
+    def old_worker(key, record):
+        return {"ok": True, "key": key, "applied": False}
+
+    rec = save_zozo_take(store)
+    with monkeypatch.context() as m:
+        m.setattr(client.api, "put_json", old_worker)
+        assert client.run_once().failed == 1
+    [item] = store.outbox.pending()
+    assert item.remote_key == f"control/child_user/{rec.id}.json" and item.attempts == 1
+    client.run_once()
+    assert rec.id not in cloud.child  # normal backoff, unlike a withhold
+    clock.advance(seconds=31)
+    assert client.run_once().uploaded == 1
+    assert cloud.child[rec.id].status == "pending"
+    assert store.outbox.stats().pending == 0
+
+
+@pytest.mark.parametrize("result", ["registered", "superseded", "exists", "withheld"])
+def test_every_worker_answer_to_a_new_command_finishes_it(client, store, monkeypatch, result):
+    client.run_once()
+    save_zozo_take(store)
+    monkeypatch.setattr(client.api, "put_json", lambda key, record: {
+        "ok": True, "key": key, "applied": True, "result": result})
+    assert client.run_once().failed == 0
     assert store.outbox.stats().pending == 0
 
 
