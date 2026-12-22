@@ -32,6 +32,29 @@ describe("findCaller", () => {
     expect(findCaller(LINE, "+442071838750")).toEqual(BO);
   });
 
+  const listed = (number: string): PhoneLine => ({ callers: [{ ...JO, number }], reply_contact: null });
+
+  it("never matches a foreign number to a US one with the same ten digits", () => {
+    expect(findCaller(listed("+13225551234"), "+3225551234")).toBeNull();
+    expect(findCaller(listed("+3225551234"), "+13225551234")).toBeNull();
+    expect(findCaller(listed("+3225551234"), "+3225551234")).not.toBeNull();
+  });
+
+  it("matches a secret stored with punctuation or without a country code", () => {
+    for (const number of ["+1 (555) 123-4567", "(+1) 555-123-4567", "(555) 123-4567", "1 555 123 4567"]) {
+      expect(findCaller(listed(number), "+15551234567"), number).not.toBeNull();
+      expect(findCaller(listed(number), "+15551234568"), number).toBeNull();
+    }
+  });
+
+  it("an empty listed number matches nobody", () => {
+    for (const number of ["", " ", "+"]) {
+      for (const from of ["", "+", "anonymous", "+15551234567"]) {
+        expect(findCaller(listed(number), from), `${number}|${from}`).toBeNull();
+      }
+    }
+  });
+
   it("matches nobody for hidden and unlisted numbers", () => {
     for (const from of ["", "anonymous", "+266696687", "+15559999999"]) {
       expect(findCaller(LINE, from), from).toBeNull();
