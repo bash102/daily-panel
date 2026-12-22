@@ -33,30 +33,41 @@ def _key(name: str) -> str:
     return " ".join(unicodedata.normalize("NFC", name).split()).replace("\u2019", "'")
 
 
+def _name_forms(name: str) -> str:
+    """A regex for `name` (a key) as typed or with more capitals, never fewer:
+    "priya" also matches "Priya" and "PRIYA", but "Bear" does not match "bear"."""
+
+    def char(c: str) -> str:
+        if c == " ":
+            return r"\s+"
+        if c == "'":
+            return "['\u2019]"
+        return "(?:" + "|".join(re.escape(form) for form in dict.fromkeys((c, c.upper()))) + ")"
+
+    return "".join(map(char, name))
+
+
 def _name_pattern(names: list[str]) -> re.Pattern[str]:
-    """Any of `names` (keys) as a whole word, with an article or possessive before
-    it and a possessive 's after it. Only the article ignores case."""
-    longest_first = sorted(names, key=len, reverse=True)
-    alternatives = "|".join(
-        r"\s+".join(re.escape(word) for word in name.split()).replace("'", "['\u2019]")
-        for name in longest_first
-    )
+    """Any form of `names` (keys) as a whole word, with an article or possessive
+    before it and a possessive 's after it."""
+    alternatives = "|".join(map(_name_forms, sorted(names, key=len, reverse=True)))
     # Not \b: names can start or end with punctuation. "_" counts as punctuation.
     # The article is lazy so that a name such as "The Bun" is matched whole.
     return re.compile(
         r"(?<![^\W_])(?:(?i:a|an|the|his|her|their|my)\s+)??"
-        rf"(?P<name>{alternatives})(?P<s>['\u2019]s)?(?![^\W_])"
+        rf"(?P<name>{alternatives})(?P<s>['\u2019][sS])?(?![^\W_])"
     )
 
 
 def _is_everyday_word(name: str, what: str) -> bool:
     """A lowercase name found in its own description ("blanket", "a soft blue
     blanket") is an ordinary word, not a private name."""
-    return name.islower() and bool(_name_pattern([name]).search(what))
+    return name.islower() and any(
+        _key(m["name"]) == name for m in _name_pattern([name]).finditer(what))
 
 
 def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
-    """`subject` with no saved caregiver or comfort-thing name left in it,
+    """`subject` with no saved caregiver or comfort-thing name (see `_name_forms`) in it,
     apart from comfort things named with an everyday word (see `_is_everyday_word`).
 
     If `comfort_thing` is a saved one, its description replaces the whole subject.
@@ -73,10 +84,13 @@ def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
 
     def replace_names(text: str, descriptions: dict[str, str]) -> str:
         def replacement(m: re.Match[str]) -> str:
-            key = _key(m["name"])
-            if key in private_things:
-                return descriptions.get(key, SOFT_TOY)
-            return GROWN_UP + (m["s"] or "")
+            found = _key(m["name"])
+            # A name typed exactly like this wins over another name's capitalized form.
+            name = found if found in names else next(
+                n for n in names if re.fullmatch(_name_forms(n), found))
+            if name in private_things:
+                return descriptions.get(name, SOFT_TOY)
+            return GROWN_UP + (m["s"] or "").lower()
 
         return pattern.sub(replacement, unicodedata.normalize("NFC", text))
 

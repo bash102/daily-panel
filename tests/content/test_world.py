@@ -201,3 +201,32 @@ def test_everyday_words_stay_and_names_go(store, caregivers, things, subject, th
     store.settings.caregivers = caregivers
     store.settings.comfort_things = [ComfortThing(*t) for t in things]
     assert image_subject(subject, thing, store.settings) == expected
+
+
+@pytest.mark.parametrize("caregivers, things, subject, expected", [
+    (["priya"], [], "priya, Priya and PRIYA",
+     "a friendly grown-up, a friendly grown-up and a friendly grown-up"),
+    (["priya"], [], "PRIYA'S hat", "a friendly grown-up's hat"),
+    (["nana jo"], [], "Nana Jo and NANA JO", "a friendly grown-up and a friendly grown-up"),
+    (["élodie"], [], "Élodie and E\u0301LODIE", "a friendly grown-up and a friendly grown-up"),
+    (["d'arcy"], [], "D’arcy, D'Arcy and D'ARCY",
+     "a friendly grown-up, a friendly grown-up and a friendly grown-up"),
+    (["nana's friend"], [], "Nana's Friend on a bed", "a friendly grown-up on a bed"),
+    ([], [("Bunny", "a gray rabbit")], "BUNNY on a bed", "a gray rabbit on a bed"),
+    ([], [("lovey", "")], "Lovey on a chair", "a soft toy on a chair"),
+    # fewer capitals than typed: an ordinary word
+    ([], [("Bunny", "a gray rabbit")], "a bunny on a bed", "a bunny on a bed"),
+    ([], [("Big Blue", "a whale")], "a Big blue bed", "a Big blue bed"),
+    # everyday words stay, capitalized or not
+    ([], [("blanket", "a soft blue blanket")], "Blanket on a BLANKET", "Blanket on a BLANKET"),
+    # a lowercase name only capitalized in its description is still private
+    ([], [("bunny", "Bunny the rabbit")], "bunny", "a soft toy the rabbit"),
+    # the exact saved name wins over another name's capitalized form
+    (["rose"], [("Rose", "a pink doll")], "Rose and rose", "a pink doll and a friendly grown-up"),
+    (["Rose"], [("rose", "a pink doll")], "Rose and rose", "a friendly grown-up and a pink doll"),
+    (["rose"], [("ROSE", "a pink doll")], "Rose and ROSE", "a friendly grown-up and a pink doll"),
+])
+def test_capitalized_forms_of_names(store, caregivers, things, subject, expected):
+    store.settings.caregivers = caregivers
+    store.settings.comfort_things = [ComfortThing(*t) for t in things]
+    assert image_subject(subject, "", store.settings) == expected
