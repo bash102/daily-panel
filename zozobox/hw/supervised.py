@@ -130,7 +130,6 @@ class RetryingLedBackend(_Retrying):
             for channel, duty in self._duty.items():
                 inner.set_duty(channel, duty)
             self._restored = True
-            self.last_error = None
         except OSError as e:
             self._bus_error(e)
 
@@ -155,6 +154,7 @@ class RetryingLedBackend(_Retrying):
             try:
                 if self._restored:
                     if not self.inner.asleep():
+                        self.last_error = None
                         return
                     log.warning("%s: the driver lost power; setting it up again", self.name)
                     self._restored = False

@@ -92,8 +92,8 @@ class Pca9685LedBackend:
             dev.write(bytes([PCA9685_MODE2, mode2_value(self._cfg.open_drain, self._cfg.invert)]))
 
     def asleep(self) -> bool:
-        """True when the chip lost power since setup(): it then takes writes
-        without acting on them, and holds its outputs low."""
+        """True after a power-on reset: the chip then takes writes without
+        acting on them, and holds its outputs low."""
         return bool(self._pca.mode1_reg & PCA9685_MODE1_SLEEP)
 
     def set_duty(self, channel: int, duty: int) -> None:

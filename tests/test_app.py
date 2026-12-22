@@ -373,22 +373,34 @@ def test_leds_that_cannot_be_restored_say_why_once(led_box, monkeypatch, caplog,
             a.maintain()
     assert caplog.text.count("Remote I/O error") == 1
     a.maintain()
+    a.maintain()
     chip.lose_power()
     chip.fail_after = 2
     a.maintain()
     assert caplog.text.count("Remote I/O error") == 2
 
 
+def test_each_outage_of_a_silent_led_driver_is_logged_once(led_box, caplog):
+    a, chip = led_box
+    for outage in (1, 2):
+        chip.fail_next = 3
+        for _ in range(4):
+            a.maintain()
+        assert caplog.text.count("Remote I/O error") == outage
+
+
 def test_a_silent_led_driver_is_written_again_on_the_next_frame(led_box):
     a, chip = led_box
+    lit = dict(chip.duty)
     chip.fail_next = 10**9
     a.leds.set_all(LedState.DIM)
     for _ in range(3):
         a.leds.render()
         a.maintain()
+    assert chip.duty == lit
     chip.fail_next = 0
     a.leds.render()
-    assert chip.setups == 0 and len(set(chip.duty.values())) == 1
+    assert chip.setups == 0 and all(chip.duty[c] != lit[c] for c in lit)
     assert not list(a.store.events.query("error", limit=None))
 
 
