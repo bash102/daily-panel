@@ -79,21 +79,25 @@ class Pca9685LedBackend:
         import board  # adafruit-blinka
         from adafruit_pca9685 import PCA9685
 
+        self._cfg = cfg
         self._pca = PCA9685(board.I2C(), address=cfg.i2c_address)
-        self._pca.frequency = cfg.pwm_hz
+        self.setup()
+
+    def setup(self) -> None:
+        self._pca.reset()
+        self._pca.frequency = self._cfg.pwm_hz
         # Open-drain so an "off" pin floats instead of driving 3.3V into a
         # 5V-anode LED (which would glow faintly). Inverted so duty = on-time.
         with self._pca.i2c_device as dev:
-            dev.write(bytes([PCA9685_MODE2, mode2_value(cfg.open_drain, cfg.invert)]))
+            dev.write(bytes([PCA9685_MODE2, mode2_value(self._cfg.open_drain, self._cfg.invert)]))
+
+    def asleep(self) -> bool:
+        """True when the chip lost power since setup(): it then takes writes
+        without acting on them, and holds its outputs low."""
+        return bool(self._pca.mode1_reg & PCA9685_MODE1_SLEEP)
 
     def set_duty(self, channel: int, duty: int) -> None:
         self._pca.channels[channel].duty_cycle = duty
-
-    def check(self) -> None:
-        """Raise OSError if the chip is gone, or was reset: after losing power it
-        sleeps, takes writes without acting on them, and holds its outputs low."""
-        if self._pca.mode1_reg & PCA9685_MODE1_SLEEP:
-            raise OSError("the PCA9685 is asleep; it lost power")
 
     def close(self) -> None:
         for ch in range(16):

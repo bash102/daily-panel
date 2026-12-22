@@ -4,8 +4,7 @@ States: OFF, DIM (available), PULSE_NEW (something new, a gentle pulse),
 PULSE_SLOW (playing), PULSE_FAST (recording), BRIGHT (parent shutdown blink
 and bench). `LedController` renders states to 16-bit duty cycles
 with gamma correction and writes only channels whose duty changed. I2C errors
-that the backend lets through are logged and retried on the next frame rather
-than crashing the box.
+are logged (see WARN_EVERY_S) and retried on the next frame rather than crashing the box.
 """
 
 from __future__ import annotations
@@ -22,6 +21,7 @@ from .config import Btn, LedConfig
 log = logging.getLogger(__name__)
 
 DUTY_MAX = 0xFFFF
+WARN_EVERY_S = 60.0
 
 
 class LedState(str, Enum):
@@ -70,18 +70,34 @@ class FakeLedBackend:
         self.duty: dict[int, int] = {}
         self.writes = 0
         self.fail_next = 0  # simulate I2C errors
+        self.fail_after = 0  # the nth transfer from now fails, once
         self.closed = False
-        self.asleep = False
+        self.sleeping = False
+        self.setups = 0
 
-    def check(self):
-        if self.asleep:
-            raise OSError("asleep")
+    def _transfer(self):
+        self.fail_after -= 1
+        if self.fail_next or self.fail_after == 0:
+            self.fail_next = max(self.fail_next - 1, 0)
+            raise OSError(121, "Remote I/O error")
+
+    def lose_power(self):
+        self.duty.clear()
+        self.sleeping = True
+
+    def asleep(self):
+        self._transfer()
+        return self.sleeping
+
+    def setup(self):
+        self._transfer()
+        self.sleeping = False
+        self.setups += 1
 
     def set_duty(self, channel, duty):
-        if self.fail_next:
-            self.fail_next -= 1
-            raise OSError(121, "Remote I/O error")
-        self.duty[channel] = duty
+        self._transfer()
+        if not self.sleeping:
+            self.duty[channel] = duty
         self.writes += 1
 
     def close(self):
@@ -104,6 +120,7 @@ class LedController:
         now = clock()
         self._state = {b: (LedState.OFF, now) for b in cfg.channels}
         self._written: dict[Btn, int | None] = {b: None for b in cfg.channels}
+        self._warned: float | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.render()
@@ -139,7 +156,9 @@ class LedController:
                 self._written[b] = duty
             except OSError as e:
                 self._written[b] = None  # unknown; force a rewrite next frame
-                log.warning("LED write failed for %s: %s", b.value, e)
+                if self._warned is None or t - self._warned >= WARN_EVERY_S:
+                    self._warned = t
+                    log.warning("LED write failed for %s: %s", b.value, e)
 
     def _run(self) -> None:
         interval = 1.0 / self.cfg.frame_hz

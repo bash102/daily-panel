@@ -310,77 +310,66 @@ def test_buttons_and_leds_are_retried_until_the_hardware_comes_up(tmp_path, monk
 
 @pytest.fixture
 def led_box(tmp_path, monkeypatch):
-    """An app whose LED driver can be unplugged (`chip.up = False`). Every set-up
-    makes a new FakeLedBackend, appended to `chip.made`."""
     import zozobox.hw.pi as pi
 
-    chip = types.SimpleNamespace(up=True, made=[], t=0.0)
-
-    def pca(cfg):
-        if not chip.up:
-            raise ValueError("No I2C device at address: 0x40")
-        chip.made.append(FakeLedBackend())
-        return chip.made[-1]
-
-    monkeypatch.setattr(pi, "Pca9685LedBackend", pca)
-    cfg = cfg_for(tmp_path, hw_retry_s=30)
-    a = App(cfg, clock=lambda: chip.t, start_threads=False,
-            backends=dataclasses.replace(injected(cfg), leds=None)).build()
+    chip = FakeLedBackend()
+    monkeypatch.setattr(pi, "Pca9685LedBackend", lambda cfg: chip)
+    cfg = cfg_for(tmp_path)
+    a = App(cfg, start_threads=False, backends=dataclasses.replace(injected(cfg), leds=None)).build()
+    a.leds.set_all(LedState.BRIGHT)
+    a.leds.render()
     yield a, chip
     a.close()
 
 
-def _kinds(a):
-    return ([e.payload["kind"] for e in a.store.events.query("error", limit=None)],
-            len(list(a.store.events.query("hw_recovered", limit=None))))
-
-
-def test_leds_come_back_after_the_driver_lost_power(led_box, caplog):
+def test_leds_come_back_after_the_driver_lost_power(led_box):
     a, chip = led_box
-    a.leds.set_all(LedState.PULSE_NEW)
-    chip.t = 100.0
-    chip.up, chip.made[0].fail_next = False, 10**9
-    for _ in range(60 * 10):
-        chip.t += 0.1
+    lit = dict(chip.duty)
+    a.maintain()
+    assert chip.setups == 0
+    chip.lose_power()
+    a.leds.render()
+    assert chip.duty == {}
+    a.maintain()
+    assert chip.setups == 1 and chip.duty == lit
+
+
+@pytest.mark.parametrize("errors", range(1, 7))
+def test_a_bus_error_while_the_leds_are_restored_only_costs_a_second(led_box, errors):
+    a, chip = led_box
+    lit = dict(chip.duty)
+    chip.lose_power()
+    chip.fail_after = errors
+    a.maintain()
+    assert chip.duty != lit
+    a.maintain()
+    assert chip.duty == lit and not chip.sleeping
+
+
+def test_a_bus_error_while_the_leds_first_come_up_only_costs_a_second():
+    from zozobox.hw.supervised import RetryingLedBackend
+
+    chip = FakeLedBackend()
+    leds = RetryingLedBackend(lambda: chip)
+    for channel in range(4):
+        leds.set_duty(channel, 9)
+    chip.fail_after = 2
+    assert leds.ensure() and len(chip.duty) == 1
+    leds.check()
+    assert chip.duty == dict.fromkeys(range(4), 9)
+
+
+def test_a_silent_led_driver_is_written_again_on_the_next_frame(led_box):
+    a, chip = led_box
+    chip.fail_next = 10**9
+    a.leds.set_all(LedState.DIM)
+    for _ in range(3):
         a.leds.render()
-        if round(chip.t * 10) % 10 == 0:
-            a.maintain()
-    assert a.health["leds"].startswith("failed")
-    assert _kinds(a) == (["hw_init_failed"], 0)
-    assert len([r for r in caplog.records if "leds" in r.getMessage()]) == 2
-    chip.up = True
-    chip.t += 30
-    a.maintain()
-    assert a.health["leds"] == "ok" and _kinds(a) == (["hw_init_failed"], 1)
-    assert len(chip.made) == 2 and set(chip.made[1].duty) == set(a.cfg.box.leds.channels.values())
-
-
-def test_a_power_blip_between_writes_is_noticed(led_box):
-    """Steady lights write nothing, so no write fails."""
-    a, chip = led_box
-    a.leds.set_all(LedState.DIM)
+        a.maintain()
+    chip.fail_next = 0
     a.leds.render()
-    chip.t = 100.0
-    a.maintain()
-    assert len(chip.made) == 1
-    chip.made[0].asleep = True
-    a.maintain()
-    assert a.health["leds"] == "ok" and _kinds(a) == ([], 1)
-    assert chip.made[1].duty == chip.made[0].duty
-    chip.made[1].asleep = True
-    a.maintain()
-    assert a.health["leds"] == "failed: lost: OSError: asleep (retrying)"
-    chip.t += 30
-    a.maintain()
-    assert a.health["leds"] == "ok" and len(chip.made) == 3
-
-
-def test_one_failed_write_does_not_drop_the_led_driver(led_box):
-    a, chip = led_box
-    a.leds.set_all(LedState.DIM)
-    chip.made[0].fail_next = 1
-    a.leds.render()
-    assert a.retrying["leds"].available and all(chip.made[0].duty.values())
+    assert chip.setups == 0 and len(set(chip.duty.values())) == 1
+    assert not list(a.store.events.query("error", limit=None))
 
 
 def test_the_led_check_never_overlaps_a_write():
@@ -394,8 +383,9 @@ def test_the_led_check_never_overlaps_a_write():
             writing.set()
             finish.wait(5)
 
-        def check(self):
+        def asleep(self):
             checked.set()
+            return False
 
     leds = RetryingLedBackend(Chip)
     assert leds.ensure()

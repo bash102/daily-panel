@@ -12,8 +12,8 @@ Hardware is optional at runtime: a part that fails to initialize is logged
 (journal + an `error` event `hw_init_failed` for the dashboard) and replaced
 by an inert stand-in, so for example a missing printer never stops audio or
 buttons. Buttons and LEDs are retried every `app.hw_retry_s` (a GPIO chip or
-I2C bus that was not ready at boot, or an LED driver that lost power later,
-comes back without a restart), the printer every `app.printer_retry_s`.
+I2C bus that was not ready at boot comes back without a restart), the
+printer every `app.printer_retry_s`.
 
 Parent chord (red + yellow held 5 s, SPEC 3): a network-status chime (two
 beeps = the last sync reached the cloud, one = offline), the LEDs blink,
@@ -142,14 +142,11 @@ class App:
         if backend.ensure():
             self.health[name] = "ok"
         else:
-            self._retry_failed(name, backend)
+            err = backend.last_error or "unknown"  # already logged by the backend
+            self.health[name] = f"failed: {err} (retrying)"
+            self._event(EventType.ERROR, {"kind": HW_INIT_FAILED, "component": name,
+                                          "error": err[:300]})
         return backend
-
-    def _retry_failed(self, name: str, backend: Any) -> None:
-        err = backend.last_error or "unknown"
-        self.health[name] = f"failed: {err} (retrying)"
-        self._event(EventType.ERROR, {"kind": HW_INIT_FAILED, "component": name,
-                                      "error": err[:300]})
 
     def _event(self, type_: str, payload: dict) -> None:
         if self.store is None:
@@ -238,10 +235,13 @@ class App:
             self.printer_supervisor = SupervisedPrinter(
                 brother_factory(cfg.printer), retry_s=cfg.app.printer_retry_s,
                 clock=self.clock, name="QL-800 printer")
-            if self.printer_supervisor.ensure():
-                self.health["printer"] = "ok"
+            if not self.printer_supervisor.ensure():
+                err = self.printer_supervisor.last_error or "unknown"
+                self.health["printer"] = f"failed: {err} (retrying)"
+                self._event(EventType.ERROR, {"kind": HW_INIT_FAILED, "component": "printer",
+                                              "error": err[:300]})
             else:
-                self._retry_failed("printer", self.printer_supervisor)
+                self.health["printer"] = "ok"
             self.printer = LockedPrinter(self.printer_supervisor, lock_path(cfg.data_dir),
                                          timeout_s=cfg.app.printer_lock_timeout_s)
 
@@ -285,14 +285,10 @@ class App:
         re-init."""
         for name, backend in self.retrying.items():
             backend.check()
-            if backend.available:
-                continue
-            if backend.ensure():
+            if not backend.available and backend.ensure():
                 self.health[name] = "ok"
                 log.warning("%s: hardware is up now", name)
                 self._event("hw_recovered", {"component": name, "attempts": backend.attempts})
-            elif self.health[name] == "ok":
-                self._retry_failed(name, backend)
         if self.printer_supervisor is not None and not self.printer_supervisor.available:
             if self.printer_supervisor.ensure():
                 self.health["printer"] = "ok"

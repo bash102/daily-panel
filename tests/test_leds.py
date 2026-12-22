@@ -133,13 +133,22 @@ def test_ensure_lg_wd_points_lgpio_at_a_writable_dir(tmp_path, monkeypatch):
     assert pi.ensure_lg_wd(str(home), env) is None and env["LG_WD"] == "/somewhere"
 
 
-@pytest.mark.parametrize("mode1,ok", [(0x20, True), (0x11, False)])
-def test_a_chip_that_lost_power_fails_its_check(mode1, ok):
-    """It wakes up asleep (MODE1 = 0x11) and takes writes without acting on them."""
+def test_a_dead_led_driver_does_not_flood_the_log(caplog):
+    """Pulsing lights write on every frame, all day."""
+    c, be, t = ctl()
+    c.set_all(LedState.PULSE_NEW)
+    be.fail_next = 10**9
+    for i in range(1, 61 * 50):
+        t[0] = i / 50
+        c.render()
+    assert len(caplog.records) == 2  # once a minute
+    be.fail_next = 0
+    c.render()
+    assert all(be.duty.values())  # it kept trying
+
+
+@pytest.mark.parametrize("mode1,asleep", [(0x20, False), (0x11, True)])
+def test_a_chip_that_lost_power_is_asleep(mode1, asleep):
     b = Pca9685LedBackend.__new__(Pca9685LedBackend)
     b._pca = SimpleNamespace(mode1_reg=mode1)
-    if ok:
-        b.check()
-    else:
-        with pytest.raises(OSError, match="asleep"):
-            b.check()
+    assert b.asleep() is asleep
