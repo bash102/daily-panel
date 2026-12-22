@@ -136,8 +136,10 @@ The red button's role becomes `Role.MESSAGES` and `GRANDMA_PIN` becomes `CALLER_
 
 - Recordings: `Slot.ALLOWED_CALLERS` holds **one live message per caller** instead of one in all: a new
   message from a caller supersedes only that caller's previous one. Recording meta gains
-  `caller` and `caller_name`. Existing Grandma-La messages (no caller) count as from the reply
-  person, or "Grandma-La" if unset (migration rule, my call).
+  `caller` and `caller_name`. When the first caller list is saved, existing Grandma-La messages (no
+  caller) are given for good to the caller named Grandma-La, else to the reply person. Any that are
+  left or arrive later count as from the reply person, or "Grandma-La" if unset (migration rule, my
+  call).
 - Red button (`build_messages`, today's `build_grandma`):
   - Each press plays the next message, newest first: first the unheard ones, then it cycles
     through all callers' latest messages, newest first, and starts over.

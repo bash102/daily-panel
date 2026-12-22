@@ -93,7 +93,7 @@ Every take's audio is kept under `media/mood/…` and queued in the outbox. Mood
 
 **Messages** (`Role.MESSAGES`, the red button):
 - One press plays one message: the announcement (`message_from_<hash>`, skipped without a clip), then the recording. Nothing is recorded afterwards.
-- The candidates are the newest live message of each listed caller whose audio file is there (`playable_messages`). Messages from before the caller list count as the reply contact's, or as Grandma-La's when nobody is chosen.
+- The candidates are the newest live message of each listed caller whose audio file is there (`playable_messages`). Saving the first caller list gives the messages from before it to the caller named Grandma-La, else to the reply contact (`RecordingSlots.assign_old`). Those still without a listed caller (nobody was chosen, or they arrived later) count as the reply contact's, or as Grandma-La's when nobody is chosen.
 - `next_message` picks the newest unheard one, else the one after the last played (`daily.message_cursor`), newest first and round again. The cursor is cleared at each new box day.
 - A message counts as heard (`recordings.mark_heard`) once its own audio starts on at least one output. Skipping during the announcement leaves it unheard.
 - Red while it plays: the press only clicks. A `Release` before `hold_s` skips to the next message, or stops when there is no other. A `Hold` stops and clears the cursor. The press that started the message does neither.

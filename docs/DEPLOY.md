@@ -214,7 +214,8 @@ Weather, letter words and the fixed phrases never use the lists.
 - **While the list is empty**, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La, and she hears the child's messages. The first list you save replaces that, so include her. Emptying the list brings it back.
 - **One message is kept per caller.** A new one replaces only that caller's older one. The archive keeps them all.
 - **Hears the messages**: one caller, or Nobody. That person gets a text when a message from the child is published, and can listen by calling and pressing 1. **Choosing someone else also lets them hear the latest message already published**, because pressing 1 plays the newest one that is not withheld.
-- **Messages from before the first list** have no caller. They count as from whoever hears the child's messages, and are announced with that name.
+- **Messages from before the first list** have no caller. Saving the first list gives them for good to the caller named Grandma-La or, if there is none, to whoever hears the child's messages. They are announced with that name, also when you choose someone else later. If you list no Grandma-La and choose Nobody, they stay Grandma-La's until you choose someone, and then count as from that person. So does a message from a call made just before the worker got the list.
+- **Caller ID can be faked.** Someone who fakes a listed number can leave a message, and someone who fakes the chosen contact's number could hear the child's latest message. `REQUIRE_PIN` (see "PIN" below) adds a second check.
 
 | Change | What happens to that person's messages |
 |---|---|
@@ -420,6 +421,11 @@ This applies once, to a box and worker from before the caller list. **Merging de
 
 **If a command in steps 2 to 5 fails, or you stop there for any reason, start the box again** with `sudo systemctl start app-zozobox` on the Pi. The old box works with the old and the new worker, and with the migrations applied. When you go on, **repeat steps 1 and 2 first**: the box has been running, so the old backup is out of date.
 
+**If step 6 fails, start the box too**, with the same command. The last line of step 6 tells which program starts:
+
+- **It is not the merge:** the old program, as above. If the status doesn't show `blocked` or `PAUSED`, run `git-deploy pause daily-panel --reason "changeover"`, so that the new program can't arrive before you have a fresh backup. Fix the cause and repeat steps 1 and 2. Then run `git-deploy resume daily-panel` (after a block, `git-deploy unblock daily-panel`) and step 6 again.
+- **It is the merge:** the new program, even when the status shows `blocked`, because `git-deploy` puts the new code in place before it checks it. It upgrades the data as it starts, and it works with the new worker. **Don't repeat step 2**: the backup you have is the one the old program can still read. Fix the cause, run `git-deploy unblock daily-panel` and `git-deploy sync daily-panel`, and go on with step 7. If the new program doesn't keep running, roll the box back (below).
+
 1. **On the computer you deploy the worker from**, check out the branch of the pull request (not `main`) and check that no recording is waiting:
    ```bash
    git fetch origin && git checkout --detach origin/feat/voicemail-box
@@ -463,12 +469,12 @@ This applies once, to a box and worker from before the caller list. **Merging de
    git-deploy status daily-panel
    git -C ~/apps/daily-panel log --oneline -1
    ```
-   The last line must be the merge. If it isn't, or the status shows blocked or paused, stop and fix that first (see the table under [Operating](#operating)). Otherwise start the box. This does nothing if the deploy already started it:
+   The last line must be the merge. If it isn't, or the status shows blocked or paused, follow "If step 6 fails" above (the table under [Operating](#operating) helps to find the cause). Otherwise start the box. This does nothing if the deploy already started it:
    ```bash
    sudo systemctl start app-zozobox
    ```
 7. **Check the box.** `journalctl -u app-zozobox -g 'migrated schema' -n 5` shows `v2 -> v3` and `v3 -> v4`, and `journalctl -u app-zozobox -g '^sync:' -n 20` shows no errors. On the dashboard, **Recordings** still lists the old messages.
-8. **Save the caller list** in **Settings → Phone line**. Include Grandma-La, and choose who hears the child's messages. Choose her if the box still has messages from before: they count as from the person you choose. After a minute, check on the Pi that the worker has the list:
+8. **Save the caller list** in **Settings → Phone line**. Include Grandma-La, and choose who hears the child's messages. If the box still has messages from before, name her exactly `Grandma-La`: this first save gives them for good to the caller with that name. Without one, they go to the person you choose and are announced with that name. After a minute, check on the Pi that the worker has the list:
    ```bash
    (set -a; . ~/.config/zozobox/env
     curl -s -H "Authorization: Bearer $ZOZOBOX_BOX_TOKEN" "$ZOZOBOX_CLOUD_URL/api/config" |
@@ -515,7 +521,7 @@ It asks for the PIN again, lets in anyone who has it, ignores the caller list an
 
 The new worker can stay. The old box imports the messages left since the backup, but plays only the newest one, whoever left it, and doesn't say who it is from. The worker keeps using the saved caller list until you change the quiet hours, time zone, review delay or child's name on the old box. After that only `REPLY_CONTACT_NUMBER` can call.
 
-What parents did on the dashboard since the backup is undone, as described at the end of "Changing over to the generic names". If you move forward again later, start from step 1 and save the list again. Older messages have then lost their caller: the last one the old box held counts as from the person who hears the child's messages, and the others don't play.
+What parents did on the dashboard since the backup is undone, as described at the end of "Changing over to the generic names". If you move forward again later, start from step 1 and save the list again. Older messages have then lost their caller: saving the list gives them all to Grandma-La or, if she isn't listed by that name, to the person who hears the child's messages. Only the last one the old box held plays.
 
 ## Moving from the old standalone install
 

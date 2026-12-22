@@ -279,7 +279,7 @@ Every message in this part should last about 10 seconds, or the red button check
 - [ ] Call 3, phone B: the line says "Hi Test phone!" and asks for a message, without a PIN or a menu.
 - [ ] Say "First message", count to ten and press `#`: the line thanks you.
 - [ ] Wait a minute and look at the red button: it is bright.
-- [ ] Call 4, phone B: say "Second message", count to ten and press `#`. After a minute, **Recordings** lists one message for Test phone, and playing it there gives "Second message".
+- [ ] Call 4, phone B: say "Second message", count to ten and press `#`. After a minute, open **Recordings**. Under **Messages for Zozo** there is one message from Test phone, and playing it there gives "Second message". (**History** also lists the one it replaced.)
 - [ ] Call 5, phone A: the line says "Hi Grandma-La! Welcome." and offers the menu, without a PIN.
 - [ ] Press 2, say "Grandma-La's message", count to ten and press `#`: after a minute it is on **Recordings** too.
 
@@ -317,7 +317,7 @@ The second half restarts only this box. Don't pull the plug: other apps run on t
 - [ ] Set the real quiet hours back: the lights come on again.
 - [ ] Start a story, and press **Record a message for Grandma-La** while it plays: the page says that it is waiting.
 - [ ] Before the story ends, run `sudo systemctl kill -s SIGKILL app-zozobox` on the Pi. This ends the box's programs as suddenly as a power cut: the story stops at once.
-- [ ] Wait two minutes: the lights come back, with no invite and no recording.
+- [ ] Wait two minutes: no invite plays and nothing is recorded.
 - [ ] Reload **Recordings**: it says that the box couldn't start the recording you asked for.
 
 **Removed caller**
