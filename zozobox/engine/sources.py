@@ -5,7 +5,8 @@ simple real implementations and Fake twins for tests.
 - `MoodClassifier`: speech -> mood label (M7 implements the cloud version).
 - `Soundboard`: the bundled clip pack.
 
-Phrase names the engine uses are listed in `PHRASES` (see docs/ENGINE.md).
+Phrase names the engine uses are listed in `PHRASES` (see docs/ENGINE.md);
+the ones naming a caller have keys from `zozobox.phone_line`.
 """
 
 from __future__ import annotations

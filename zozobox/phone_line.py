@@ -6,6 +6,7 @@ store/settings.py imports this module, so it imports the store's rules late.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 import uuid
@@ -110,3 +111,22 @@ def effective(p: PhoneLine) -> PhoneLine:
     if p.callers:
         return p
     return PhoneLine((Caller(DEFAULT_ID, "Grandma-La", ""),), DEFAULT_ID)
+
+
+# The key carries the name: a renamed caller gets a new clip, and the old one is
+# simply no longer asked for.
+def announce_key(name: str) -> str:
+    return "message_from_" + hashlib.sha256(name.encode()).hexdigest()[:10]
+
+
+def invite_key(name: str) -> str:
+    return "send_to_" + hashlib.sha256(name.encode()).hexdigest()[:10]
+
+
+def caller_phrases(line: PhoneLine) -> dict[str, str]:
+    """The fixed phrases that name a caller, by phrase key. Pass the `effective` line."""
+    out = {announce_key(c.name): f"A message from {c.name}!" for c in line.callers}
+    reply = line.caller(line.reply_contact)
+    if reply is not None:
+        out[invite_key(reply.name)] = f"Let's send a message to {reply.name}! Talk after the beep."
+    return out

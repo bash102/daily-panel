@@ -54,6 +54,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Iterator
 
 from ..config import LETTER_CARD_WORDS
+from ..phone_line import caller_phrases, effective
 from ..store.settings import DEFAULT_CHILD_NAME
 from . import evergreen as eg
 from . import prompts as P
@@ -266,6 +267,13 @@ def _fold(s: str) -> str:
 def _slug(word: str) -> str:
     """A file-name-safe form of a word: "x-ray" -> "x-ray", "ice cream" -> "ice-cream"."""
     return re.sub(r"[^a-z0-9]+", "-", word.lower()).strip("-")
+
+
+
+def phrase_texts(store) -> dict[str, str]:
+    """Every fixed phrase by key: the hand-written ones and the callers' names."""
+    return {**eg.PHRASE_TEXTS, **caller_phrases(effective(store.settings.phone_line))}
+
 
 class Pipeline:
     def __init__(
@@ -922,7 +930,7 @@ class Pipeline:
         approval gate: a new phrase is pending until a parent approves it, and
         a replaced phrase stays in use until its replacement is servable."""
         out: dict[str, str] = {}
-        for key, text in eg.PHRASE_TEXTS.items():
+        for key, text in phrase_texts(self.store).items():
             try:
                 cur = self.store.content.phrase(key)
                 pending = self._pending_phrases(key)
@@ -1051,7 +1059,7 @@ class Pipeline:
             "current": {},
             "pending_approval": len(c.pending_approval()),
             "safety_failed": len(c.list(safety="failed", limit=1000)),
-            "phrases_missing": [k for k in eg.PHRASE_TEXTS if c.phrase(k) is None],
+            "phrases_missing": [k for k in phrase_texts(self.store) if c.phrase(k) is None],
             "evergreen_stories_missing": stories_missing,
             "evergreen_ready": {
                 "story": len(eg.STORIES) - len(stories_missing),

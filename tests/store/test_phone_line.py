@@ -1,10 +1,12 @@
+import hashlib
 import json
 import logging
 
 import pytest
 
 from zozobox.phone_line import (DEFAULT_ID, Caller, PhoneLine, dump_phone_line, effective,
-                                new_caller_id, normalize_number, parse_phone_line)
+                                new_caller_id, normalize_number, parse_phone_line,
+                                announce_key, caller_phrases, invite_key)
 from zozobox.store import SettingsError
 
 
@@ -132,3 +134,15 @@ def test_bad_stored_personal_value_is_not_logged(store, caplog, key, stored):
     assert value == (PhoneLine((), None) if key == "phone_line" else ())
     assert key in caplog.text
     assert "Secretname" not in caplog.text and "5551234567" not in caplog.text
+
+
+def test_caller_phrases():
+    p = parse_phone_line(line(caller(1), caller(2, name="Pop"), reply_contact="c2"))
+    assert caller_phrases(p) == {
+        announce_key("Aunt Jo"): "A message from Aunt Jo!",
+        announce_key("Pop"): "A message from Pop!",
+        invite_key("Pop"): "Let's send a message to Pop! Talk after the beep.",
+    }
+    assert announce_key("Pop") == "message_from_" + hashlib.sha256(b"Pop").hexdigest()[:10]
+    assert invite_key("Pop") == "send_to_" + hashlib.sha256(b"Pop").hexdigest()[:10]
+    assert len(caller_phrases(parse_phone_line(line(caller(1))))) == 1  # no reply contact
