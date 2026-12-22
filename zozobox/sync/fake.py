@@ -4,7 +4,7 @@ anything else that wants a cloud without a network).
 
     cloud = FakeCloud(token="t")
     client = SyncClient(store, cloud.base_url, "t", transport=cloud)
-    cloud.add_grandma("RE1", b"RIFF...", "2026-11-25T15:00:00.000Z", 12.0)
+    cloud.add_caller("RE1", b"RIFF...", "2026-11-25T15:00:00.000Z", 12.0)
     cloud.offline = True          # every request raises TransportError
     cloud.fail_next(503)          # next request answers 503
 """
@@ -19,11 +19,12 @@ from datetime import datetime
 from typing import Any
 
 from .api import iso_utc, parse_iso
+from .client import CALLER_PREFIXES, CHILD_PREFIXES
 from .transport import HttpResponse, TransportError
 
-PUT_PREFIXES = ("recordings/zozo/", "prints/", "mood/", "content/", "phrases/", "events/",
-                "logs/", "control/")
-GET_PREFIXES = PUT_PREFIXES + ("recordings/grandma/",)
+PUT_PREFIXES = CHILD_PREFIXES + ("prints/", "mood/", "content/", "phrases/", "events/",
+                                 "logs/", "control/")
+GET_PREFIXES = PUT_PREFIXES + CALLER_PREFIXES
 _SAFE = re.compile(r"^[A-Za-z0-9._~+=@,\-/]+$")
 
 
@@ -43,7 +44,7 @@ class FakeRequest:
 
 
 @dataclass
-class FakeZozo:
+class FakeChild:
     rec_id: str
     status: str = "pending"
     media_key: str | None = None
@@ -58,8 +59,8 @@ class FakeCloud:
     offline: bool = False
     objects: dict[str, tuple[bytes, str]] = field(default_factory=dict)
     config: dict[str, Any] | None = None
-    zozo: dict[str, FakeZozo] = field(default_factory=dict)
-    grandma: list[dict[str, Any]] = field(default_factory=list)
+    child: dict[str, FakeChild] = field(default_factory=dict)
+    callers: list[dict[str, Any]] = field(default_factory=list)
     requests: list[FakeRequest] = field(default_factory=list)
     _fail: list[int] = field(default_factory=list)
 
@@ -68,20 +69,20 @@ class FakeCloud:
         """The next len(statuses) requests answer with these HTTP statuses."""
         self._fail.extend(statuses)
 
-    def add_grandma(self, rec_id: str, audio: bytes, recorded_at: str | datetime,
+    def add_caller(self, rec_id: str, audio: bytes, recorded_at: str | datetime,
                     duration_s: float | None = 10.0, key: str | None = None) -> dict[str, Any]:
         ts = recorded_at if isinstance(recorded_at, str) else iso_utc(recorded_at)
         dt = parse_iso(ts)
         assert dt is not None
-        key = key or f"recordings/grandma/{dt:%Y/%m/%d}/{rec_id}.wav"
+        key = key or f"recordings/allowed_callers/{dt:%Y/%m/%d}/{rec_id}.wav"
         self.objects[key] = (audio, "audio/wav")
         m = {"id": rec_id, "key": key, "recorded_at": ts, "duration_s": duration_s}
-        self.grandma.append(m)
-        self.grandma.sort(key=lambda x: (x["recorded_at"], x["id"]))
+        self.callers.append(m)
+        self.callers.sort(key=lambda x: (x["recorded_at"], x["id"]))
         return m
 
     def publish(self, rec_id: str, at: str) -> None:
-        z = self.zozo[rec_id]
+        z = self.child[rec_id]
         if z.status == "pending":
             z.status, z.published_at = "published", at
 
@@ -121,18 +122,18 @@ class FakeCloud:
             return self._json({"error": "method"}, 405)
         if method != "GET":
             return self._json({"error": "method"}, 405)
-        if path == "/api/grandma/messages":
+        if path == "/api/allowed_callers/messages":
             since = query.get("since")
             if since is not None and parse_iso(since) is None:
                 return self._json({"error": "bad since"}, 400)
             limit = int(query.get("limit", "50"))
             since_n = iso_utc(parse_iso(since)) if since else ""
-            rows = [m for m in self.grandma if iso_utc(parse_iso(m["recorded_at"])) >= since_n]
+            rows = [m for m in self.callers if iso_utc(parse_iso(m["recorded_at"])) >= since_n]
             return self._json(rows[:limit])
-        if path == "/api/zozo/messages":
+        if path == "/api/child_user/messages":
             return self._json([{"rec_id": z.rec_id, "status": z.status, "recorded_at": z.recorded_at,
                                 "publish_at": None, "published_at": z.published_at}
-                               for z in self.zozo.values()])
+                               for z in self.child.values()])
         if path == "/api/health":
             return self._json({"ok": True})
         return self._json({"error": "not found"}, 404)
@@ -151,7 +152,7 @@ class FakeCloud:
                 obj = json.loads(body.decode())
             except (UnicodeDecodeError, json.JSONDecodeError):
                 return self._json({"error": "bad json"}, 422)
-            m = re.match(r"^control/zozo/([A-Za-z0-9_]{1,100})(-withhold)?\.json$", key)
+            m = re.match(r"^control/(?:child_user|zozo)/([A-Za-z0-9_]{1,100})(-withhold)?\.json$", key)
             if key == "control/config.json":
                 if not isinstance(obj, dict) or {"quiet_hours", "timezone", "review_delay_s"} - set(obj):
                     return self._json({"error": "bad config"}, 422)
@@ -162,13 +163,13 @@ class FakeCloud:
                 if not isinstance(obj, dict) or obj.get("rec_id") != rec_id or \
                         obj.get("action") != ("withhold" if withhold else "new"):
                     return self._json({"error": "bad command"}, 422)
-                z = self.zozo.setdefault(rec_id, FakeZozo(rec_id))
+                z = self.child.setdefault(rec_id, FakeChild(rec_id))
                 if withhold:
                     z.status = "withheld"
                     result = "withheld"
                 else:
                     if parse_iso(obj.get("recorded_at")) is None or \
-                            not str(obj.get("media_key", "")).startswith("recordings/zozo/"):
+                            not str(obj.get("media_key", "")).startswith(CHILD_PREFIXES):
                         return self._json({"error": "bad command"}, 422)
                     z.media_key, z.recorded_at = obj["media_key"], obj["recorded_at"]
                     result = "withheld" if z.status == "withheld" else "registered"

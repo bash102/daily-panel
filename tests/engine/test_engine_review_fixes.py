@@ -293,7 +293,7 @@ def test_close_waits_for_running_print_job(box):
     assert len(box.events("print")) == 1
 
 
-def test_close_waits_for_late_grandma_save(make_box):
+def test_close_waits_for_late_reply_save(make_box):
     box = make_box()
     box.eng.settings.record_join_s = 0.02
     release = threading.Event()
@@ -304,12 +304,12 @@ def test_close_waits_for_late_grandma_save(make_box):
         return real(path, max_s, threading.Event())
 
     box.audio_in.record = slow
-    box.press(Role.GRANDMA)
+    box.press(Role.MESSAGES)
     box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
     box.press(Role.STORY)
     threading.Timer(0.1, release.set).start()
     box.eng.close()
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
 
 
 # ------------------------------------------------------------------ story ---
@@ -344,11 +344,11 @@ def test_story_skipped_chunks_still_count_as_heard(box):
 # ------------------------------------------------- press at step boundary ---
 
 
-def test_grandma_press_right_after_message_ended_marks_heard(box):
-    box.add_grandma()
-    box.press(Role.GRANDMA)
+def test_messages_press_right_after_message_ended_marks_heard(box):
+    box.add_caller_message()
+    box.press(Role.MESSAGES)
     assert box.playing() == ["g1"]
     box.audio.plays[-1].proc.finish()  # message ended, not polled yet
-    box.press(Role.GRANDMA)
-    assert not box.store.recordings.has_unheard(Slot.GRANDMA)
+    box.press(Role.MESSAGES)
+    assert not box.store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     assert box.playing() == ["beep"]

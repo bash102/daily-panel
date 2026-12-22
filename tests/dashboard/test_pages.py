@@ -2,6 +2,7 @@ from datetime import timedelta
 
 import pytest
 
+from zozobox.dashboard.queries import withhold_status
 from zozobox.store import RecStatus, Slot
 
 
@@ -111,7 +112,7 @@ def test_archive_prints_and_recordings(client, items):
     t = client.get("/archive?kind=prints").text
     assert items["print"].media in t and f"/reprint/{items['print'].id}" in t
     t = client.get("/archive?kind=recordings").text
-    assert items["zozo"].media in t and items["grandma"].media in t
+    assert items["child"].media in t and items["caller"].media in t
     t = client.get("/archive?kind=mood").text
     assert "I&#39;m happy!" in t and "pending" in t
 
@@ -135,7 +136,7 @@ def test_purge_requires_typed_confirmation(dash, client, items):
 
 
 def test_purge_recording(dash, client, items):
-    gid = items["grandma"].id
+    gid = items["caller"].id
     r = client.post("/archive/purge", {"target": "recording", "item_id": gid, "confirm": "nope"})
     assert dash.store.recordings.find(gid) is not None
     r = client.post("/archive/purge", {"target": "recording", "item_id": gid, "confirm": "PURGE"})
@@ -151,7 +152,7 @@ def test_purge_recording(dash, client, items):
 def test_recordings_page_review_window(dash, client, items):
     t = client.get("/recordings").text
     assert "In review" in t and "1 h left" in t
-    end = (items["zozo"].created_at + timedelta(seconds=3600)).isoformat()
+    end = (items["child"].created_at + timedelta(seconds=3600)).isoformat()
     assert f'data-ends="{end}"' in t
     dash.clock.advance(minutes=45)
     assert "15 min left" in client.get("/recordings").text
@@ -160,7 +161,7 @@ def test_recordings_page_review_window(dash, client, items):
     dash.clock.advance(minutes=1)
     t = client.get("/recordings").text
     assert "review window is over but the cloud hasn't reported publishing" in t
-    dash.store.recordings.mark_published(items["zozo"].id)
+    dash.store.recordings.mark_published(items["child"].id)
     assert "Published to Grandma-La's line" in client.get("/recordings").text
     assert "published to Grandma" in client.get("/").text
 
@@ -170,51 +171,51 @@ def test_review_window_uses_review_delay(dash, client, items):
     assert "2 h left" in client.get("/recordings").text
 
 
-def test_withhold_zozo_enqueues_control_record(dash, client, items):
-    rid = items["zozo"].id
+def test_withhold_child_enqueues_control_record(dash, client, items):
+    rid = items["child"].id
     r = client.post(f"/recordings/{rid}/withhold", page="/recordings")
-    assert r.status_code == 303 and "withheld_zozo" in r.headers["location"]
+    assert r.status_code == 303 and "withheld_child" in r.headers["location"]
     rec = dash.store.recordings.get(rid)
     assert rec.status is RecStatus.WITHHELD
-    assert dash.store.recordings.live(Slot.ZOZO) is None
+    assert dash.store.recordings.live(Slot.CHILD_USER) is None
     ctl = [i for i in dash.store.outbox.pending() if i.remote_key.startswith("control/")]
     assert len(ctl) == 1
-    assert ctl[0].remote_key == f"control/zozo/{rid}-withhold.json"
+    assert ctl[0].remote_key == f"control/child_user/{rid}-withhold.json"
     assert ctl[0].record == {"action": "withhold", "rec_id": rid}
     assert ctl[0].content_type == "application/json" and not ctl[0].is_file
     assert dash.store.events.query("dashboard_withhold")[0].payload == {
-        "rec_id": rid, "slot": "zozo_message"}
+        "rec_id": rid, "slot": "child_user"}
     t = client.get("/recordings").text
     assert "No live message from Zozo" in t and "withheld" in t
 
 
 def test_withhold_after_review_window_still_sends_control(dash, client, items):
     dash.clock.advance(hours=3)
-    rid = items["zozo"].id
+    rid = items["child"].id
     client.post(f"/recordings/{rid}/withhold")
     keys = [i.remote_key for i in dash.store.outbox.pending()]
-    assert f"control/zozo/{rid}-withhold.json" in keys
+    assert f"control/child_user/{rid}-withhold.json" in keys
 
 
-def test_withhold_superseded_zozo_message(dash, client, items):
-    old = items["zozo"]
+def test_withhold_superseded_child_message(dash, client, items):
+    old = items["child"]
     dash.clock.advance(minutes=5)
     rel = dash.media("recordings/zozo/2026/03/10/new.wav", b"RIFF")
-    dash.store.recordings.put(Slot.ZOZO, rel)
+    dash.store.recordings.put(Slot.CHILD_USER, rel)
     assert dash.store.recordings.get(old.id).status is RecStatus.SUPERSEDED
     client.post(f"/recordings/{old.id}/withhold")
     assert dash.store.recordings.get(old.id).status is RecStatus.WITHHELD
-    assert any(i.remote_key == f"control/zozo/{old.id}-withhold.json"
+    assert any(i.remote_key == f"control/child_user/{old.id}-withhold.json"
                for i in dash.store.outbox.pending())
 
 
-def test_withhold_grandma_is_local_only(dash, client, items):
-    gid = items["grandma"].id
+def test_withhold_caller_message_is_local_only(dash, client, items):
+    gid = items["caller"].id
     before = {i.remote_key for i in dash.store.outbox.pending()}
     r = client.post(f"/recordings/{gid}/withhold")
-    assert r.status_code == 303 and "withheld_grandma" in r.headers["location"]
+    assert r.status_code == 303 and "withheld_caller" in r.headers["location"]
     assert dash.store.recordings.get(gid).status is RecStatus.WITHHELD
-    assert not dash.store.recordings.has_unheard(Slot.GRANDMA)
+    assert not dash.store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     after = {i.remote_key for i in dash.store.outbox.pending()}
     assert after == before
 
@@ -234,8 +235,8 @@ def test_withhold_is_atomic(dash, client, items, monkeypatch):
     with pytest.raises(RuntimeError):
         from zozobox.dashboard import withhold_recording
 
-        withhold_recording(dash.store, items["zozo"].id)
-    assert dash.store.recordings.get(items["zozo"].id).status is RecStatus.LIVE
+        withhold_recording(dash.store, items["child"].id)
+    assert dash.store.recordings.get(items["child"].id).status is RecStatus.LIVE
 
 
 # -- mood / stats ---------------------------------------------------------------------------
@@ -264,10 +265,13 @@ def test_mood_pending_resolved_hidden(dash, client, items):
 def test_stats(dash, client, items):
     from zozobox.dashboard import queries as Q
 
+    # the fixture's "grandma" press is an old event; new ones say "messages"
+    dash.store.events.append("press", {"button": "red", "role": "messages", "action": "start"})
     rows, cols = Q.stats(dash.store, 7)
+    assert "messages" not in cols
     assert cols[:3] == ["print", "grandma", "story"]
     today = rows[0]
-    assert today.presses == {"print": 2, "grandma": 1, "story": 1}  # ignored excluded
+    assert today.presses == {"print": 2, "grandma": 2, "story": 1}  # ignored excluded
     assert today.prints == 1 and today.reprints == 0 and today.story_heard
     assert len(rows) == 7
     t = client.get("/stats?days=7").text
@@ -348,7 +352,8 @@ def _form(**over):
     f = {"quiet_start": "19:30", "quiet_end": "07:00", "timezone": "America/Chicago",
          "day_start": "06:30", "location_name": "Home", "location_lat": "41.88",
          "location_lon": "-87.63", "rec_cap_s": "45", "volume": "0.5", "spend_cap_usd": "25",
-         "review_delay_min": "90", "approval_required_until": "2026-04-01"}
+         "review_delay_min": "90", "approval_required_until": "2026-04-01",
+         "child_name": "Ada"}
     f.update(over)
     return f
 
@@ -366,7 +371,7 @@ def test_settings_save(dash, client):
     assert s.timezone == "America/Chicago"
     assert s.location.name == "Home" and s.location.lat == pytest.approx(41.88)
     assert s.rec_cap_s == 45 and s.volume == 0.5 and s.spend_cap_usd == 25
-    assert s.review_delay_s == 5400
+    assert s.review_delay_s == 5400 and s.child_name == "Ada"
     assert s.approval_required_until.isoformat() == "2026-04-01"
     ev = dash.store.events.query("settings_changed")[-1]
     assert "rec_cap_s" in ev.payload["keys"]
@@ -396,6 +401,8 @@ def test_settings_clear_location_and_approval(dash, client):
     ({"location_name": ""}, "Weather location"),
     ({"review_delay_min": "-5"}, "Review delay"),
     ({"approval_required_until": "soon"}, "Approval required until"),
+    ({"child_name": " "}, "Child&#39;s name"),
+    ({"child_name": "x" * 31}, "Child&#39;s name"),
 ])
 def test_settings_validation_rejects(dash, client, over, needle):
     before = dash.store.settings.as_dict()
@@ -427,7 +434,7 @@ def test_media_served(dash, client, items):
     r = client.get("/media/" + items["print"].media)
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     assert r.content.startswith(b"\x89PNG")
-    r = client.get("/media/" + items["zozo"].media)
+    r = client.get("/media/" + items["child"].media)
     assert r.status_code == 200 and r.headers["content-type"].startswith("audio/wav")
 
 
@@ -498,43 +505,43 @@ def _ctl_keys(dash):
     return [i.remote_key for i in dash.store.outbox.pending() if i.remote_key.startswith("control/")]
 
 
-def test_purge_live_zozo_queues_withhold_first(dash, client, items):
-    rid = items["zozo"].id
+def test_purge_live_child_queues_withhold_first(dash, client, items):
+    rid = items["child"].id
     r = client.post("/archive/purge", {"target": "recording", "item_id": rid, "confirm": "PURGE"})
     assert r.status_code == 303 and "purged" in r.headers["location"]
     assert dash.store.recordings.find(rid) is None
-    assert _ctl_keys(dash) == [f"control/zozo/{rid}-withhold.json"]
+    assert _ctl_keys(dash) == [f"control/child_user/{rid}-withhold.json"]
     assert dash.store.events.query("dashboard_withhold")[0].payload["rec_id"] == rid
 
 
-def test_purge_superseded_zozo_also_queues_withhold(dash, client, items):
-    old = items["zozo"]
+def test_purge_superseded_child_also_queues_withhold(dash, client, items):
+    old = items["child"]
     dash.clock.advance(minutes=5)
-    dash.store.recordings.put(Slot.ZOZO, dash.media("recordings/zozo/2026/03/10/n.wav", b"RIFF"))
+    dash.store.recordings.put(Slot.CHILD_USER, dash.media("recordings/zozo/2026/03/10/n.wav", b"RIFF"))
     client.post("/archive/purge", {"target": "recording", "item_id": old.id, "confirm": "PURGE"})
-    assert f"control/zozo/{old.id}-withhold.json" in _ctl_keys(dash)
+    assert f"control/child_user/{old.id}-withhold.json" in _ctl_keys(dash)
 
 
-def test_purge_already_withheld_zozo_does_not_duplicate(dash, client, items):
-    rid = items["zozo"].id
+def test_purge_already_withheld_child_does_not_duplicate(dash, client, items):
+    rid = items["child"].id
     client.post(f"/recordings/{rid}/withhold")
     client.post("/archive/purge", {"target": "recording", "item_id": rid, "confirm": "PURGE"})
-    assert _ctl_keys(dash) == [f"control/zozo/{rid}-withhold.json"]
+    assert _ctl_keys(dash) == [f"control/child_user/{rid}-withhold.json"]
     assert dash.store.recordings.find(rid) is None
 
 
-def test_purge_grandma_queues_nothing(dash, client, items):
-    client.post("/archive/purge", {"target": "recording", "item_id": items["grandma"].id,
+def test_purge_caller_message_queues_nothing(dash, client, items):
+    client.post("/archive/purge", {"target": "recording", "item_id": items["caller"].id,
                                    "confirm": "PURGE"})
     assert _ctl_keys(dash) == []
 
 
-def test_purge_zozo_kept_if_withhold_cannot_be_queued(dash, client, items, monkeypatch):
+def test_purge_child_kept_if_withhold_cannot_be_queued(dash, client, items, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(dash.store.outbox, "enqueue", boom)
-    rid = items["zozo"].id
+    rid = items["child"].id
     r = client.post("/archive/purge", {"target": "recording", "item_id": rid, "confirm": "PURGE"})
     assert r.status_code == 303 and "msg=error" in r.headers["location"]
     rec = dash.store.recordings.get(rid)
@@ -613,7 +620,7 @@ def test_review_window_paused_by_quiet_hours(dash, client):
     # quiet 19:00-07:00 (default), delay 1 h, recorded 18:30: 30 min run before
     # quiet hours, the other 30 min after 07:00 -> publishes 07:30 next day.
     dash.clock.set_local(2026, 3, 10, 18, 30)
-    rec = dash.store.recordings.put(Slot.ZOZO, dash.media("recordings/zozo/x.wav", b"RIFF"))
+    rec = dash.store.recordings.put(Slot.CHILD_USER, dash.media("recordings/zozo/x.wav", b"RIFF"))
     dash.clock.set_local(2026, 3, 10, 19, 30)
     t = client.get("/recordings").text
     assert "In review (paused for quiet hours)" in t and "review window is over" not in t
@@ -657,7 +664,7 @@ def test_effective_publish_at_unit():
 
 
 def test_withhold_confirmation_tracks_delivery(dash, client, items):
-    rid = items["zozo"].id
+    rid = items["child"].id
     client.post(f"/recordings/{rid}/withhold")
     item = next(i for i in dash.store.outbox.pending() if i.remote_key.endswith("-withhold.json"))
     assert "Withholding pending" in client.get("/").text
@@ -702,8 +709,8 @@ def test_automatic_cancel_of_a_superseded_reply_is_not_a_parent_withhold(dash, c
     # parent withheld nothing, so no withhold warning or chip may appear.
     from zozobox.sync.client import enqueue_withhold
 
-    old = items["zozo"]
-    dash.store.recordings.put(Slot.ZOZO, old.media, duration_s=3.0)  # supersedes old
+    old = items["child"]
+    dash.store.recordings.put(Slot.CHILD_USER, old.media, duration_s=3.0)  # supersedes old
     enqueue_withhold(dash.store, old.id)
     assert "Withholding pending" not in client.get("/").text
     page = client.get("/recordings").text
@@ -711,10 +718,10 @@ def test_automatic_cancel_of_a_superseded_reply_is_not_a_parent_withhold(dash, c
 
 
 def test_live_published_reply_is_not_called_previous(dash, client, items):
-    dash.store.recordings.mark_published(items["zozo"].id)
+    dash.store.recordings.mark_published(items["child"].id)
     t = client.get("/recordings").text
     assert 'chip ok">published' in t and "previously published" not in t
-    dash.store.recordings.put(Slot.ZOZO, items["zozo"].media, duration_s=3.0)  # now superseded
+    dash.store.recordings.put(Slot.CHILD_USER, items["child"].media, duration_s=3.0)  # now superseded
     assert "previously published" in client.get("/recordings").text
 
 
@@ -738,3 +745,40 @@ def test_extend_review_flash_says_whether_the_deadline_moved(dash, client):
     settings.approval_required_until = today + timedelta(days=90)
     r = client.post("/approvals/extend", page="/approvals")
     assert "msg=review_unchanged" in r.headers["location"]
+
+
+def test_old_withhold_shows_as_pending(dash, items):
+    rid = items["child"].id
+    dash.store.recordings.withhold(rid)
+    dash.store.outbox.enqueue(f"control/zozo/{rid}-withhold.json",
+                              record={"action": "withhold", "rec_id": rid})
+    assert withhold_status(dash.store) == {rid: False}
+
+
+# -- the child's name ------------------------------------------------------------------------
+
+
+def _name_pages(client):
+    return {p: client.get(p).text for p in (
+        "/", "/recordings", "/archive?kind=recordings", "/settings",
+        "/recordings?msg=withheld_caller")}
+
+
+def test_pages_show_the_childs_name(dash, client, items):
+    for page, t in _name_pages(client).items():
+        assert "Zozo" in t.replace("Zozo box", ""), page
+    dash.store.settings.child_name = "Ada"
+    for page, t in _name_pages(client).items():
+        assert "Ada" in t and "Zozo" not in t.replace("Zozo box", ""), page
+    assert "Withheld. Ada won&#39;t hear this message." in t
+
+
+def test_settings_page_says_what_a_new_name_changes(client):
+    assert ("Stories that are already made keep the old name. "
+            "New recordings can take up to a day.") in client.get("/settings").text
+
+
+def test_childs_name_is_escaped(dash, client, items):
+    dash.store.settings.child_name = '<b>"{x}'
+    for page, t in _name_pages(client).items():
+        assert "<b>&#34;" not in t and '<b>"' not in t and "&lt;b&gt;&#34;{x}" in t, page

@@ -105,7 +105,8 @@ class OpenAIClaudeMoodClassifier:
         deadline_s=None for offline reprocessing."""
         return cls(
             OpenAITranscriber(timeout_s=stt_timeout_s, max_retries=0),
-            ClaudeMoodLabeler(timeout_s=claude_timeout_s, max_retries=0),
+            ClaudeMoodLabeler(timeout_s=claude_timeout_s, max_retries=0,
+                              child_name=lambda: store.settings.child_name),
             ledger=SpendLedger(store),
             purpose_suffix=purpose_suffix,
             store=store,

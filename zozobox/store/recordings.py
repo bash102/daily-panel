@@ -1,8 +1,8 @@
 """Voice-message slots (SPEC 2.2, 7.3).
 
 Two single-message slots:
-- `zozo_message`: Zozo's live reply to grandma (reviewed, then published by the cloud).
-- `grandma_message`: grandma's latest message, played without review.
+- `child_user`: the child's live reply to callers (reviewed, then published by the cloud).
+- `allowed_callers`: a caller's latest message, played without review.
 
 `put()` makes a new recording live and marks the previous live one
 superseded. `withhold()` is the parent 'delete': the recording stops being
@@ -24,8 +24,13 @@ from .db import Database, StoreError, parse_ts, ts_str
 
 
 class Slot(str, Enum):
-    ZOZO = "zozo_message"
-    GRANDMA = "grandma_message"
+    CHILD_USER = "child_user"
+    ALLOWED_CALLERS = "allowed_callers"
+
+    @classmethod
+    def _missing_(cls, value):
+        # Old names, still in event-log payloads.
+        return {"zozo_message": cls.CHILD_USER, "grandma_message": cls.ALLOWED_CALLERS}.get(value)
 
 
 class RecStatus(str, Enum):
@@ -184,8 +189,8 @@ class RecordingSlots:
             rec_id, "published_at=COALESCE(published_at, ?)", (ts_str(at or self._clock()),)
         )
 
-    def has_unheard(self, slot: Slot | str = Slot.GRANDMA) -> bool:
-        """LED 'something new' for grandma's message (SPEC 4)."""
+    def has_unheard(self, slot: Slot | str = Slot.ALLOWED_CALLERS) -> bool:
+        """LED 'something new' for a caller's message (SPEC 4)."""
         rec = self.live(slot)
         return rec is not None and rec.heard_at is None
 

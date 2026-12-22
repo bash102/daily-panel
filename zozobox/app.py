@@ -5,7 +5,7 @@
     python -m zozobox.app --check-config  # load + validate the config, print it
 
 Runs until SIGTERM/SIGINT, then shuts down in order: button input, engine
-(a grandma reply being recorded is saved, print jobs finish), LEDs off,
+(a caller reply being recorded is saved, print jobs finish), LEDs off,
 audio stopped, store closed.
 
 Hardware is optional at runtime: a part that fails to initialize is logged
@@ -21,7 +21,7 @@ then `app.shutdown_command` runs (default `sudo -n /usr/bin/systemctl
 poweroff`; deploy/sudoers/zozobox-poweroff, installed for the service
 user by deploy/host-setup.sh, allows exactly that).
 
-With --fake every backend is a fake; type r/g/b/y (or print/grandma/
+With --fake every backend is a fake; type r/g/b/y (or print/messages/
 soundboard/story) + Enter to press a button, `chord` for the parent chord,
 `q` to quit. Prints land as PNGs in <data-dir>/fake-prints/.
 """
@@ -422,7 +422,7 @@ def key_reader(app: App, stop: threading.Event, stream=None) -> None:
     """--fake: map typed lines to presses on the FakeButtonBackend."""
     stream = stream or sys.stdin
     by_role = {r.value: btn for btn, r in app.cfg.box.roles.items()}
-    print("keys: r g b y | print grandma soundboard story | chord | q", flush=True)
+    print("keys: r g b y | print messages soundboard story | chord | q", flush=True)
     for line in stream:
         word = line.strip().lower()
         if word in ("q", "quit", "exit"):

@@ -23,7 +23,7 @@ AUDIO_EXTS: tuple[str, ...] = (".wav", ".opus", ".ogg", ".mp3", ".flac")
 RECOGNIZED_MOODS: tuple[str, ...] = ("happy", "mad", "sad", "neutral")
 CLASSIFIER_LABELS: tuple[str, ...] = RECOGNIZED_MOODS + ("unknown",)
 
-# Alternate wordings for lines Zozo hears often: phrase -> how many wordings in all.
+# Alternate wordings for lines the child hears often: phrase -> how many wordings in all.
 # The extra ones are named <phrase>_2, <phrase>_3...; the engine asks for the base
 # name and plays one of the available wordings at random (phrase_variants).
 PHRASE_VARIANT_COUNTS: dict[str, int] = {

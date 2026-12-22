@@ -28,6 +28,7 @@ from ..store import (
     Slot,
     Store,
 )
+from ..sync.client import WITHHOLD_PREFIXES
 
 log = logging.getLogger(__name__)
 
@@ -133,7 +134,7 @@ def _next_quiet_transition(t: datetime, quiet: Any, tz: Any) -> datetime:
 
 def effective_publish_at(recorded_at: datetime, review_delay_s: float, quiet: Any,
                          tz: Any) -> datetime:
-    """When the cloud publishes a pending Zozo message (docs/SYNC.md): the
+    """When the cloud publishes a pending child message (docs/SYNC.md): the
     review clock runs only outside quiet hours. Mirrors computePublishAt in
     cloud/worker/src/time.ts: a message recorded in quiet hours starts its
     clock when they end, and a window that runs out exactly as quiet hours
@@ -157,7 +158,7 @@ def effective_publish_at(recorded_at: datetime, review_delay_s: float, quiet: An
 
 @dataclass(frozen=True)
 class ReviewInfo:
-    """Zozo's live message as the parent should see it. `ends_at` is the
+    """The child's live message as the parent should see it. `ends_at` is the
     effective publish time (review clock paused in quiet hours, like the
     cloud). The cloud is authoritative: `published` comes from the
     published_at the sync client copies back."""
@@ -260,13 +261,12 @@ def withhold_status(store: Store) -> dict[str, bool]:
     `superseded` (a parent withhold makes it `withheld`), so it is left out
     here and never shows as a parent's pending withhold."""
     rows = store.db.query(
-        "SELECT o.remote_key, o.status FROM outbox o JOIN recordings r "
-        "ON o.remote_key = 'control/zozo/' || r.id || '-withhold.json' "
-        "WHERE o.remote_key GLOB 'control/zozo/*-withhold.json' AND r.status = ? ORDER BY o.id",
-        (RecStatus.WITHHELD.value,),
+        "SELECT r.id, o.status FROM outbox o JOIN recordings r "
+        "ON o.remote_key IN (? || r.id || '-withhold.json', ? || r.id || '-withhold.json') "
+        "WHERE r.status = ? ORDER BY o.id",
+        (*WITHHOLD_PREFIXES, RecStatus.WITHHELD.value),
     )
-    return {r["remote_key"][len("control/zozo/"):-len("-withhold.json")]: r["status"] == "done"
-            for r in rows}
+    return {r["id"]: r["status"] == "done" for r in rows}
 
 
 # -- home ---------------------------------------------------------------------
@@ -280,9 +280,9 @@ class Home:
     pending_approvals: int | None = None
     snapshot: Any = None
     rotation: tuple[str, ...] = PRINT_ROTATION
-    grandma_unheard: bool | None = None
-    grandma_live: Recording | None = None
-    zozo_review: ReviewInfo | None = None
+    caller_unheard: bool | None = None
+    caller_live: Recording | None = None
+    child_review: ReviewInfo | None = None
     outbox: Any = None
     sync: SyncInfo | None = None
     withholds: dict[str, bool] | None = None
@@ -311,10 +311,11 @@ def home(store: Store) -> Home:
     h.content = safe(content_rows, [], "today's content")
     h.pending_approvals = safe(lambda: len(pending_approvals(store)), None, "approvals")
     h.snapshot = safe(store.daily.snapshot, None, "daily state")
-    h.grandma_unheard = safe(lambda: store.recordings.has_unheard(Slot.GRANDMA), None, "grandma")
-    h.grandma_live = safe(lambda: store.recordings.live(Slot.GRANDMA), None, "grandma")
-    h.zozo_review = safe(lambda: review_info(store, store.recordings.live(Slot.ZOZO)), None,
-                         "zozo message")
+    h.caller_unheard = safe(lambda: store.recordings.has_unheard(Slot.ALLOWED_CALLERS), None,
+                             "caller")
+    h.caller_live = safe(lambda: store.recordings.live(Slot.ALLOWED_CALLERS), None, "caller")
+    h.child_review = safe(lambda: review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
+                         "child message")
     h.outbox = safe(store.outbox.stats, None, "outbox")
     h.sync = safe(lambda: sync_info(store), None, "sync status")
     h.processes = process_status(store)
@@ -440,6 +441,8 @@ def stats(store: Store, days: int = 14) -> tuple[list[StatsDay], list[str]]:
         if ev.payload.get("action") == "ignored":
             continue
         role = str(ev.payload.get("role") or ev.payload.get("button") or "?")
+        if role == "messages":
+            role = "grandma"  # the column keeps its heading, and old events already say this
         columns.add(role)
         presses[ev.day][role] += 1
     quiet: Counter[date] = Counter(

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
+import re
 import threading
 import time
 from datetime import date
+from hashlib import sha256
 
 import pytest
 
@@ -11,6 +14,7 @@ from zozobox.content import (
     Pipeline, WeatherError, default_fake_response, rechunk,
 )
 from zozobox.content import evergreen as eg
+from zozobox.content import prompts as P
 from zozobox.content.pipeline import GenerationError
 from zozobox.engine.sources import PHRASES, StorePhraseBook
 from zozobox.store import Approval, Safety
@@ -922,3 +926,90 @@ def test_default_voice_is_the_bring_up_choice():
 
     assert om.DEFAULT_VOICE == "marin"
     assert "upward lift" in om.DEFAULT_VOICE_INSTRUCTIONS
+
+
+# ---------------------------------------------------------- child's name ----
+
+
+def child_texts(child):
+    return {
+        "generation": P.generation_system(child),
+        "review": P.review_system(child),
+        "story": P.story_prompt(["The Red Kite"], "sharing", child),
+        "coloring": P.coloring_prompt(["Happy Whale"], child),
+        "evergreen": "\n".join(f"{s.slug}|{s.title}|{s.value}|{s.text}" for s in eg.stories(child)),
+    }
+
+
+def test_default_name_texts_are_unchanged():
+    """Hashes of the texts from before the name became a setting."""
+    assert {k: sha256(t.encode()).hexdigest()[:16] for k, t in child_texts("Zozo").items()} == {
+        "generation": "b6e52749e0419087",
+        "review": "21c16ece48c80aeb",
+        "story": "e346ad697ada2804",
+        "coloring": "5bb54566292351a4",
+        "evergreen": "a82c86ee1cd74a2f",
+    }
+
+
+def test_other_name_replaces_the_default_everywhere():
+    for t in child_texts("Ada {x}").values():
+        assert "Ada {x}" in t and "Zozo" not in t and "{child}" not in t
+
+
+def test_jobs_use_the_name_set_when_they_run(pipeline, store, claude, media):
+    store.settings.child_name = "Ada"  # after the pipeline was built
+    assert set(pipeline.run_nightly().values()) == {"generated"}
+    assert store.content.list("story")[0].meta["title"] == "Ada and the Sharing Picnic"
+    for sent in [c.system + c.text() for c in claude.calls] + media.tts_texts:
+        assert "Zozo" not in sent
+    assert all("Ada" in c.system for c in claude.calls)
+
+
+def test_parse_story_uses_the_name(pipeline, store):
+    store.settings.child_name = "Ada"
+    assert pipeline.parse_story({"chunks": ["Ada ran. " + "word " * 30] * 4}).title == "Ada's Story"
+    with pytest.raises(GenerationError, match="Ada is not in it"):
+        pipeline.parse_story({"title": "t", "chunks": ["Zozo ran. " + "word " * 30] * 4})
+
+
+@pytest.mark.parametrize("name", ["D'Angelo", "D\u2019Angelo"])
+def test_parse_story_accepts_either_apostrophe(pipeline, store, name):
+    store.settings.child_name = name
+    for spelled in ("D'Angelo", "D\u2019Angelo"):
+        story = pipeline.parse_story({"chunks": [f"{spelled} ran. " + "word " * 30] * 4})
+        assert spelled in story.text  # the text itself is kept as written
+    with pytest.raises(GenerationError, match="is not in it"):
+        pipeline.parse_story({"chunks": ["Angelo ran. " + "word " * 30] * 4})
+
+
+def test_evergreen_media_paths_per_name():
+    s = eg.STORIES[0]
+    assert Pipeline.eg_story_media(s, "Zozo")["chunk_0"] == "evergreen/story/garden-helper/chunk_0.wav"
+    names = ["Zozo", "Ada", "ada", "Zoë", "Zoe", "A/B", "A B", "../..", "🦆"]
+    rels = {Pipeline.eg_story_media(s, n)["chunk_0"] for n in names}
+    assert len(rels) == len(names)
+    for rel in rels:
+        assert re.fullmatch(r"evergreen/story/[a-z0-9-]+/chunk_0\.wav", rel)
+
+
+def test_name_change_makes_new_evergreen_audio_and_never_plays_the_old(store, clients, clock, media):
+    p = Pipeline(store, clients, clock)
+    p.bootstrap()
+    assert p.status()["evergreen_stories_missing"] == []
+    clients.claude = FakeClaude(responder({"story_review": [FAIL] * 4}))
+    store.settings.child_name = "Ada"
+    assert p.status()["evergreen_stories_missing"] == sorted(s.slug for s in eg.STORIES)
+    assert p.job_story() == "failed"  # same as when no evergreen audio was ever made
+
+    n = len(media.tts_texts)
+    p.bootstrap()
+    new = media.tts_texts[n:]
+    assert new == [c for s in eg.stories("Ada") for c in s.chunks]  # only the stories are re-made
+    assert p.status()["evergreen_stories_missing"] == []
+    assert p.job_story() == "fallback"
+    it = next(i for i in store.content.list("story") if i.meta["source"] == "evergreen")
+    assert "Ada" in it.meta["text"] and "Zozo" not in json.dumps(it.meta)
+
+    store.settings.child_name = "Zozo"  # the first name's audio is still there
+    assert p.status()["evergreen_stories_missing"] == []

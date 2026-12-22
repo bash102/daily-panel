@@ -2,7 +2,7 @@
 
     MoodLabeler protocol: label(transcript) -> Label     (blocking)
 
-Only the transcript, the nickname "Zozo" and the age range are sent: never
+Only the transcript, the child's first name and the age range are sent: never
 audio, surname or location. Raises ServiceUnavailable for network, timeout,
 auth and API errors. A refusal is a final "unknown"; a cut-off answer
 (stop_reason max_tokens / pause_turn / anything but end_turn) raises
@@ -16,8 +16,9 @@ import json
 import logging
 import os
 from dataclasses import dataclass
-from typing import Any, Iterable, Protocol
+from typing import Any, Callable, Iterable, Protocol
 
+from ..store.settings import DEFAULT_CHILD_NAME
 from .errors import ServiceUnavailable
 from .spend import SpendItem, anthropic_cost
 
@@ -37,7 +38,7 @@ SCHEMA: dict[str, Any] = {
 
 SYSTEM_PROMPT = """\
 You label a young child's spoken answer to the question "How are you feeling?". \
-The child is Zozo, age 2-3. The answer was transcribed automatically from toddler \
+The child is {child}, age 2-3. The answer was transcribed automatically from toddler \
 speech, so expect fragments, repeated words, baby talk and mishearings, for example \
 "I happy", "mad!", "sad sad", "okay", "hap-py", "I'm sad-y", "me angry".
 
@@ -78,7 +79,8 @@ class ClaudeMoodLabeler:
     structured output and server-side refusal fallbacks.
 
     `client` is injected in tests; otherwise an `anthropic.Anthropic` client
-    is built lazily (credentials from ANTHROPIC_API_KEY / the SDK's chain)."""
+    is built lazily (credentials from ANTHROPIC_API_KEY / the SDK's chain).
+    `child_name` is called for every request: the setting can change."""
 
     provider = "anthropic"
 
@@ -91,6 +93,7 @@ class ClaudeMoodLabeler:
         max_retries: int = 1,
         max_tokens: int = 16000,  # thinking counts toward it; the JSON is tiny
         effort: str = "low",
+        child_name: Callable[[], str] = lambda: DEFAULT_CHILD_NAME,
     ):
         self.model = model or os.environ.get(CLAUDE_MODEL_ENV) or DEFAULT_CLAUDE_MODEL
         self._client = client
@@ -98,6 +101,7 @@ class ClaudeMoodLabeler:
         self.max_retries = max_retries
         self.max_tokens = max_tokens
         self.effort = effort
+        self.child_name = child_name
 
     def _get_client(self) -> Any:
         if self._client is None:
@@ -124,7 +128,7 @@ class ClaudeMoodLabeler:
                 "effort": self.effort,
                 "format": {"type": "json_schema", "schema": SCHEMA},
             },
-            "system": SYSTEM_PROMPT,
+            "system": SYSTEM_PROMPT.format(child=self.child_name()),
             "messages": [
                 {
                     "role": "user",

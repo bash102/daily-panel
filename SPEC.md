@@ -1,6 +1,6 @@
 # Zozo's Button Box — Specification (v1)
 
-> **Name:** Zozo's grandmother is called **Grandma-La**. Everything the box, the phone line, the texts and the dashboard say or show uses that name. "grandma" in code, file paths, config keys and secrets (`GRANDMA_NUMBER`, `recordings/grandma/`) is just the internal name.
+> **Name:** Zozo's grandmother is called **Grandma-La**. Everything the box, the phone line, the texts and the dashboard say or show uses that name. Code, file paths, config keys and secrets use role names instead (`messages`, `allowed_callers`, `child_user`, `REPLY_CONTACT_NUMBER`, `CALLER_PIN`; old names still accepted are listed in [docs/SYNC.md](docs/SYNC.md)). "Zozo" is the default of the child's name, which is a setting (section 8).
 
 Interactive button box for Zoriaz ("Zozo"), age 2–3, running on a Raspberry Pi 3.
 Design principle: every interaction is a single press, and the box must survive slapping.
@@ -117,7 +117,7 @@ Each item is a multi-step audio sequence that ends in a print.
 
 **Where the nightly job runs:** on the Pi, as a scheduled Python job using the keys above. Generation needs the internet anyway. The Worker only handles Twilio, R2 and timers.
 
-**Data retention:** both providers keep API data for a limited time for abuse monitoring by default, and neither trains on it. True zero retention needs approval from each provider. Only "Zozo", the age range and mood clips are sent.
+**Data retention:** both providers keep API data for a limited time for abuse monitoring by default, and neither trains on it. True zero retention needs approval from each provider. Only the child's name, the age range and mood clips are sent.
 
 **Estimated monthly cost:**
 - Claude: ~$3–6
@@ -139,7 +139,7 @@ Total about $10–15/month, under the $30 cap.
   - Retry once on failure, then fall back to pre-vetted evergreen content.
   - Failures are flagged on the dashboard.
   - **For the first month every item except the daily weather also needs parent approval on the dashboard** before it can be served (weather is short, fact-based and still safety-reviewed). After that, approval is automatic, and parents can still flag or delete items.
-- **Privacy:** AI providers only get "Zozo" and the age range, with no-retention and no-training API settings.
+- **Privacy:** AI providers only get the child's name and the age range, with no-retention and no-training API settings.
 
 ### 7.2 Grandma phone line (Twilio, fully in the cloud)
 - A US local number (~$1.15/mo). It works even when the Pi is offline.
@@ -170,6 +170,7 @@ Total about $10–15/month, under the $30 cap.
   - Review or delete his message, and delete grandma messages.
   - Approve generated content (first month).
 - Settings:
+  - The child's name (default "Zozo"; 1 to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it.
   - Quiet hours.
   - Weather location.
   - Recording cap (max 5 min).

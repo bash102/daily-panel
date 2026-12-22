@@ -46,8 +46,8 @@ class EngineSettings:
     the store; these are fixed per install."""
 
     click: Path | None = None  # short click on every accepted press (box speaker)
-    beep: Path | None = None  # "start talking" beep before the grandma reply
-    repeat_pause_s: float = 3.0  # letter: time for Zozo to repeat each word
+    beep: Path | None = None  # "start talking" beep before the caller reply
+    repeat_pause_s: float = 3.0  # letter: time for the child to repeat each word
     mood_record_s: float = 8.0
     classify_timeout_s: float = 20.0  # longer = treated as offline
     sleepy_interval_s: float = 300.0  # quiet hours: one "shh" per 5 min at most
@@ -116,7 +116,7 @@ class Engine:
         self._printing_lock = threading.Lock()
         self.printer_lock = threading.Lock()
         # Helper threads that write to the store after their step is gone
-        # (print jobs, late grandma saves); close() waits for them.
+        # (print jobs, late reply saves); close() waits for them.
         self._helpers: set[threading.Thread] = set()
         self._helpers_lock = threading.Lock()
 
@@ -327,7 +327,7 @@ class Engine:
         sleepy = now - self._last_sleepy >= self.settings.sleepy_interval_s
         self.log_event(EventType.QUIET_PRESS, {"button": btn.value, "role": role.value, "sleepy": sleepy})
         if cur is not None and cur.recording:
-            self._cancel(cur, "quiet")  # a grandma reply is saved, not lost
+            self._cancel(cur, "quiet")  # a caller reply is saved, not lost
         if not sleepy:
             return
         self._last_sleepy = now
@@ -513,8 +513,8 @@ class Engine:
         if role is Role.PRINT:
             printed = store.daily.printed_items()
             return any(i not in printed for i in builders.printable_items(self))
-        if role is Role.GRANDMA:
-            return store.recordings.has_unheard(Slot.GRANDMA)
+        if role is Role.MESSAGES:
+            return store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
         if role is Role.STORY:
             return store.content.current_for_today(Kind.STORY) is not None and not store.daily.story_heard
         return False  # soundboard: always just available

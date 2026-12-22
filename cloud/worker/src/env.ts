@@ -7,9 +7,11 @@ export interface Env {
   TWILIO_ACCOUNT_SID: string;
   TWILIO_AUTH_TOKEN: string;
   TWILIO_FROM_NUMBER: string;
-  GRANDMA_NUMBER: string;
+  REPLY_CONTACT_NUMBER?: string;
   PARENT_NUMBER: string;
-  GRANDMA_PIN: string;
+  CALLER_PIN?: string;
+  GRANDMA_NUMBER?: string; // old name: remove with the PIN code
+  GRANDMA_PIN?: string; // old name: remove with the PIN code
   BOX_TOKEN: string;
   MEDIA_SIGNING_KEY: string;
 

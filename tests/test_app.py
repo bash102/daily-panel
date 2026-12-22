@@ -194,6 +194,15 @@ def test_key_reader_presses_and_quits(tmp_path):
         a.close()
 
 
+def test_key_reader_accepts_role_names(tmp_path):
+    a = App(cfg_for(tmp_path), fake=True, start_threads=False).build()
+    try:
+        key_reader(a, threading.Event(), io.StringIO("messages\n"))
+        assert a.buttons.events.get_nowait().button is Btn.RED
+    finally:
+        a.close()
+
+
 def test_main_runs_until_stopped(tmp_path):
     stop = threading.Event()
     rc = []

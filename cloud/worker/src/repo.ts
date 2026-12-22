@@ -3,14 +3,14 @@
 import type { SqlDb } from "./types";
 import { DEFAULT_CONFIG, type BoxConfig } from "./time";
 
-export type ZozoStatus = "pending" | "published" | "withheld" | "superseded";
+export type ChildStatus = "pending" | "published" | "withheld" | "superseded";
 
-export interface ZozoRow {
+export interface ChildRow {
   rec_id: string;
   media_key: string | null;
   recorded_at: string | null;
   duration_s: number | null;
-  status: ZozoStatus;
+  status: ChildStatus;
   registered_at: string;
   publish_at: string | null;
   published_at: string | null;
@@ -21,7 +21,7 @@ export interface ZozoRow {
   updated_at: string;
 }
 
-export interface GrandmaRow {
+export interface CallerMessageRow {
   id: string;
   key: string;
   recorded_at: string;
@@ -59,7 +59,7 @@ export interface GlobalLock {
   notified_at: string | null;
 }
 
-export interface NewZozo {
+export interface NewChildMessage {
   rec_id: string;
   media_key: string;
   recorded_at: string;
@@ -74,47 +74,48 @@ export class Repo {
   // -- config -----------------------------------------------------------------
   async getConfig(): Promise<BoxConfig> {
     const r = await this.db
-      .prepare("SELECT quiet_start, quiet_end, timezone, review_delay_s FROM config WHERE id = 1")
-      .first<{ quiet_start: string; quiet_end: string; timezone: string; review_delay_s: number }>();
+      .prepare("SELECT quiet_start, quiet_end, timezone, review_delay_s, child_name FROM config WHERE id = 1")
+      .first<{ quiet_start: string; quiet_end: string; timezone: string; review_delay_s: number; child_name: string | null }>();
     if (!r) return { ...DEFAULT_CONFIG, quiet_hours: { ...DEFAULT_CONFIG.quiet_hours } };
     return {
       quiet_hours: { start: r.quiet_start, end: r.quiet_end },
       timezone: r.timezone,
       review_delay_s: Number(r.review_delay_s),
+      child_name: r.child_name ?? DEFAULT_CONFIG.child_name,
     };
   }
 
   async setConfig(cfg: BoxConfig, now: string): Promise<void> {
     await this.db
       .prepare(
-        "INSERT INTO config(id, quiet_start, quiet_end, timezone, review_delay_s, updated_at) " +
-          "VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET quiet_start = excluded.quiet_start, " +
+        "INSERT INTO config(id, quiet_start, quiet_end, timezone, review_delay_s, child_name, updated_at) " +
+          "VALUES (1, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET quiet_start = excluded.quiet_start, " +
           "quiet_end = excluded.quiet_end, timezone = excluded.timezone, " +
-          "review_delay_s = excluded.review_delay_s, updated_at = excluded.updated_at",
+          "review_delay_s = excluded.review_delay_s, child_name = excluded.child_name, updated_at = excluded.updated_at",
       )
-      .bind(cfg.quiet_hours.start, cfg.quiet_hours.end, cfg.timezone, cfg.review_delay_s, now)
+      .bind(cfg.quiet_hours.start, cfg.quiet_hours.end, cfg.timezone, cfg.review_delay_s, cfg.child_name, now)
       .run();
   }
 
-  // -- Zozo's messages --------------------------------------------------------
-  async getZozo(recId: string): Promise<ZozoRow | null> {
-    return this.db.prepare("SELECT * FROM zozo_messages WHERE rec_id = ?").bind(recId).first<ZozoRow>();
+  // -- the child's messages --------------------------------------------------
+  async getChildMessage(recId: string): Promise<ChildRow | null> {
+    return this.db.prepare("SELECT * FROM child_messages WHERE rec_id = ?").bind(recId).first<ChildRow>();
   }
 
   /**
-   * Register a reviewed-then-published Zozo message. Idempotent. A message
+   * Register a reviewed-then-published child message. Idempotent. A message
    * the parent already withheld (withhold arrived first) stays withheld. The
    * single live slot: older pending messages are superseded by a newer one,
    * and a message older than an existing pending/published one is registered
    * as superseded straight away.
    */
-  async registerZozo(m: NewZozo, now: string): Promise<RegisterResult> {
-    const cur = await this.getZozo(m.rec_id);
+  async registerChildMessage(m: NewChildMessage, now: string): Promise<RegisterResult> {
+    const cur = await this.getChildMessage(m.rec_id);
     if (cur) {
       if (cur.media_key === null || cur.recorded_at === null) {
         await this.db
           .prepare(
-            "UPDATE zozo_messages SET media_key = ?, recorded_at = ?, duration_s = ?, updated_at = ? WHERE rec_id = ?",
+            "UPDATE child_messages SET media_key = ?, recorded_at = ?, duration_s = ?, updated_at = ? WHERE rec_id = ?",
           )
           .bind(m.media_key, m.recorded_at, m.duration_s, now, m.rec_id)
           .run();
@@ -123,15 +124,15 @@ export class Repo {
     }
     const newer = await this.db
       .prepare(
-        "SELECT rec_id FROM zozo_messages WHERE status IN ('pending', 'published') AND recorded_at > ? " +
+        "SELECT rec_id FROM child_messages WHERE status IN ('pending', 'published') AND recorded_at > ? " +
           "ORDER BY recorded_at DESC LIMIT 1",
       )
       .bind(m.recorded_at)
       .first<{ rec_id: string }>();
-    const status: ZozoStatus = newer ? "superseded" : "pending";
+    const status: ChildStatus = newer ? "superseded" : "pending";
     await this.db
       .prepare(
-        "INSERT INTO zozo_messages(rec_id, media_key, recorded_at, duration_s, status, registered_at, " +
+        "INSERT INTO child_messages(rec_id, media_key, recorded_at, duration_s, status, registered_at, " +
           "superseded_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .bind(m.rec_id, m.media_key, m.recorded_at, m.duration_s, status, now, newer?.rec_id ?? null, now)
@@ -139,7 +140,7 @@ export class Repo {
     if (!newer) {
       await this.db
         .prepare(
-          "UPDATE zozo_messages SET status = 'superseded', superseded_by = ?, updated_at = ? " +
+          "UPDATE child_messages SET status = 'superseded', superseded_by = ?, updated_at = ? " +
             "WHERE status = 'pending' AND rec_id <> ? AND recorded_at <= ?",
         )
         .bind(m.rec_id, now, m.rec_id, m.recorded_at)
@@ -149,39 +150,39 @@ export class Repo {
   }
 
   /** Never publish (or unpublish). Unknown ids get a tombstone so a late "new" stays withheld. */
-  async withholdZozo(recId: string, now: string): Promise<void> {
+  async withholdChildMessage(recId: string, now: string): Promise<void> {
     await this.db
       .prepare(
-        "INSERT INTO zozo_messages(rec_id, status, registered_at, withheld_at, updated_at) " +
+        "INSERT INTO child_messages(rec_id, status, registered_at, withheld_at, updated_at) " +
           "VALUES (?, 'withheld', ?, ?, ?) ON CONFLICT(rec_id) DO UPDATE SET status = 'withheld', " +
-          "withheld_at = COALESCE(zozo_messages.withheld_at, excluded.withheld_at), updated_at = excluded.updated_at",
+          "withheld_at = COALESCE(child_messages.withheld_at, excluded.withheld_at), updated_at = excluded.updated_at",
       )
       .bind(recId, now, now, now)
       .run();
   }
 
-  async pendingZozo(): Promise<ZozoRow[]> {
+  async pendingChildMessages(): Promise<ChildRow[]> {
     const r = await this.db
       .prepare(
-        "SELECT * FROM zozo_messages WHERE status = 'pending' AND media_key IS NOT NULL " +
+        "SELECT * FROM child_messages WHERE status = 'pending' AND media_key IS NOT NULL " +
           "AND recorded_at IS NOT NULL ORDER BY recorded_at",
       )
-      .all<ZozoRow>();
+      .all<ChildRow>();
     return r.results;
   }
 
   async setPublishAt(recId: string, publishAt: string): Promise<void> {
     await this.db
-      .prepare("UPDATE zozo_messages SET publish_at = ? WHERE rec_id = ? AND status = 'pending'")
+      .prepare("UPDATE child_messages SET publish_at = ? WHERE rec_id = ? AND status = 'pending'")
       .bind(publishAt, recId)
       .run();
   }
 
   /** Returns false when the message stopped being pending (e.g. withheld meanwhile). */
-  async markZozoPublished(recId: string, now: string): Promise<boolean> {
+  async markChildPublished(recId: string, now: string): Promise<boolean> {
     const r = await this.db
       .prepare(
-        "UPDATE zozo_messages SET status = 'published', published_at = ?, updated_at = ? " +
+        "UPDATE child_messages SET status = 'published', published_at = ?, updated_at = ? " +
           "WHERE rec_id = ? AND status = 'pending'",
       )
       .bind(now, now, recId)
@@ -189,21 +190,21 @@ export class Repo {
     return (r.meta.changes ?? 0) > 0;
   }
 
-  async zozoNeedingSms(maxAttempts: number): Promise<ZozoRow[]> {
+  async childMessagesNeedingSms(maxAttempts: number): Promise<ChildRow[]> {
     const r = await this.db
       .prepare(
-        "SELECT * FROM zozo_messages WHERE status = 'published' AND sms_sent_at IS NULL " +
+        "SELECT * FROM child_messages WHERE status = 'published' AND sms_sent_at IS NULL " +
           "AND sms_attempts < ? ORDER BY published_at",
       )
       .bind(maxAttempts)
-      .all<ZozoRow>();
+      .all<ChildRow>();
     return r.results;
   }
 
   async markSmsSent(recId: string, now: string): Promise<void> {
     await this.db
       .prepare(
-        "UPDATE zozo_messages SET sms_sent_at = ?, sms_attempts = sms_attempts + 1, updated_at = ? WHERE rec_id = ?",
+        "UPDATE child_messages SET sms_sent_at = ?, sms_attempts = sms_attempts + 1, updated_at = ? WHERE rec_id = ?",
       )
       .bind(now, now, recId)
       .run();
@@ -211,34 +212,34 @@ export class Repo {
 
   async bumpSmsAttempt(recId: string, now: string): Promise<void> {
     await this.db
-      .prepare("UPDATE zozo_messages SET sms_attempts = sms_attempts + 1, updated_at = ? WHERE rec_id = ?")
+      .prepare("UPDATE child_messages SET sms_attempts = sms_attempts + 1, updated_at = ? WHERE rec_id = ?")
       .bind(now, recId)
       .run();
   }
 
-  /** What grandma hears on "press 1": the newest published, non-withheld message. */
-  async latestPublishedZozo(): Promise<ZozoRow | null> {
+  /** What a caller hears on "press 1": the newest published, non-withheld message. */
+  async latestPublishedChildMessage(): Promise<ChildRow | null> {
     return this.db
       .prepare(
-        "SELECT * FROM zozo_messages WHERE status = 'published' AND media_key IS NOT NULL " +
+        "SELECT * FROM child_messages WHERE status = 'published' AND media_key IS NOT NULL " +
           "ORDER BY recorded_at DESC LIMIT 1",
       )
-      .first<ZozoRow>();
+      .first<ChildRow>();
   }
 
-  async listZozo(limit: number): Promise<ZozoRow[]> {
+  async listChildMessages(limit: number): Promise<ChildRow[]> {
     const r = await this.db
-      .prepare("SELECT * FROM zozo_messages ORDER BY registered_at DESC LIMIT ?")
+      .prepare("SELECT * FROM child_messages ORDER BY registered_at DESC LIMIT ?")
       .bind(limit)
-      .all<ZozoRow>();
+      .all<ChildRow>();
     return r.results;
   }
 
-  // -- grandma's messages -----------------------------------------------------
-  async insertGrandma(g: Omit<GrandmaRow, "created_at">, now: string): Promise<void> {
+  // -- callers' messages -----------------------------------------------------
+  async insertCallerMessage(g: Omit<CallerMessageRow, "created_at">, now: string): Promise<void> {
     await this.db
       .prepare(
-        "INSERT OR IGNORE INTO grandma_messages(id, key, recorded_at, duration_s, call_sid, created_at) " +
+        "INSERT OR IGNORE INTO caller_messages(id, key, recorded_at, duration_s, call_sid, created_at) " +
           "VALUES (?, ?, ?, ?, ?, ?)",
       )
       .bind(g.id, g.key, g.recorded_at, g.duration_s, g.call_sid, now)
@@ -246,13 +247,13 @@ export class Repo {
   }
 
   /** Messages with recorded_at >= since (inclusive), oldest first. */
-  async grandmaSince(since: string | null, limit: number): Promise<GrandmaRow[]> {
+  async callerMessagesSince(since: string | null, limit: number): Promise<CallerMessageRow[]> {
     const r = await this.db
       .prepare(
-        "SELECT * FROM grandma_messages WHERE recorded_at >= ? ORDER BY recorded_at, id LIMIT ?",
+        "SELECT * FROM caller_messages WHERE recorded_at >= ? ORDER BY recorded_at, id LIMIT ?",
       )
       .bind(since ?? "", limit)
-      .all<GrandmaRow>();
+      .all<CallerMessageRow>();
     return r.results;
   }
 

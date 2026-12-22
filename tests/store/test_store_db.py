@@ -3,8 +3,8 @@ import threading
 
 import pytest
 
-from zozobox.store import SCHEMA_VERSION, Store, StoreError
-from zozobox.store.db import Database, parse_ts, ts_str
+from zozobox.store import SCHEMA_VERSION, Slot, Store, StoreError
+from zozobox.store.db import MIGRATIONS, Database, parse_ts, ts_str
 from zozobox.store.content import Kind
 
 
@@ -96,3 +96,19 @@ def test_float_clock_is_accepted(tmp_path):
     with Store(tmp_path, clock=lambda: 1_700_000_000.0) as s:
         assert s.now().year == 2023
         assert s.now().tzinfo is not None
+
+
+def test_migration_renames_slots(tmp_path, clock):
+    db = Database(tmp_path / "zozobox.db", migrations=MIGRATIONS[:1])
+    heard = ts_str(clock())
+    for rec_id, slot, heard_at in (("g", "grandma_message", heard), ("z", "zozo_message", None)):
+        db.conn.execute(
+            "INSERT INTO recordings(id, slot, media, created_at, heard_at) VALUES (?,?,?,?,?)",
+            (rec_id, slot, f"rec/{rec_id}.opus", ts_str(clock()), heard_at),
+        )
+    db.close()
+    with Store(tmp_path, clock=clock) as s:
+        g = s.recordings.live(Slot.ALLOWED_CALLERS)
+        z = s.recordings.live(Slot.CHILD_USER)
+        assert (g.id, g.media, g.heard_at) == ("g", "rec/g.opus", parse_ts(heard))
+        assert (z.id, z.media, z.heard_at) == ("z", "rec/z.opus", None)

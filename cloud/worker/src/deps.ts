@@ -8,12 +8,12 @@ import type { Clock, FetchFn, Logger, ObjectStore, SqlDb } from "./types";
 export interface Settings {
   publicBaseUrl: string;
   voice: string;
-  grandmaPin: string;
+  callerPin: string;
   boxToken: string;
   mediaSigningKey: string;
   twilioAuthToken: string;
   fromNumber: string;
-  grandmaNumber: string;
+  replyContactNumber: string;
   /** Every parent's number (E.164); PARENT_NUMBER may list several, comma-separated. */
   parentNumbers: string[];
   pin: Partial<PinOptions>;
@@ -64,8 +64,8 @@ export function makeDeps(i: DepsInput): Deps {
       if (r.status === "rejected") log.error(`pin: could not text parent #${k + 1}: ${String(r.reason)}`);
     });
   };
-  const pin = new PinGuard(repo, i.settings.grandmaPin, notifyParent, now, i.settings.pin, log, [
-    i.settings.grandmaNumber,
+  const pin = new PinGuard(repo, i.settings.callerPin, notifyParent, now, i.settings.pin, log, [
+    i.settings.replyContactNumber,
   ]);
   return { repo, archive: i.archive, twilio, pin, now, log, settings: i.settings };
 }

@@ -129,8 +129,9 @@ class Harness:
         p.out, p.rc = out, rc
         self.sup.step()
 
-    def status(self, missing=(), pending=()) -> str:
-        return json.dumps({"phrases_missing": list(missing), "phrases_pending": list(pending)})
+    def status(self, missing=(), pending=(), stories=()) -> str:
+        return json.dumps({"phrases_missing": list(missing), "phrases_pending": list(pending),
+                           "evergreen_stories_missing": list(stories)})
 
 
 # ------------------------------------------------- restart and backoff ----
@@ -363,7 +364,7 @@ def test_bootstrap_runs_once_when_phrases_are_missing(tmp_path, caplog):
     assert h.job("content-status").capture
     h.finish_job("content-status", out=h.status(missing=["sleepy", "hello"]))
     assert h.job("bootstrap").argv[-2:] == ["zozobox.content", "bootstrap"]
-    assert "2 fixed phrase(s) missing (hello, sleepy)" in caplog.text
+    assert "2 fixed clip(s) missing (hello, sleepy)" in caplog.text
     # While it runs: no second check, no second bootstrap, no nightly.
     h.wall = local(2026, 11, 26, 2, 35)
     h.advance(3600)
@@ -383,6 +384,24 @@ def test_bootstrap_runs_once_when_phrases_are_missing(tmp_path, caplog):
     h.sup.step()
     h.finish_job("content-status", out=h.status(missing=["sleepy"]))
     assert len(h.started("bootstrap")) == 2
+
+
+def test_bootstrap_runs_when_evergreen_stories_are_missing(tmp_path, caplog):
+    """After a change of the child's name the stories have no audio yet."""
+    caplog.set_level(logging.INFO, "zozobox.run")
+    h = Harness(tmp_path)
+    h.sup.start()
+    h.advance(60)
+    h.sup.step()
+    h.finish_job("content-status", out=h.status(stories=["duck-pond"]))
+    assert len(h.started("bootstrap")) == 1
+    assert "1 fixed clip(s) missing (story:duck-pond)" in caplog.text
+    # Still missing at the next check, 6 h after the bootstrap finished: no second one.
+    h.finish_job("bootstrap")
+    h.advance(6 * 3600)
+    h.sup.step()
+    h.finish_job("content-status", out=h.status(stories=["duck-pond"]))
+    assert "bootstrap" not in h.sup.jobs and len(h.started("bootstrap")) == 1
 
 
 def test_no_bootstrap_when_phrases_only_await_approval(tmp_path):

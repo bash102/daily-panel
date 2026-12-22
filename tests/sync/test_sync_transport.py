@@ -41,15 +41,15 @@ class Handler(BaseHTTPRequestHandler):
         Handler.seen.append(("GET", self.path, None, None))
         if not self._auth():
             return
-        if self.path.startswith("/api/grandma/messages"):
+        if self.path.startswith("/api/allowed_callers/messages"):
             self._send(200, json.dumps([
-                {"id": "RE1", "key": "recordings/grandma/2026/11/25/RE1.wav",
+                {"id": "RE1", "key": "recordings/allowed_callers/2026/11/25/RE1.wav",
                  "recorded_at": "2026-11-25T12:00:00.000Z", "duration_s": 3},
                 {"id": "bad"},  # skipped
             ]).encode())
-        elif self.path.startswith("/api/objects/recordings/grandma/"):
+        elif self.path.startswith("/api/objects/recordings/allowed_callers/"):
             self._send(200, b"RIFFdata", "audio/wav")
-        elif self.path == "/api/zozo/messages":
+        elif self.path == "/api/child_user/messages":
             self._send(200, b"not json")
         elif self.path == "/api/boom":
             self._send(500, b"oops")
@@ -78,11 +78,11 @@ def test_put_and_get_roundtrip(server):
     assert (method, path, ctype, body) == ("PUT", "/api/objects/prints/2026/a%20b.png", "image/png", b"\x89PNG")
     assert api.put_json("control/config.json", {"a": 1})["ok"]
     assert Handler.seen[-1][3] == b'{"a": 1}'
-    assert api.get_object("recordings/grandma/2026/11/25/RE1.wav") == b"RIFFdata"
+    assert api.get_object("recordings/allowed_callers/2026/11/25/RE1.wav") == b"RIFFdata"
 
 
-def test_grandma_messages_parsing(server):
-    msgs = CloudApi(server, "tok").grandma_messages("2026-11-25T00:00:00.000Z", 10)
+def test_caller_messages_parsing(server):
+    msgs = CloudApi(server, "tok").caller_messages("2026-11-25T00:00:00.000Z", 10)
     assert [m.id for m in msgs] == ["RE1"]
     assert msgs[0].duration_s == 3.0
     assert "since=2026-11-25T00%3A00%3A00.000Z" in Handler.seen[-1][1]
@@ -94,7 +94,7 @@ def test_http_errors(server):
         api.get_object("prints/missing.png")
     assert e.value.status == 404 and not e.value.retryable and not e.value.offline
     with pytest.raises(CloudError) as e:
-        api.zozo_messages()
+        api.child_messages()
     assert "bad JSON" in str(e.value)
     with pytest.raises(CloudError) as e:
         CloudApi(server, "nope").health()

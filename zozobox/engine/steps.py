@@ -235,7 +235,7 @@ class RecordStep(WorkerStep):
       eng.settings.record_join_s) before cancel returns, so the box speaker
       is unmuted again before the next sound (the click, the next
       experience) plays. With save_on_cancel the take is then delivered
-      right away, so an interrupted grandma reply is saved before the next
+      right away, so an interrupted caller reply is saved before the next
       action starts; without it the take is discarded (file deleted).
     """
 
