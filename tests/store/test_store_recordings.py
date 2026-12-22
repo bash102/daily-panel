@@ -173,6 +173,83 @@ def test_new_message_replaces_the_one_from_before_the_list(store, clock):
     assert listed(store, line) == [("new", "Grandma-La")]
 
 
+def saved(store):
+    return listed(store, effective(store.settings.phone_line))
+
+
+@pytest.mark.parametrize("name", ["Grandma-La", "GRANDMA-LA"])
+@pytest.mark.parametrize("caller_id", [None, "default"])
+def test_first_list_gives_old_messages_to_grandma_la(store, name, caller_id):
+    leave(store, "old", caller_id)
+    grandma = Caller("g1", name, GRANDMA.number)
+    store.settings.phone_line = PhoneLine((ANA, grandma), "a1")
+    assert store.recordings.get("old").caller_id == "g1"
+    assert saved(store) == [("old", name)]
+    store.settings.phone_line = PhoneLine((ANA, grandma), "g1")
+    store.settings.phone_line = PhoneLine((ANA, grandma), None)
+    assert saved(store) == [("old", name)]
+
+
+def test_first_list_without_grandma_la_gives_old_messages_to_the_reply_contact(store):
+    leave(store, "old")
+    ben = Caller("b1", "Ben", "+12025550103")
+    store.settings.phone_line = PhoneLine((ANA, ben), "a1")
+    store.settings.phone_line = PhoneLine((ANA, ben), "b1")
+    assert saved(store) == [("old", "Ana")]
+
+
+def test_first_list_leaves_old_messages_when_it_names_nobody_for_them(store):
+    leave(store, "old")
+    store.settings.phone_line = PhoneLine((ANA,), None)
+    assert store.recordings.get("old").caller_id is None
+    assert saved(store) == [("old", "Grandma-La")]
+
+
+def test_only_the_first_list_assigns_old_messages(store):
+    store.settings.phone_line = PhoneLine((ANA, GRANDMA), "a1")
+    leave(store, "late", "default")  # from a call before the worker had the list
+    store.settings.phone_line = PhoneLine((ANA, GRANDMA), "g1")
+    assert store.recordings.get("late").caller_id == "default"
+    assert saved(store) == [("late", "Grandma-La")]
+
+
+@pytest.mark.parametrize("newer", ["g1", None])
+def test_assigning_keeps_one_live_message_per_caller(store, clock, newer):
+    """The list was emptied and is saved again with the same caller."""
+    leave(store, "first", newer)
+    clock.advance(minutes=1)
+    leave(store, "second", None if newer else "g1")
+    child = store.recordings.put(Slot.CHILD_USER, "rec/child.wav")
+    store.settings.phone_line = PhoneLine((GRANDMA,), "g1")
+    old = store.recordings.get("first")
+    assert old.status is RecStatus.SUPERSEDED and old.superseded_by == "second"
+    assert old.superseded_at == clock()
+    assert saved(store) == [("second", "Grandma-La")]
+    assert store.recordings.get(child.id).live and store.recordings.get(child.id).caller_id is None
+
+
+def test_archived_old_messages_are_assigned_and_stay_archived(store, clock):
+    leave(store, "older")
+    clock.advance(minutes=1)
+    leave(store, "old")
+    store.recordings.withhold("old")
+    store.settings.phone_line = PhoneLine((GRANDMA,), "g1")
+    recs = [store.recordings.get(i) for i in ("older", "old")]
+    assert [(r.caller_id, r.status) for r in recs] == [
+        ("g1", RecStatus.SUPERSEDED), ("g1", RecStatus.WITHHELD)]
+    assert saved(store) == []
+
+
+def test_list_is_not_saved_when_old_messages_cannot_be_assigned(store, monkeypatch):
+    def broken(line):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(store.recordings, "assign_old", broken)
+    with pytest.raises(RuntimeError):
+        store.settings.phone_line = PhoneLine((GRANDMA,), "g1")
+    assert store.settings.phone_line.callers == ()
+
+
 def test_removed_caller_is_absent_until_added_again(store, clock):
     leave(store, "a", "a1")
     clock.advance(minutes=1)

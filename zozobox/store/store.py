@@ -100,7 +100,8 @@ class Store:
             raise
 
     def _open(self, recover_outbox: bool, backoff_base_s: float, backoff_max_s: float) -> None:
-        self.settings = Settings(self.db, self.clock)
+        self.settings = Settings(self.db, self.clock,
+                                 on_first_callers=lambda line: self.recordings.assign_old(line))
         self.settings.init_defaults()
         self.outbox = Outbox(
             self.db,

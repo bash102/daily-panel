@@ -54,7 +54,7 @@ class Recording:
     withheld_at: datetime | None = None
     heard_at: datetime | None = None
     published_at: datetime | None = None
-    caller_id: str | None = None  # null on messages from before the caller list
+    caller_id: str | None = None  # null or DEFAULT_ID: from before the caller list
 
     @property
     def live(self) -> bool:
@@ -177,8 +177,9 @@ class RecordingSlots:
 
     def caller_messages(self, line: PhoneLine) -> list[tuple[Recording, Caller]]:
         """The newest live message of each caller on `line`, newest first.
-        Messages from before the caller list belong to the reply contact, or
-        stay Grandma-La's if there is none."""
+        Messages from before the caller list that `assign_old` left, or that
+        arrived after it, belong to the reply contact, or stay Grandma-La's if
+        there is none."""
         fallback = line.caller(line.reply_contact) or effective(PhoneLine((), None)).callers[0]
         rows = self._db.query(
             "SELECT * FROM recordings WHERE slot=? AND status='live' "
@@ -192,6 +193,32 @@ class RecordingSlots:
             if caller is not None:
                 newest.setdefault(caller.id, (rec, caller))
         return list(newest.values())
+
+    def assign_old(self, line: PhoneLine) -> None:
+        """Give the messages without a listed caller to one on `line` for good,
+        so that they don't move when the reply contact changes: to Grandma-La if
+        she is listed by that name, else to the reply contact, else to nobody."""
+        name = effective(PhoneLine((), None)).callers[0].name.casefold()
+        owner = next((c for c in line.callers if c.name.casefold() == name),
+                     line.caller(line.reply_contact))
+        if owner is None:
+            return
+        with self._db.tx() as c:
+            c.execute(
+                "UPDATE recordings SET caller_id=? WHERE slot=? AND COALESCE(caller_id, ?)=?",
+                (owner.id, Slot.ALLOWED_CALLERS.value, DEFAULT_ID, DEFAULT_ID),
+            )
+            live = c.execute(
+                "SELECT id FROM recordings WHERE slot=? AND status='live' AND caller_id=? "
+                "ORDER BY created_at DESC, rowid DESC",
+                (Slot.ALLOWED_CALLERS.value, owner.id),
+            ).fetchall()
+            for r in live[1:]:  # the list was emptied and now has this caller again
+                c.execute(
+                    "UPDATE recordings SET status='superseded', superseded_at=?, superseded_by=? "
+                    "WHERE id=?",
+                    (ts_str(self._clock()), live[0]["id"], r["id"]),
+                )
 
     def history(self, slot: Slot | str | None = None, *, limit: int = 100) -> list[Recording]:
         """Archive view, newest first, every status included."""

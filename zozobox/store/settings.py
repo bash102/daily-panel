@@ -295,9 +295,15 @@ SPECS: dict[str, _Spec] = {
 
 
 class Settings:
-    def __init__(self, db: Database, clock: Callable[[], datetime]):
+    def __init__(
+        self,
+        db: Database,
+        clock: Callable[[], datetime],
+        on_first_callers: Callable[[PhoneLine], None] | None = None,
+    ):
         self._db = db
         self._clock = clock
+        self._on_first_callers = on_first_callers
 
     # -- generic access (dashboard) -------------------------------------------
     def get(self, key: str) -> Any:
@@ -319,10 +325,14 @@ class Settings:
         return self.get(key)
 
     def update(self, values: dict[str, Any]) -> None:
-        """Validate every value first, then write all of them in one transaction."""
+        """Validate every value first, then write all of them in one transaction.
+        A caller list where there was none also settles whose the old messages are."""
         parsed = {k: self._spec(k).parse(v) for k, v in values.items()}
         now = ts_str(self._clock())
+        line = parsed.get("phone_line")
         with self._db.tx() as c:
+            if self._on_first_callers and line and line.callers and not self.phone_line.callers:
+                self._on_first_callers(line)
             for k, v in parsed.items():
                 c.execute(
                     "INSERT INTO settings(key, value, updated_at) VALUES (?,?,?) "
