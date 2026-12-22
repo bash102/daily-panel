@@ -63,6 +63,17 @@ def test_finish_only_once_and_only_with_a_known_status(store):
     assert store.requests.latest(KIND).status == "dropped_quiet"
 
 
+def test_drop_pending_leaves_finished_ones(store, clock):
+    done = store.requests.add(KIND)
+    store.requests.finish(done.id, "started")
+    store.requests.add(KIND)
+    store.requests.add("other")
+    store.requests.drop_pending()
+    assert [r["status"] for r in rows(store)] == ["started", "dropped_stale", "dropped_stale"]
+    assert store.requests.latest(KIND).finished_at == clock()
+    store.requests.drop_pending()  # nothing left is fine
+
+
 def test_database_refuses_a_second_pending_one(store, clock):
     store.requests.add(KIND)
     with pytest.raises(sqlite3.IntegrityError):

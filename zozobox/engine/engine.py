@@ -106,6 +106,7 @@ class Engine:
         self._red_waiting = False  # a red press during a message: skip or hold?
         self._red_waiting_until = -math.inf  # the arbiter has told by then, if it ever does
         self._chord_thread: threading.Thread | None = None  # the app handling the chord
+        self._request_write_failed = False  # logged already
         self._last_sleepy = -math.inf
         self._volume: float | None = None
         self._base: dict[Btn, LedState] = {b: LedState.OFF for b in self.roles}
@@ -131,6 +132,9 @@ class Engine:
             self._periodic(force=True)
         except Exception:
             log.exception("engine: initial state check failed")
+        # A request from before this start may be hours old and look fresh (no
+        # clock battery), or have been started just before a power cut.
+        self._drop_requests()
 
     # ------------------------------------------------------------ public ---
     def handle(self, event: Any) -> None:
@@ -380,6 +384,8 @@ class Engine:
         self.log_event(EventType.QUIET_PRESS, {"button": btn.value, "role": role.value, "sleepy": sleepy})
         if cur is not None and cur.recording:
             self._cancel(cur, "quiet")  # a caller reply is saved, not lost
+        elif cur is not None and cur.name == "record_message" and cur.button == btn:
+            cur.on_same_press(self, cur)  # red says no to the invite
         if not sleepy:
             return
         self._last_sleepy = now
@@ -391,6 +397,7 @@ class Engine:
         log.info("parent chord")
         self._red_waiting = False
         self.log_event("parent_chord", {})
+        self._drop_requests()  # no invite while the box shuts down
         if self.current is not None:
             self._cancel(self.current, "parent_chord")
         try:
@@ -542,8 +549,28 @@ class Engine:
             or getattr(self.audio_out, "speaker_is_muted", False)
         )
 
+    def _write_request(self, write: Callable[..., None], *args: Any) -> bool:
+        """Whether the store took it. Logs only the first failure in a row:
+        it is tried again every second."""
+        try:
+            write(*args)
+        except Exception:
+            if not self._request_write_failed:
+                log.exception("could not update the parent's request")
+            self._request_write_failed = True
+            return False
+        self._request_write_failed = False
+        return True
+
+    def _drop_requests(self) -> None:
+        """Forget what is pending. Until that works no request is honoured."""
+        self._requests_dropped = self._write_request(self.store.requests.drop_pending)
+
     def _check_request(self) -> None:
         """Start the message a parent asked for, or say why not."""
+        if not self._requests_dropped:
+            self._drop_requests()
+            return
         req = self.store.requests.pending(RECORD_MESSAGE)
         if req is None:
             return
@@ -563,7 +590,8 @@ class Engine:
                 return
         # Stored first: if this fails nothing is recorded, and a restart does
         # not record twice.
-        self.store.requests.finish(req.id, status)
+        if not self._write_request(self.store.requests.finish, req.id, status):
+            return
         log.info("request %d: %s", req.id, status.value)
         if exp is not None:
             self._begin(exp)

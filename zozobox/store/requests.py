@@ -76,6 +76,12 @@ class BoxRequests:
         r = self._db.query_one(sql, (kind,))
         return None if r is None else BoxRequest.from_row(r)
 
+    def drop_pending(self) -> None:
+        """Drop every pending request as stale, whatever its age."""
+        with self._db.tx() as c:
+            c.execute("UPDATE box_requests SET status=?, finished_at=? WHERE status='pending'",
+                      (RequestStatus.DROPPED_STALE.value, ts_str(self._clock())))
+
     def finish(self, request_id: int, status: RequestStatus | str) -> None:
         """Raises if the request is not pending (any more)."""
         with self._db.tx() as c:

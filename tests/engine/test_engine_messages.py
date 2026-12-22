@@ -632,32 +632,72 @@ def test_started_is_stored_before_the_invite_plays(box):
     assert seen == ["started"]
 
 
-def test_no_recording_when_the_request_cannot_be_marked(box):
+def test_no_recording_when_the_request_cannot_be_marked(box, caplog):
     def broken(*a, **k):
         raise RuntimeError("disk full")
 
+    real, box.store.requests.finish = box.store.requests.finish, broken
+    box.request_message()
+    box.poll_state()
+    assert not box.eng.busy and box.sounds() == []
+    assert caplog.messages.count("could not update the parent's request") == 1  # not every second
+    box.store.requests.finish = real
+    box.poll_state()
+    assert box.playing() == [INVITE]
+    box.step_through()
     box.store.requests.finish = broken
     box.request_message()
-    assert not box.eng.busy and box.sounds() == []
+    assert caplog.messages.count("could not update the parent's request") == 2  # it had worked in between
+
+
+def restart(box):
+    from zozobox.engine import Engine
+
+    box.eng.close()
+    box.eng = Engine(box.cfg, box.store, box.audio, box.audio_in, box.printer, box.leds,
+                     box.phrases, box.classifier, box.soundboard, clock=box.clock.mono,
+                     settings=box.settings)
 
 
 def test_engine_start_does_not_repeat_a_started_request(box):
-    from zozobox.engine import Engine
-
-    def restart():
-        box.eng.close()
-        box.eng = Engine(box.cfg, box.store, box.audio, box.audio_in, box.printer, box.leds,
-                         box.phrases, box.classifier, box.soundboard, clock=box.clock.mono,
-                         settings=box.settings)
-
-    box.store.requests.add("record_message")
-    restart()
-    assert not box.eng.busy  # not before the engine runs
-    box.poll_state()
+    box.request_message()
     assert box.playing() == [INVITE]
-    restart()
+    restart(box)
     box.poll_state()
-    assert not box.eng.busy and box.audio_in.calls == []
+    assert not box.eng.busy and status(box) == "started" and box.audio_in.calls == []
+
+
+@pytest.mark.parametrize("clock_moved", [0, -20])
+def test_engine_start_drops_a_pending_request(box, clock_moved):
+    """The clock may be behind after a power cut, so its age says nothing."""
+    box.store.requests.add("record_message")
+    box.clock.advance(clock_moved)
+    restart(box)
+    assert status(box) == "dropped_stale"
+    box.poll_state()
+    assert not box.eng.busy and box.sounds() == []
+    box.request_message()  # a new one works
+    assert box.playing() == [INVITE]
+
+
+def test_no_request_is_honoured_until_the_old_ones_are_dropped(box, caplog):
+    real = box.store.requests.drop_pending
+
+    def broken():
+        raise RuntimeError("disk full")
+
+    box.store.requests.drop_pending = broken
+    box.store.requests.add("record_message")
+    restart(box)
+    for _ in range(3):
+        box.poll_state()
+    assert not box.eng.busy and status(box) == "pending"
+    assert caplog.messages.count("could not update the parent's request") == 1
+    box.store.requests.drop_pending = real
+    box.poll_state()
+    assert not box.eng.busy and status(box) == "dropped_stale"
+    box.request_message()
+    assert box.playing() == [INVITE]
 
 
 def test_red_during_the_invite_cancels_without_recording(box):
@@ -670,6 +710,26 @@ def test_red_during_the_invite_cancels_without_recording(box):
     box.poll_state()
     assert not box.eng.busy and status(box) == "started"
     assert box.audio_in.calls == [] and box.sounds() == [INVITE]
+
+
+def test_red_during_the_invite_cancels_it_in_quiet_hours_too(box):
+    def quiet(*hours):
+        box.store.settings.set_quiet_hours(*hours)
+        box.poll_state()
+
+    quiet("09:00", "12:00")
+    box.press(Role.STORY)
+    box.step_through()
+    assert box.sounds() == ["sleepy"]
+    quiet("13:00", "14:00")
+    box.request_message()
+    quiet("09:00", "12:00")
+    box.press(Role.STORY)
+    assert box.playing() == [INVITE]  # only red says no
+    box.press(RED)
+    box.tick()
+    assert not box.eng.busy and box.playing() == []
+    assert box.audio_in.calls == [] and box.sounds() == ["sleepy", INVITE]
 
 
 def test_red_during_the_beep_changes_nothing(box):
@@ -689,6 +749,33 @@ def test_red_while_recording_only_saves(make_box):
     assert saved(box).duration_s == 6.0  # at once
     box.hold(RED)
     box.release(RED)
+    assert not box.eng.busy and box.sounds() == [INVITE, "beep"]
+
+
+@pytest.mark.parametrize("pressed", ["during the beep", "as it ends"])
+def test_red_held_while_the_recording_reaches_its_maximum(make_box, pressed):
+    box = make_box(takes=[FakeTake(duration_s=20.0, wait_for_stop=True)])
+    box.add_caller_message()
+    box.store.settings.rec_cap_s = 15
+    box.record_reply()
+    if pressed == "during the beep":
+        box.press(RED)
+    box.step_through(until=recording(box))
+    step = box.eng.current.step
+    if pressed == "during the beep":
+        box.hold(RED)
+    assert box.eng.current.step is step and not step.stop_event.is_set()
+    box.clock.advance(15)
+    if pressed == "as it ends":
+        step.stop_event.set()  # the recorder's own limit, not yet seen by a tick
+        assert step._done.wait(5)
+        box.press(RED)
+        box.hold(RED)
+    box.step_through()
+    box.release(RED)
+    box.tick(3)
+    assert saved(box).duration_s == 15.0
+    assert len(box.store.recordings.history(Slot.CHILD_USER)) == 1
     assert not box.eng.busy and box.sounds() == [INVITE, "beep"]
 
 
@@ -746,3 +833,26 @@ def test_request_waits_for_a_recorder_that_has_not_stopped(box):
         assert not box.eng.busy and status(box) == "pending"
     box.poll_state()
     assert box.playing() == [INVITE]
+
+
+def test_chord_drops_a_pending_request(box):
+    box.add_story(1)
+    box.press(Role.STORY)
+    box.request_message()
+    box.chord()
+    assert status(box) == "dropped_stale" and len(box.chords) == 1
+    box.poll_state()
+    assert not box.eng.busy
+
+
+def test_chord_works_when_the_request_cannot_be_dropped(box):
+    def broken():
+        raise RuntimeError("disk full")
+
+    box.add_story(1)
+    box.press(Role.STORY)
+    box.request_message()
+    box.store.requests.drop_pending = broken
+    box.chord()
+    box.poll_state()
+    assert len(box.chords) == 1 and not box.eng.busy
