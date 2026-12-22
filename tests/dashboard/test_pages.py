@@ -97,6 +97,11 @@ def test_an_approved_sound_can_be_rejected_in_the_archive(dash, client, items):
     assert client.post(reject, page=page).status_code == 303
     assert dash.store.content.get(clip.id).approval.value == "rejected"
     assert reject not in client.get(page).text
+    approve = f"/approvals/{clip.id}/approve"
+    assert approve in client.get(page).text
+    client.post(approve, page=page)
+    assert dash.store.content.get(clip.id).servable
+    assert approve not in client.get(page).text
     assert "/reject" not in client.get(f"/archive/item/{items['story'].id}").text
 
 
