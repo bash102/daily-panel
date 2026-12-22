@@ -453,6 +453,15 @@ def test_new_grandma_message_supersedes_the_heard_one(client, cloud, store):
     assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
 
 
+def test_each_caller_keeps_a_live_message(client, cloud, store):
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z", caller_id="c1")
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z", caller_id="c2")
+    cloud.add_caller("RE3", b"three", "2026-11-25T14:00:00.000Z", caller_id="c1")
+    client.run_once()
+    recs = [store.recordings.get(i) for i in ("RE1", "RE2", "RE3")]
+    assert [(r.caller_id, r.live) for r in recs] == [("c1", False), ("c2", True), ("c1", True)]
+
+
 def test_caller_paging(make_client, cloud, store):
     for i in range(5):
         cloud.add_caller(f"RE{i}", b"x", f"2026-11-25T1{i}:00:00.000Z")

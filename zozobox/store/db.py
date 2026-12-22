@@ -127,6 +127,8 @@ MIGRATIONS: list[list[str]] = [
         "UPDATE recordings SET slot='allowed_callers' WHERE slot='grandma_message'",
         "UPDATE recordings SET slot='child_user' WHERE slot='zozo_message'",
     ],
+    # v2 -> v3: who left the message; null on rows from before the caller list.
+    ["ALTER TABLE recordings ADD COLUMN caller_id TEXT"],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

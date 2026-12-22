@@ -3,7 +3,8 @@
 A box day is the local date in the configured timezone, rolling over at
 day_start (default 06:00) instead of midnight. Each day gets its own row, so
 state "resets" simply because a new day reads an empty row: nothing printed,
-rotation back at Letter, heard flags cleared. Old rows are kept as history.
+rotation back at Letter, heard flags and message cursor cleared. Old rows are
+kept as history.
 """
 
 from __future__ import annotations
@@ -31,7 +32,8 @@ class DaySnapshot:
 
 
 def _empty() -> dict[str, Any]:
-    return {"printed": [], "rotation": 0, "story_heard": False, "message_heard": False}
+    return {"printed": [], "rotation": 0, "story_heard": False, "message_heard": False,
+            "message_cursor": None}
 
 
 class DailyState:
@@ -133,3 +135,12 @@ class DailyState:
 
     def mark_message_heard(self) -> None:
         self._modify(lambda d: d.__setitem__("message_heard", True))
+
+    # -- red button -----------------------------------------------------------
+    @property
+    def message_cursor(self) -> str | None:
+        """Id of the caller's message played last today (see `next_message`)."""
+        return self._load(self.today)["message_cursor"]
+
+    def set_message_cursor(self, rec_id: str | None) -> None:
+        self._modify(lambda d: d.__setitem__("message_cursor", rec_id))

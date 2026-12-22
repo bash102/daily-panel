@@ -22,7 +22,8 @@ One pass:
    it, or was too old to know a field), queue ours again: never while one is
    still waiting to upload, and at most once per CONFIG_RESEND_S.
 5. callers: fetch new caller messages, download, loudness-normalize, and put
-   them in the store's allowed_callers slot (live; the previous one is superseded).
+   them in the store's allowed_callers slot (live; that caller's previous one is
+   superseded).
    Ids already imported are remembered (state + the store's event log), so a
    message the parent purged never comes back. A message that keeps failing
    for a reason retrying cannot fix (4xx, bad key, empty body) is skipped
@@ -539,6 +540,7 @@ class SyncClient:
         self.store.write_media(rel, data)
         rec = self.store.recordings.put(
             Slot.ALLOWED_CALLERS, rel, duration_s=m.duration_s, created_at=m.recorded_at, rec_id=m.id,
+            caller_id=m.caller_id,
             meta={"source": "cloud", "key": m.key, "caller_id": m.caller_id,
                   "caller": m.caller, "caller_name": m.caller_name},
         )
