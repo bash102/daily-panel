@@ -142,7 +142,7 @@ describe("call flow", () => {
     expect(xml).toContain("<Hangup/>");
   });
 
-  it("after recording thanks grandma and hangs up", async () => {
+  it("after recording thanks the caller and hangs up", async () => {
     await login();
     const xml = await text("/twilio/recorded", { ...CALL, RecordingDuration: "12", RecordingSid: SID });
     expect(xml).toContain("Thank you");
@@ -179,7 +179,7 @@ describe("the child's name", () => {
     `Thank you! ${name} will hear your message soon. Goodbye!`,
   ];
 
-  it("is Zozo until the box sends another one", async () => {
+  it("uses the default name until the box sends another one", async () => {
     expect(await spoken()).toEqual(expect.arrayContaining(lines("Zozo")));
   });
 
@@ -281,7 +281,7 @@ describe("PIN lockout", () => {
     expect(w.twilio.sms).toHaveLength(1);
   });
 
-  it("strangers cannot lock grandma's own number out of the line", async () => {
+  it("strangers cannot lock the reply contact's own number out of the line", async () => {
     for (let i = 0; i < 10; i++) {
       await text("/twilio/pin", { ...CALL, From: `+1555000${1000 + i}`, Digits: "0000" });
     }
@@ -292,7 +292,7 @@ describe("PIN lockout", () => {
     expect(await login("5550002222", "CA" + "7".repeat(32))).toContain("press 1");
   });
 
-  it("grandma's number keeps its own 3-try lock during a line lock", async () => {
+  it("the reply contact's number keeps its own 3-try lock during a line lock", async () => {
     for (let i = 0; i < 10; i++) {
       await text("/twilio/pin", { ...CALL, From: `+1555000${1000 + i}`, Digits: "0000" });
     }

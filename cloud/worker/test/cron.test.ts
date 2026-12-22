@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 
 describe("publishing", () => {
-  it("publishes after the review delay and texts grandma exactly once", async () => {
+  it("publishes after the review delay and texts the reply contact exactly once", async () => {
     await newMessage("m1", "2026-11-25T15:00:00.000Z");
     w.clock.set("2026-11-25T15:55:00.000Z");
     expect((await runCron(w.deps)).published).toEqual([]);
@@ -75,7 +75,7 @@ describe("publishing", () => {
     expect(await w.deps.repo.latestPublishedChildMessage()).toBeNull();
   });
 
-  it("withholding after publishing unpublishes; grandma hears the previous one; no SMS", async () => {
+  it("withholding after publishing unpublishes; the caller hears the previous one; no SMS", async () => {
     await newMessage("m1", "2026-11-25T15:00:00.000Z");
     w.clock.set("2026-11-25T16:00:00.000Z");
     await runCron(w.deps);

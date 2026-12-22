@@ -396,6 +396,12 @@ def test_bootstrap_runs_when_evergreen_stories_are_missing(tmp_path, caplog):
     h.finish_job("content-status", out=h.status(stories=["duck-pond"]))
     assert len(h.started("bootstrap")) == 1
     assert "1 fixed clip(s) missing (story:duck-pond)" in caplog.text
+    # Still missing at the next check, 6 h after the bootstrap finished: no second one.
+    h.finish_job("bootstrap")
+    h.advance(6 * 3600)
+    h.sup.step()
+    h.finish_job("content-status", out=h.status(stories=["duck-pond"]))
+    assert "bootstrap" not in h.sup.jobs and len(h.started("bootstrap")) == 1
 
 
 def test_no_bootstrap_when_phrases_only_await_approval(tmp_path):

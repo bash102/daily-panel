@@ -293,7 +293,7 @@ def test_close_waits_for_running_print_job(box):
     assert len(box.events("print")) == 1
 
 
-def test_close_waits_for_late_grandma_save(make_box):
+def test_close_waits_for_late_reply_save(make_box):
     box = make_box()
     box.eng.settings.record_join_s = 0.02
     release = threading.Event()
@@ -344,7 +344,7 @@ def test_story_skipped_chunks_still_count_as_heard(box):
 # ------------------------------------------------- press at step boundary ---
 
 
-def test_grandma_press_right_after_message_ended_marks_heard(box):
+def test_messages_press_right_after_message_ended_marks_heard(box):
     box.add_caller_message()
     box.press(Role.MESSAGES)
     assert box.playing() == ["g1"]

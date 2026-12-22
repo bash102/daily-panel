@@ -182,6 +182,9 @@ describe("control commands", () => {
     expect((await putJson("control/child_user/r1.json", { ...NEW, action: "withhold" })).status).toBe(422);
     expect((await putJson("control/child_user/r1.json", { ...NEW, media_key: "prints/a.png" })).status).toBe(422);
     expect((await putJson("control/child_user/r1.json", { ...NEW, media_key: "recordings/child_user/../x.wav" })).status).toBe(422);
+    for (const media_key of ["recordings/allowed_callers/a.wav", "recordings/grandma/a.wav"]) {
+      expect((await putJson("control/child_user/r1.json", { ...NEW, media_key })).status, media_key).toBe(422);
+    }
     expect((await putJson("control/child_user/r1.json", { ...NEW, recorded_at: "2026-11-25T15:15:00" })).status).toBe(422);
     expect((await putJson("control/child_user/r1-withhold.json", { ...NEW })).status).toBe(422);
   });
@@ -213,7 +216,7 @@ describe("control commands", () => {
   });
 });
 
-describe("grandma messages", () => {
+describe("caller messages", () => {
   beforeEach(async () => {
     for (const [id, t] of [
       ["RE2", "2026-11-25T12:00:00.000Z"],

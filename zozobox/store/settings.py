@@ -133,7 +133,8 @@ def _parse_location(v: Any) -> Location | None:
 
 
 def _parse_child_name(v: Any) -> str:
-    name = v.strip() if isinstance(v, str) else ""
+    # NFC and single spaces, so one name is spelled one way and counted as typed.
+    name = re.sub(" {2,}", " ", unicodedata.normalize("NFC", v).strip()) if isinstance(v, str) else ""
     if not 1 <= len(name) <= CHILD_NAME_MAX:
         raise SettingsError(f"must be 1..{CHILD_NAME_MAX} characters")
     # Control characters, line/paragraph separators, lone surrogates.

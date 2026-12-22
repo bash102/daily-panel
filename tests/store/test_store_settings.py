@@ -183,3 +183,12 @@ def test_child_name(store):
         with pytest.raises(SettingsError):
             store.settings.child_name = bad
     assert store.settings.child_name == "x" * 30
+
+
+def test_child_name_is_normalized(store):
+    store.settings.child_name = "Zoe\u0308"  # decomposed, as some keyboards send it
+    assert store.settings.child_name == "Zo\u00eb"
+    store.settings.child_name = "Mary  Ann"
+    assert store.settings.child_name == "Mary Ann"
+    store.settings.child_name = "x" * 29 + "e\u0308"  # 31 code points, 30 characters
+    assert len(store.settings.child_name) == 30
