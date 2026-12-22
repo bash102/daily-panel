@@ -6,8 +6,8 @@
     client.run(stop_event)     # loop with offline backoff
 
 One pass:
-1. config: when quiet hours / timezone / review delay differ from what was
-   last queued, queue control/config.json in the outbox.
+1. config: when quiet hours, timezone, review delay, child's name or caller
+   list differ from what was last queued, queue control/config.json in the outbox.
 2. announce: each new live child reply gets a control/child_user/<rec_id>.json
    {action: "new"} command queued in the outbox (after its audio, which the
    engine queued when it saved the take).
@@ -18,13 +18,18 @@ One pass:
    reply was replaced, withheld or purged since it was queued is dropped unsent.
    Items claimed but not tried because the box went offline (or the token
    was refused) go back to the queue without a backoff penalty.
-4. callers: fetch new caller messages, download, loudness-normalize, and put
+4. config check: when the worker reports another config than ours (it lost
+   it, or was too old to know a field), queue ours again: never while one is
+   still waiting to upload, and at most once per CONFIG_RESEND_S.
+5. callers: fetch new caller messages, download, loudness-normalize, and put
    them in the store's allowed_callers slot (live; the previous one is superseded).
    Ids already imported are remembered (state + the store's event log), so a
    message the parent purged never comes back. A message that keeps failing
    for a reason retrying cannot fix (4xx, bad key, empty body) is skipped
    after CALLER_MAX_TRIES passes, so it cannot block newer ones.
-5. status: mark child replies the cloud has published.
+6. rejected: log each call from someone not on the list as a "phone_rejected"
+   event, at most REJECTED_PER_DAY per box day.
+7. status: mark child replies the cloud has published.
 
 Keys queued or saved before the rename (control/zozo/, recordings/zozo/,
 recordings/grandma/) are still read; only new ones are written.
@@ -41,16 +46,18 @@ import shutil
 import tempfile
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
 from ..store import Slot, Store
 from ..store.content import check_rel_path
 from ..store.db import ts_str
-from ..store.outbox import INFLIGHT, PENDING
+from ..store.events import EventType
+from ..store.outbox import DONE, INFLIGHT, PENDING
 from ..store.recordings import RecStatus
-from .api import CallerMessage, CloudApi, CloudError, iso_utc
+from ..store.settings import SPECS, SettingsError
+from .api import CallerMessage, CloudApi, CloudError, RejectedCall, iso_utc, parse_iso
 from .state import SyncState, load_state, save_state, state_path
 from .transport import Transport
 
@@ -62,6 +69,11 @@ CALLER_PREFIXES = ("recordings/allowed_callers/", "recordings/grandma/")
 CHILD_PREFIXES = ("recordings/child_user/", "recordings/zozo/")
 WITHHOLD_PREFIXES = ("control/child_user/", "control/zozo/")  # every control/ command
 CALLER_MAX_TRIES = 3  # passes a permanently failing caller message is retried
+REJECTED_PAGE = 50
+REJECTED_PAGES = 4  # per pass
+# ponytail: one cap for everyone, so a flood hides later callers that day; cap per number if it matters
+REJECTED_PER_DAY = 200  # events kept per box day, however often someone redials
+CONFIG_RESEND_S = 3600.0  # a config the worker does not take over is sent again this often
 MAX_BACKOFF_EXP = 30
 
 # normalizer(src, dst): write a loudness-normalized WAV of src to dst; raise on failure.
@@ -99,7 +111,19 @@ def config_record(store: Store) -> dict[str, Any]:
         "timezone": s["timezone"],
         "review_delay_s": int(s["review_delay_s"]),
         "child_name": s["child_name"],
+        "phone_line": s["phone_line"],
     }
+
+
+def _parsed_config_value(key: str, value: Any) -> Any:
+    """`value` as the setting reads it, so that spelling does not count as a
+    difference. None when it is not valid."""
+    if key == "phone_line" and value is None:
+        return SPECS[key].default  # the worker's null is our empty list
+    try:
+        return SPECS[key].parse(value)
+    except SettingsError:
+        return None
 
 
 def default_normalizer() -> Normalizer | None:
@@ -196,10 +220,12 @@ class SyncClient:
                 ("config", self._push_config),
                 ("announce", self._announce_child),
                 ("upload", self._drain_outbox),
+                ("config check", self._check_config),
                 ("callers", self._import_callers),
+                ("rejected", self._import_rejected),
                 ("status", self._child_status),
             ):
-                if not rep.online and name in ("callers", "status"):
+                if not rep.online and name in ("config check", "callers", "rejected", "status"):
                     break  # no point trying more network calls this pass
                 try:
                     step(rep)
@@ -237,13 +263,18 @@ class SyncClient:
     # -- 1. config --------------------------------------------------------------
     def _push_config(self, rep: SyncReport) -> None:
         cfg = config_record(self.store)
-        if cfg == self.state.last_config:
-            return
+        last = self.state.last_config or {}
+        if cfg != last:
+            self._queue_config(cfg, [k for k in cfg if k not in last or cfg[k] != last[k]], rep)
+
+    def _queue_config(self, cfg: dict[str, Any], changed: list[str], rep: SyncReport) -> None:
         self.store.outbox.enqueue(CONFIG_KEY, record=cfg, content_type="application/json")
         self.state.last_config = cfg
+        self.state.config_queued_at = iso_utc(self.clock())
         self._save()
         rep.config_queued = True
-        log.info("sync: queued config %s", cfg)
+        # Only the keys: the values hold family names and phone numbers.
+        log.info("sync: queued config (%s)", ", ".join(changed))
 
     # -- 2. announce child replies -------------------------------------------------
     def _announce_child(self, rep: SyncReport) -> None:
@@ -411,7 +442,28 @@ class SyncClient:
         except Exception:
             log.exception("sync: could not mark outbox item %s failed", item_id)
 
-    # -- 4. callers' messages ------------------------------------------------------
+    # -- 4. config check ------------------------------------------------------------
+    def _check_config(self, rep: SyncReport) -> None:
+        cfg = config_record(self.store)
+        if cfg != self.state.last_config:
+            return  # changed during this pass: the next one queues it
+        if self.store.db.query_one("SELECT 1 FROM outbox WHERE remote_key=? AND status<>? LIMIT 1",
+                                   (CONFIG_KEY, DONE)):
+            return  # not there yet, or refused: the outbox keeps retrying it
+        theirs = self.api.config()
+        if "phone_line" not in theirs:
+            return  # an older worker drops the list, so it would always differ
+        changed = [k for k, v in cfg.items()
+                   if _parsed_config_value(k, theirs.get(k)) != _parsed_config_value(k, v)]
+        if not changed:
+            return
+        queued = parse_iso(self.state.config_queued_at)
+        # A time in the future means the clock was set back since.
+        if queued and timedelta(0) <= self.clock() - queued < timedelta(seconds=CONFIG_RESEND_S):
+            return
+        self._queue_config(cfg, changed, rep)
+
+    # -- 5. callers' messages ------------------------------------------------------
     def _import_callers(self, rep: SyncReport) -> None:
         # `since` is inclusive, so the newest known message comes back each
         # time; remembered ids make the import idempotent, even after a purge.
@@ -487,7 +539,8 @@ class SyncClient:
         self.store.write_media(rel, data)
         rec = self.store.recordings.put(
             Slot.ALLOWED_CALLERS, rel, duration_s=m.duration_s, created_at=m.recorded_at, rec_id=m.id,
-            meta={"source": "cloud", "key": m.key},
+            meta={"source": "cloud", "key": m.key, "caller_id": m.caller_id,
+                  "caller": m.caller, "caller_name": m.caller_name},
         )
         try:
             self.store.events.append("recording", {
@@ -514,7 +567,41 @@ class SyncClient:
                 log.warning("sync: normalizing %s failed (%s); keeping the original", rec_id, e)
         return data
 
-    # -- 5. child publish status -------------------------------------------------------
+    # -- 6. rejected calls -------------------------------------------------------------
+    def _import_rejected(self, rep: SyncReport) -> None:
+        # Pages like _import_callers: `since` is inclusive, ids are remembered.
+        for _ in range(REJECTED_PAGES):
+            before = self.state.rejected_since
+            try:
+                calls = self.api.rejected_calls(before, REJECTED_PAGE)
+            except CloudError as e:
+                if e.status == 404:
+                    return  # a worker from before the caller list
+                raise
+            for c in calls:
+                if c.id not in self.state.rejected_imported:
+                    self._log_rejected(c)
+                    self.state.add_rejected_imported(c.id)
+                self.state.rejected_since = c.called_at_raw
+            if self.state.rejected_since != before:
+                self._save()
+            if len(calls) < REJECTED_PAGE or self.state.rejected_since == before:
+                return
+
+    def _log_rejected(self, c: RejectedCall) -> None:
+        events = self.store.events
+        same_moment = events.query(EventType.PHONE_REJECTED, since=c.called_at,
+                                   until=c.called_at + timedelta(milliseconds=1))
+        if any(e.payload.get("call_id") == c.id for e in same_moment):
+            return  # logged before sync_state.json was lost
+        if events.count(EventType.PHONE_REJECTED, self.store.box_day(c.called_at)) >= REJECTED_PER_DAY:
+            log.warning("sync: over %d rejected calls in a day; not logging %s", REJECTED_PER_DAY, c.id)
+            return
+        events.append(EventType.PHONE_REJECTED,
+                      {"call_id": c.id, "caller": c.caller, "called_at": c.called_at_raw},
+                      ts=c.called_at)
+
+    # -- 7. child publish status -------------------------------------------------------
     def _child_status(self, rep: SyncReport) -> None:
         cancel = False
         for s in self.api.child_messages():

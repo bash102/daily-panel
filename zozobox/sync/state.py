@@ -1,13 +1,16 @@
 """The sync client's own small persistent state, as JSON next to the DB.
 
 <data_dir>/sync_state.json holds:
-- last_config: the config last queued for control/config.json
+- last_config, config_queued_at: the config last queued for control/config.json,
+  and when
 - announced: child recording ids already queued as control/child_user/<id>.json (bounded)
 - caller_since: recorded_at watermark for GET /api/allowed_callers/messages
 - caller_imported: caller message ids already imported (bounded); with the
   store's "recording" events they stop a purged message from coming back
 - caller_skipped / caller_failures: messages given up on after repeated
   permanent failures, and the failure counts of those still being retried
+- rejected_since / rejected_imported: the same watermark and ids for
+  GET /api/phone/rejected
 - status: last run summary (for the dashboard: load_status(data_dir))
 
 The caller_* keys were grandma_*: old files still load, new names win.
@@ -46,11 +49,14 @@ class SyncStatus:
 @dataclass
 class SyncState:
     last_config: dict[str, Any] | None = None
+    config_queued_at: str | None = None
     announced: list[str] = field(default_factory=list)
     caller_since: str | None = None
     caller_imported: list[str] = field(default_factory=list)
     caller_skipped: list[str] = field(default_factory=list)
     caller_failures: dict[str, int] = field(default_factory=dict)
+    rejected_since: str | None = None
+    rejected_imported: list[str] = field(default_factory=list)
     status: SyncStatus = field(default_factory=SyncStatus)
 
     def is_announced(self, rec_id: str) -> bool:
@@ -74,6 +80,11 @@ class SyncState:
             self.caller_skipped.append(rec_id)
             del self.caller_skipped[:-MAX_CALLER_IDS]
 
+    def add_rejected_imported(self, call_id: str) -> None:
+        if call_id not in self.rejected_imported:
+            self.rejected_imported.append(call_id)
+            del self.rejected_imported[:-MAX_CALLER_IDS]
+
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "SyncState":
         st = d.get("status") if isinstance(d.get("status"), dict) else {}
@@ -84,6 +95,7 @@ class SyncState:
 
         return cls(
             last_config=d.get("last_config") if isinstance(d.get("last_config"), dict) else None,
+            config_queued_at=d["config_queued_at"] if isinstance(d.get("config_queued_at"), str) else None,
             announced=[x for x in d.get("announced", []) if isinstance(x, str)][-MAX_ANNOUNCED:],
             caller_since=caller("since") if isinstance(caller("since"), str) else None,
             caller_imported=_str_list(caller("imported")),
@@ -91,6 +103,8 @@ class SyncState:
             caller_failures={k: v for k, v in caller("failures").items()
                              if isinstance(k, str) and isinstance(v, int)}
             if isinstance(caller("failures"), dict) else {},
+            rejected_since=d["rejected_since"] if isinstance(d.get("rejected_since"), str) else None,
+            rejected_imported=_str_list(d.get("rejected_imported")),
             status=SyncStatus(**{k: v for k, v in st.items() if k in known}),
         )
 
