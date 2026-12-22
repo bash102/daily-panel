@@ -293,9 +293,11 @@ async function identifyOldCall(d: Deps, row: IngestRow): Promise<IngestRow> {
 /**
  * Copy one Twilio recording into R2 + D1, then delete Twilio's copy.
  * Resumable: 'pending' -> 'stored' -> 'done'. Failures are retried by the cron
- * up to MAX_INGEST_ATTEMPTS. Never throws.
+ * up to MAX_INGEST_ATTEMPTS; then it is 'failed' and Twilio keeps what may be
+ * the only copy, also when the callback is repeated. Never throws.
  */
 export async function ingestRecording(d: Deps, row: IngestRow): Promise<void> {
+  if (row.status === "failed") return;
   const sid = row.recording_sid;
   try {
     if (row.status === "pending" && row.caller_id === null) row = await identifyOldCall(d, row);

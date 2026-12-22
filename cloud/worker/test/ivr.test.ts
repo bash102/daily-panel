@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleRequest } from "../src/app";
 import { runCron } from "../src/cron";
 import { parseNumberList } from "../src/deps";
+import { MAX_INGEST_ATTEMPTS } from "../src/ivr";
 import { verifyMediaToken } from "../src/mediaToken";
 import type { Caller } from "../src/phoneLine";
 import { DEFAULT_CONFIG } from "../src/time";
@@ -574,6 +575,18 @@ describe("recording ingest", () => {
     expect(rep.ingestsRetried).toBe(1);
     expect(w.twilio.deleted).toEqual([SID]);
     expect(await w.deps.repo.callerMessagesSince(null, 10)).toHaveLength(1);
+  });
+
+  it("keeps Twilio's copy when the callback is repeated after the last retry failed", async () => {
+    await text("/twilio/voice", CALL);
+    w.twilio.failFetch = true;
+    await send("/twilio/recording-status", status());
+    for (let i = 1; i < MAX_INGEST_ATTEMPTS; i++) await runCron(w.deps);
+    expect(await w.deps.repo.getIngest(SID)).toMatchObject({ status: "failed", attempts: MAX_INGEST_ATTEMPTS });
+    w.twilio.failFetch = false;
+    expect((await send("/twilio/recording-status", status())).status).toBe(200);
+    expect(w.twilio.deleted).toEqual([]);
+    expect(await w.deps.repo.getIngest(SID)).toMatchObject({ status: "failed", attempts: MAX_INGEST_ATTEMPTS });
   });
 
   it("only deletes recordings from calls that never entered the PIN", async () => {
