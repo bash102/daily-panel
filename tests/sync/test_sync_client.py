@@ -431,10 +431,10 @@ def test_imports_grandma_messages_into_the_live_slot(make_client, cloud, store):
     assert store.media_path(live.media).read_bytes() == b"NORM:two"
     assert store.recordings.get("RE1").status is RecStatus.SUPERSEDED
     assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
-    # second pass: nothing new, asks with the watermark
+    # second pass: nothing new, asks from two hours before the watermark
     assert client.run_once().imported == []
     last = [r for r in cloud.requests if r.path == "/api/allowed_callers/messages"][-1]
-    assert last.query["since"] == "2026-11-25T12:00:00.000Z"
+    assert last.query["since"] == "2026-11-25T10:00:00.000Z"
     ev = store.events.query(types=["recording"])
     assert [(e.payload["rec_id"], e.payload["source"], e.media) for e in ev] == [
         ("RE1", "cloud", "recordings/allowed_callers/2026/11/24/RE1.wav"),
@@ -467,6 +467,55 @@ def test_caller_paging(make_client, cloud, store):
         cloud.add_caller(f"RE{i}", b"x", f"2026-11-25T1{i}:00:00.000Z")
     rep = make_client(caller_page=2).run_once()
     assert rep.imported == [f"RE{i}" for i in range(5)]
+
+
+def downloads(cloud):
+    return [r.path.rsplit("/", 1)[1] for r in cloud.requests
+            if r.method == "GET" and r.path.startswith("/api/objects/")]
+
+
+def test_message_that_started_first_but_arrives_last_is_imported(client, cloud, store):
+    """Ann talks for 100 s; Bob starts later, talks for 5 s and is imported first."""
+    cloud.add_caller("BOB", b"bob", "2026-11-25T12:01:00.000Z", caller_id="bob")
+    assert client.run_once().imported == ["BOB"]
+    cloud.add_caller("ANN", b"ann", "2026-11-25T12:00:00.000Z", caller_id="ann")
+    assert client.run_once().imported == ["ANN"]
+    assert store.recordings.get("ANN").live and store.recordings.get("BOB").live
+    # The watermark did not move back, and nothing is fetched twice.
+    assert client.state.caller_since == "2026-11-25T12:01:00.000Z"
+    assert client.run_once().imported == []
+    assert downloads(cloud) == ["BOB.wav", "ANN.wav"]
+
+
+def test_message_late_after_worker_retries_does_not_replace_a_newer_one(client, cloud, store):
+    cloud.add_caller("NEW", b"new", "2026-11-25T13:10:00.000Z", caller_id="ann")
+    client.run_once()
+    cloud.add_caller("OLD", b"old", "2026-11-25T12:00:00.000Z", caller_id="ann")
+    assert client.run_once().imported == ["OLD"]
+    assert store.recordings.get("OLD").status is RecStatus.SUPERSEDED
+    assert store.recordings.live(Slot.ALLOWED_CALLERS).id == "NEW"
+
+
+def test_withheld_message_inside_the_overlap_stays_withheld(client, cloud, store):
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z", caller_id="ann")
+    cloud.add_caller("RE2", b"two", "2026-11-25T12:30:00.000Z", caller_id="bob")
+    client.run_once()
+    store.recordings.withhold("RE1")
+    client.state.caller_imported.clear()  # forgotten: the store still knows it
+    rep = client.run_once()
+    assert rep.ok and rep.imported == []
+    assert store.recordings.get("RE1").status is RecStatus.WITHHELD
+    assert downloads(cloud) == ["RE1.wav", "RE2.wav"]
+
+
+def test_pages_of_imported_messages_do_not_stall_the_paging(make_client, cloud, store):
+    client = make_client(caller_page=2)
+    for i in range(7):
+        cloud.add_caller(f"RE{i}", b"x", f"2026-11-25T12:0{i}:00.000Z")
+    client.run_once()
+    cloud.add_caller("NEXT", b"x", "2026-11-25T12:08:00.000Z")
+    assert client.run_once().imported == ["NEXT"]
+    assert client.state.caller_since == "2026-11-25T12:08:00.000Z"
 
 
 def test_caller_download_failure_keeps_watermark(client, cloud, store):
@@ -879,7 +928,7 @@ def test_old_sync_state_is_kept(make_client, cloud, store):
     rep = client.run_once()
     assert rep.ok and rep.imported == []
     asked = [r for r in cloud.requests if r.path == "/api/allowed_callers/messages"]
-    assert asked[0].query["since"] == "2026-11-25T12:00:00.000Z"
+    assert asked[0].query["since"] == "2026-11-25T10:00:00.000Z"
     saved = (store.data_dir / STATE_FILE).read_text()
     assert "caller_since" in saved and "grandma" not in saved
 

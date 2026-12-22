@@ -23,7 +23,8 @@ One pass:
    still waiting to upload, and at most once per CONFIG_RESEND_S.
 5. callers: fetch new caller messages, download, loudness-normalize, and put
    them in the store's allowed_callers slot (live; that caller's previous one is
-   superseded).
+   superseded). Each pass looks CALLER_OVERLAP further back than the newest
+   message it knows, because messages do not arrive in the order they started.
    Ids already imported are remembered (state + the store's event log), so a
    message the parent purged never comes back. A message that keeps failing
    for a reason retrying cannot fix (4xx, bad key, empty body) is skipped
@@ -69,6 +70,9 @@ CONFIG_KEY = "control/config.json"
 CALLER_PREFIXES = ("recordings/allowed_callers/", "recordings/grandma/")
 CHILD_PREFIXES = ("recordings/child_user/", "recordings/zozo/")
 WITHHOLD_PREFIXES = ("control/child_user/", "control/zozo/")  # every control/ command
+# Messages are ordered by when they started, so a long one, or one whose copy the
+# worker had to retry (for about an hour), can show up below the watermark.
+CALLER_OVERLAP = timedelta(hours=2)
 CALLER_MAX_TRIES = 3  # passes a permanently failing caller message is retried
 REJECTED_PAGE = 50
 REJECTED_PAGES = 4  # per pass
@@ -466,11 +470,12 @@ class SyncClient:
 
     # -- 5. callers' messages ------------------------------------------------------
     def _import_callers(self, rep: SyncReport) -> None:
-        # `since` is inclusive, so the newest known message comes back each
-        # time; remembered ids make the import idempotent, even after a purge.
+        # Every pass asks again for the last CALLER_OVERLAP; remembered ids make
+        # the import idempotent, even after a purge.
+        newest = parse_iso(self.state.caller_since)
+        since = iso_utc(newest - CALLER_OVERLAP) if newest else None
         for _ in range(100):  # pages
-            before = self.state.caller_since
-            msgs = self.api.caller_messages(before, self.caller_page)
+            msgs = self.api.caller_messages(since, self.caller_page)
             for m in msgs:
                 if not self._already_imported(m.id):
                     try:
@@ -483,11 +488,13 @@ class SyncClient:
                         self.state.caller_failures.pop(m.id, None)
                         rep.imported.append(m.id)
                         self._save()
-                if m.recorded_at_raw != self.state.caller_since:
+                if newest is None or m.recorded_at > newest:
+                    newest = m.recorded_at
                     self.state.caller_since = m.recorded_at_raw
                     self._save()
-            if len(msgs) < self.caller_page or self.state.caller_since == before:
+            if len(msgs) < self.caller_page or msgs[-1].recorded_at_raw == since:
                 return
+            since = msgs[-1].recorded_at_raw  # inclusive, like the first one
 
     def _already_imported(self, rec_id: str) -> bool:
         if self.state.is_caller_imported(rec_id) or rec_id in self.state.caller_skipped:
@@ -571,7 +578,8 @@ class SyncClient:
 
     # -- 6. rejected calls -------------------------------------------------------------
     def _import_rejected(self, rep: SyncReport) -> None:
-        # Pages like _import_callers: `since` is inclusive, ids are remembered.
+        # `since` is inclusive, ids are remembered. No overlap as for messages:
+        # called_at is when the worker stores the row, so none arrives late.
         for _ in range(REJECTED_PAGES):
             before = self.state.rejected_since
             try:

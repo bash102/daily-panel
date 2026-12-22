@@ -4,7 +4,7 @@
 - last_config, config_queued_at: the config last queued for control/config.json,
   and when
 - announced: child recording ids already queued as control/child_user/<id>.json (bounded)
-- caller_since: recorded_at watermark for GET /api/allowed_callers/messages
+- caller_since: the newest recorded_at seen from GET /api/allowed_callers/messages
 - caller_imported: caller message ids already imported (bounded); with the
   store's "recording" events they stop a purged message from coming back
 - caller_skipped / caller_failures: messages given up on after repeated
