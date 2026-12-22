@@ -442,11 +442,13 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <label for="au">Automatic approval starts on (blank turns off manual review)</label><input id="au" type="date" name="approval_required_until" value="{{ f.approval_required_until }}">
 <p><button class="primary">Save settings</button></p></form>
 <form method="post" action="/settings/phone-line" class="card">""" + CSRF + r"""
+<input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">
 <h2>Phone line</h2>
 {% if no_callers %}<p class="warn">Once you save a list, only these numbers can call. Include Grandma-La.</p>
+<p>Until then, Grandma-La can call from the number set up with the phone line, and she hears {{ child_name }}'s messages.</p>
 {% else %}<p>Only these numbers can call.</p>{% endif %}
 <p class="small muted">To add someone, fill in an empty row. To remove someone, clear both the name and the number. Their messages stop playing but stay in the archive.</p>
-<p class="small muted">Numbers go to your family's own Cloudflare account, where they are used to recognize callers. They never go to Claude or OpenAI. Names go to OpenAI to be spoken.</p>
+<p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to OpenAI to be spoken. Nothing from this list goes to Claude.</p>
 <p class="small muted">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
 {% for id, name, number in phone.rows %}<fieldset><legend>Caller {{ loop.index }}</legend>
 <input type="hidden" name="caller_id" value="{{ id }}">
@@ -454,7 +456,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <div><label for="pp{{ loop.index }}">Phone number</label><input id="pp{{ loop.index }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
 <label class="small"><input type="radio" name="reply_contact" value="{{ loop.index }}"{{ ' checked' if phone.reply == loop.index|string }}> Hears {{ child_name }}'s messages</label></fieldset>
 {% endfor %}
-<fieldset><label class="small"><input type="radio" name="reply_contact" value=""{{ ' checked' if not phone.reply }}> Nobody hears {{ child_name }}'s messages</label></fieldset>
+<fieldset><label class="small"><input type="radio" name="reply_contact" value=""{{ ' checked' if phone.reply == '' }}> Nobody hears {{ child_name }}'s messages</label></fieldset>
 <p><button class="primary">Save phone line</button></p>
 <h2>Recent unknown callers</h2>
 {% if unknown is none %}<p class="muted">Unavailable.</p>

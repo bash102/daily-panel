@@ -441,7 +441,8 @@ def unknown_callers(store: Store) -> list[UnknownCaller]:
     groups: dict[str | None, UnknownCaller] = {}
     for ev in store.events.query(EventType.PHONE_REJECTED, limit=None, newest_first=True,
                                  since=store.now() - timedelta(days=UNKNOWN_CALLER_DAYS)):
-        number = ev.payload.get("caller") or None
+        caller = ev.payload.get("caller")
+        number = caller if isinstance(caller, str) and caller else None
         try:
             number = number and normalize_number(number)
         except ValueError:

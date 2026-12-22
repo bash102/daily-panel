@@ -1020,6 +1020,8 @@ AVA = Caller("ava1", "Ava's mom", "+15551234567")
 LA = Caller("la1", "Grandma-La", "+15552345678")
 EMPTY = ("", "", "")
 EMPTY_LIST_WARNING = "Once you save a list, only these numbers can call. Include Grandma-La."
+FALLBACK = ("Until then, Grandma-La can call from the number set up with the phone line, and she "
+            "hears Zozo's messages.")
 
 
 def _row(c):
@@ -1037,7 +1039,8 @@ def _save_line(dash, *callers, reply=None):
 
 
 def _phone_rows(t):
-    """What a browser would send back: (id, name, number) of each row, and the chosen position."""
+    """What a browser would send back: (id, name, number) of each row, and the chosen position
+    (None: no choice yet)."""
     def values(name):
         tags = re.findall(rf'<input[^>]*name="{name}"[^>]*>', t)
         return [html.unescape(re.search(r'value="([^"]*)"', tag)[1]) for tag in tags]
@@ -1045,15 +1048,24 @@ def _phone_rows(t):
     checked = [re.search(r'value="([^"]*)"', tag)[1]
                for tag in re.findall(r'<input[^>]*name="reply_contact"[^>]*>', t)
                if " checked" in tag]
-    assert len(checked) == 1
+    assert len(checked) <= 1
     return list(zip(values("caller_id"), values("caller_name"), values("caller_number"),
-                    strict=True)), checked[0]
+                    strict=True)), (checked[0] if checked else None)
+
+
+def _post_phone(client, data, seen=None):
+    """Post like a browser that opened the page just now, or when it was `seen`."""
+    return client.post(PHONE, {"phone_line_seen": seen or _seen(client), **data})
+
+
+def _seen(client):
+    return re.search(r'name="phone_line_seen" value="([0-9a-f]+)"', client.get("/settings").text)[1]
 
 
 def _phone_error(client, dash, data, *messages):
     """The post is refused with these messages and saves nothing; returns the page."""
     before = dash.store.settings.phone_line
-    r = client.post(PHONE, data)
+    r = _post_phone(client, data)
     assert r.status_code == 400
     shown = [html.unescape(e) for e in re.findall(r"<li>(.*?)</li>", r.text)]
     assert shown == [f"Phone line: {m}" for m in messages]
@@ -1063,9 +1075,9 @@ def _phone_error(client, dash, data, *messages):
 
 
 def test_phone_line_add_callers(dash, client):
-    r = client.post(PHONE, _phone(EMPTY, ("", " Ava's mom ", "(555) 123-4567"),
+    r = _post_phone(client, _phone(EMPTY, ("", " Ava's mom ", "(555) 123-4567"),
                                   ("", "Grandma-La", "555.234.5678"), reply="3"))
-    assert r.status_code == 303 and r.headers["location"] == "/settings?msg=phone_line_saved"
+    assert r.status_code == 303 and r.headers["location"] == "/settings?msg=phone_line_new_names"
     line = dash.store.settings.phone_line
     assert [(c.name, c.number) for c in line.callers] == [
         (AVA.name, AVA.number), (LA.name, LA.number)]
@@ -1078,7 +1090,7 @@ def test_phone_line_add_callers(dash, client):
 def test_phone_line_rename_change_number_and_remove(dash, client):
     ben = Caller("ben1", "Ben", "+15553456789")
     _save_line(dash, AVA, LA, ben, reply="la1")
-    r = client.post(PHONE, _phone(("ava1", "Ava's dad", AVA.number), ("la1", LA.name, "5559876543"),
+    r = _post_phone(client, _phone(("ava1", "Ava's dad", AVA.number), ("la1", LA.name, "5559876543"),
                                   ("ben1", "", " "), ("", "Cleo", "5554567890"), reply="2"))
     assert r.status_code == 303
     line = dash.store.settings.phone_line
@@ -1090,7 +1102,7 @@ def test_phone_line_rename_change_number_and_remove(dash, client):
 
 def test_phone_line_ids_come_only_from_the_saved_list(dash, client):
     _save_line(dash, AVA)
-    client.post(PHONE, _phone(_row(AVA), ("ava1", "Ben", "5553456789"),
+    _post_phone(client, _phone(_row(AVA), ("ava1", "Ben", "5553456789"),
                               ("default", "Cleo", "5554567890"), ("made_up", "Dee", "5555678901")))
     ids = [c.id for c in dash.store.settings.phone_line.callers]
     assert ids[0] == "ava1" and len(set(ids)) == 4
@@ -1133,7 +1145,6 @@ def test_phone_line_chosen_row_must_be_filled(dash, client, last):
 @pytest.mark.parametrize("broken", [
     {"caller_name": ["Ben"]}, {"caller_id": []},
     {"caller_id": [], "caller_name": [], "caller_number": []},
-    {"reply_contact": "3"}, {"reply_contact": "x"}, {"reply_contact": []},
 ])
 def test_phone_line_refuses_an_incomplete_form(dash, client, broken):
     """With a field missing, names could land on the wrong numbers."""
@@ -1143,17 +1154,90 @@ def test_phone_line_refuses_an_incomplete_form(dash, client, broken):
     assert _phone_rows(t) == ([_row(AVA), _row(LA), EMPTY, EMPTY, EMPTY], "2")
 
 
+@pytest.mark.parametrize("reply", [[], "99", "x"])
+def test_phone_line_needs_a_choice_of_who_hears_the_messages(dash, client, reply):
+    rows, chosen = _phone_rows(client.get("/settings").text)
+    assert chosen is None
+    rows[1] = ("", "Ben", "5553456789")
+    t = _phone_error(client, dash, _phone(*rows, reply=reply),
+                     "choose who hears Zozo's messages, or Nobody")
+    assert _phone_rows(t) == (rows, None)
+
+
+@pytest.mark.parametrize("reply", [[], "", "1"])
+def test_phone_line_empty_list_needs_no_choice(dash, client, reply):
+    _save_line(dash, AVA, reply="ava1")
+    r = _post_phone(client, _phone(("ava1", "", ""), EMPTY, reply=reply))
+    assert r.headers["location"] == "/settings?msg=phone_line_saved"
+    assert dash.store.settings.phone_line == PhoneLine((), None)
+    t = client.get("/settings").text
+    assert EMPTY_LIST_WARNING in t and FALLBACK in t and _phone_rows(t)[1] is None
+
+
+@pytest.mark.parametrize("rows,ids", [
+    ([("ava1", "Ava's dad", AVA.number), _row(LA)], ["ava1", "la1"]),              # name only
+    ([("ava1", AVA.name, "5553456789"), _row(LA)], ["ava1", "la1"]),               # number only
+    ([("ava1", "Ben", "5553456789"), _row(LA)], [None, "la1"]),                    # both
+    ([("ava1", " Ava's  mom", "(555) 123-4567"), _row(LA)], ["ava1", "la1"]),      # neither
+    ([("ava1", "", ""), _row(LA), ("", "Ava", "555 123 4567")], ["la1", "ava1"]),  # retyped
+    ([("ava1", LA.name, LA.number), ("la1", AVA.name, AVA.number)], ["la1", "ava1"]),
+    ([_row(LA), _row(AVA)], ["la1", "ava1"]),
+    ([("", "Ben", AVA.number), ("ava1", AVA.name, "5553456789")], [None, "ava1"]),  # id in use
+])
+def test_phone_line_ids_follow_the_person(dash, client, rows, ids):
+    _save_line(dash, AVA, LA)
+    assert _post_phone(client, _phone(*rows)).status_code == 303
+    got = [c.id for c in dash.store.settings.phone_line.callers]
+    assert [i if i in ("ava1", "la1") else None for i in got] == ids and len(set(got)) == len(ids)
+
+
+def test_phone_line_same_new_row_sent_twice(dash, client):
+    seen, data = _seen(client), _phone(EMPTY, ("", "Ben", "5553456789"), reply="2")
+    assert _post_phone(client, data, seen).status_code == 303
+    line = dash.store.settings.phone_line
+    r = _post_phone(client, data, seen)
+    assert r.status_code == 303 and r.headers["location"] == "/settings?msg=saved"
+    assert dash.store.settings.phone_line == line
+    assert len(dash.store.events.query("settings_changed")) == 1
+
+
+@pytest.mark.parametrize("number", ["5553456789", "123"])
+def test_phone_line_outdated_tab(dash, client, number):
+    _save_line(dash, AVA, reply="ava1")
+    seen = _seen(client)
+    assert AVA.number[2:] not in seen
+    _save_line(dash, AVA, LA, reply="la1")
+    before = dash.store.settings.phone_line
+    r = _post_phone(client, _phone(_row(AVA), ("", "Ben", number), reply="1"), seen)
+    assert r.status_code == 400 and dash.store.settings.phone_line == before
+    assert ("Phone line: the list was changed in another tab or on another device, so nothing "
+            "was saved. The current list is shown below") in r.text
+    assert _phone_rows(r.text) == ([_row(AVA), _row(LA), EMPTY, EMPTY, EMPTY], "2")
+
+
 def test_phone_line_event_and_message_only_when_changed(dash, client):
-    data = _phone(("", AVA.name, AVA.number))
-    client.post(PHONE, data)
+    _post_phone(client, _phone(("", AVA.name, AVA.number)))
     assert [e.payload for e in dash.store.events.query("settings_changed")] == [
         {"keys": ["phone_line"]}]
-    t = client.get("/settings?msg=phone_line_saved").text
-    assert ("New names are voiced within about 12 hours. While manual review is on "
-            "(normally the first month), they then wait in Approvals.") in t
-    r = client.post(PHONE, _phone(*map(_row, dash.store.settings.phone_line.callers)))
+    r = _post_phone(client, _phone(*map(_row, dash.store.settings.phone_line.callers)))
     assert r.headers["location"] == "/settings?msg=saved"
     assert len(dash.store.events.query("settings_changed")) == 1
+
+
+@pytest.mark.parametrize("rows,msg", [
+    ([_row(AVA), ("", "Ben", "5553456789")], "phone_line_new_names"),
+    ([("ava1", "Ava's dad", AVA.number)], "phone_line_new_names"),
+    ([("ava1", AVA.name, "5553456789")], "phone_line_saved"),
+    ([_row(LA)], "phone_line_saved"),
+])
+def test_phone_line_mentions_voicing_only_for_new_names(dash, client, rows, msg):
+    _save_line(dash, AVA, LA)
+    r = _post_phone(client, _phone(*rows))
+    assert r.headers["location"] == f"/settings?msg={msg}"
+    note = ("New names are usually voiced within a day. While manual review is on "
+            "(normally the first month), they then wait in Approvals.")
+    t = client.get(r.headers["location"]).text
+    assert "Phone line saved." in t and (note in t) == (msg == "phone_line_new_names")
 
 
 def test_phone_line_and_other_settings_are_saved_apart(dash, client):
@@ -1162,7 +1246,7 @@ def test_phone_line_and_other_settings_are_saved_apart(dash, client):
     assert client.post("/settings", _form()).status_code == 303
     assert dash.store.settings.phone_line == line
     before = dash.store.settings.as_dict()
-    client.post(PHONE, _phone(_row(LA)))
+    _post_phone(client, _phone(_row(LA)))
     after = dash.store.settings.as_dict()
     assert [k for k in after if after[k] != before[k]] == ["phone_line"]
 
@@ -1177,19 +1261,21 @@ def test_phone_line_needs_login_and_csrf(dash, client):
 
 def test_phone_line_card_explains_itself(dash, client):
     t = client.get("/settings").text
-    assert EMPTY_LIST_WARNING in t
+    assert EMPTY_LIST_WARNING in t and FALLBACK in t
     assert ("To remove someone, clear both the name and the number. Their messages stop playing "
             "but stay in the archive.") in t
-    assert ("Numbers go to your family's own Cloudflare account, where they are used to "
-            "recognize callers. They never go to Claude or OpenAI. Names go to OpenAI to be "
-            "spoken.") in t
+    assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
+            "phone service. They are used to recognize callers, greet them by name and text "
+            "whoever hears Zozo's messages. Names also go to OpenAI to be spoken. Nothing from "
+            "this list goes to Claude.") in t
     _save_line(dash, AVA)
-    assert EMPTY_LIST_WARNING not in client.get("/settings").text
+    t = client.get("/settings").text
+    assert EMPTY_LIST_WARNING not in t and FALLBACK not in t
 
 
 def test_phone_line_text_is_escaped(dash, client):
     nasty = '"><script>x</script>'
-    r = client.post(PHONE, _phone((nasty, nasty, nasty)))
+    r = _post_phone(client, _phone((nasty, nasty, nasty)))
     assert r.status_code == 400 and "<script>x" not in r.text
     assert _phone_rows(r.text)[0] == [(nasty, nasty, nasty)]
     _save_line(dash, Caller("q", '"Q" & co', "+15553456789"))
@@ -1218,7 +1304,7 @@ def test_unknown_callers_are_grouped_newest_first(dash, client):
     _rejected(dash, "+15553456789", days=3)
     _rejected(dash, None, days=2)
     _rejected(dash, "+15554567890", days=1)
-    _rejected(dash, None, hours=5)
+    _rejected(dash, {"odd": 1}, hours=5)        # not text: counts as hidden
     _rejected(dash, "+15553456789", hours=1)
     _rejected(dash, AVA.number, minutes=5)      # on the list by now
     _rejected(dash, "+15559999999", days=91)    # too long ago
