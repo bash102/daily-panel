@@ -105,7 +105,7 @@ class AnthropicClaude:
     def _get_client(self):
         with self._lock:
             if self._client is None:
-                import anthropic  # lazy: only the nightly job needs it
+                import anthropic  # lazy: only paid calls need it
 
                 # Reads ANTHROPIC_API_KEY from the environment.
                 self._client = anthropic.Anthropic(

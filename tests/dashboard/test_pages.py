@@ -1,9 +1,21 @@
+import html
+import logging
+import re
+import sys
 from datetime import timedelta
+from hashlib import sha256
+from types import SimpleNamespace
 
 import pytest
 
+from dash_helpers import Client
+
+from zozobox.content import ClaudeError
+from zozobox.dashboard import create_app
 from zozobox.dashboard.queries import withhold_status
+from zozobox.dashboard.templates import CSS, JS
 from zozobox.store import RecStatus, Slot
+from zozobox.store.settings import ComfortThing
 
 
 @pytest.fixture
@@ -425,6 +437,222 @@ def test_parse_settings_form_unit():
     assert not errors and values["rec_cap_s"] == 300
     _, errors = parse_settings_form(_form(rec_cap_s="300.5"))
     assert errors
+
+
+# -- the child's world and Use my location --------------------------------------------------
+
+
+def _textarea(html_text, name):
+    body = re.search(rf'<textarea[^>]*name="{name}"[^>]*>(.*?)</textarea>', html_text, re.S)[1]
+    return html.unescape(body.removeprefix("\n"))  # browsers drop the first newline
+
+
+def _lists(dash):
+    s = dash.store.settings
+    return s.caregivers, s.comfort_things, s.places
+
+
+def test_world_lists_save_and_reload(dash, client):
+    r = client.post("/settings", _form(
+        caregivers="Mama\r\nGrandma La\r\n",
+        comfort_things="Bunny: a gray rabbit: very soft\r\n\r\nLovey\r\n",
+        places="the big orange bridge\r\nthe duck pond"))
+    assert r.status_code == 303
+    assert _lists(dash) == (
+        ("Mama", "Grandma La"),
+        (ComfortThing("Bunny", "a gray rabbit: very soft"), ComfortThing("Lovey", "")),
+        ("the big orange bridge", "the duck pond"))
+    assert dash.store.events.query("settings_changed")[-1].payload.keys() == {"keys"}
+    assert {"caregivers", "comfort_things", "places"} <= set(
+        dash.store.events.query("settings_changed")[-1].payload["keys"])
+    t = client.get("/settings").text
+    assert _textarea(t, "caregivers") == "Mama\nGrandma La"
+    assert _textarea(t, "comfort_things") == "Bunny: a gray rabbit: very soft\nLovey"
+    assert _textarea(t, "places") == "the big orange bridge\nthe duck pond"
+
+
+def test_world_lists_clear_or_stay_when_absent(dash, client):
+    client.post("/settings", _form(caregivers="Mama", comfort_things="Bunny", places="the pond"))
+    before = _lists(dash)
+    assert client.post("/settings", _form()).status_code == 303  # page from before the fields
+    assert _lists(dash) == before
+    assert client.post("/settings", _form(caregivers="", comfort_things="\r\n",
+                                          places="")).status_code == 303
+    assert _lists(dash) == ((), (), ())
+
+
+@pytest.mark.parametrize("field,typed,message", [
+    ("caregivers", "a\nb\nc\nd\ne\nf\ng", "Caregivers: at most 6 entries"),
+    ("caregivers", "Mama\n\n<b>Dad</b>", "Caregivers: line 3: no &lt; &gt;"),
+    ("caregivers", "Priya, Omar", "Caregivers: line 1: put each name on its own line"),
+    ("comfort_things", "Bunny\n\n\n: a gray rabbit", "Comfort things: line 4 name:"),
+    ("comfort_things", "\nBunny\n<i>: soft", "Comfort things: line 3 name:"),
+    ("places", "</textarea><script>x</script>", "Places: line 1:"),
+    ("places", "a\nb\nc\nd\ne\nf\ng\nh\ni", "Places: at most 8 entries"),
+])
+def test_world_list_errors_keep_input(dash, client, field, typed, message):
+    before = dash.store.settings.as_dict()
+    r = client.post("/settings", _form(**{field: typed}))
+    assert r.status_code == 400
+    assert message in r.text
+    assert _textarea(r.text, field) == typed
+    assert "<script>x" not in r.text and "<b>Dad" not in r.text
+    assert dash.store.settings.as_dict() == before
+
+
+def test_world_section_and_location_button(dash, client):
+    dash.store.settings.child_name = "O'Neil"
+    t = client.get("/settings").text
+    title = t.index("<h2>O&#39;Neil's world</h2>")
+    assert t.index("<h2>Weather location</h2>") < title < t.index("<h2>Box</h2>")
+    assert ("Used now and then in stories and coloring pages. These lists are sent to Claude. "
+            "What a story or coloring page uses from them is also sent to OpenAI and kept in "
+            "your cloud archive.") in t
+    assert '<button type="button" id="use-location">Use my location</button>' in t
+    assert 'id="use-location-msg" role="status"' in t
+    assert not re.search(r"\son\w+=", t)
+    assert all(' src="' in tag for tag in re.findall(r"<script[^>]*>", t))
+
+
+# -- Suggest places --------------------------------------------------------------------------
+
+SUGGEST = "/settings/suggest-places"
+NO_TOWN = {"error": "Type the town's name first."}
+BAD_TOWN = {"error": "Use a town name of at most 100 characters, on one line."}
+NO_IDEAS = {"error": "Couldn't get ideas right now. Try again later."}
+
+
+def _assert_suggest(client, store, town, status, body):
+    """Press the button; whatever the answer, no setting changes."""
+    before = store.settings.as_dict()
+    r = client.post(SUGGEST, {"town": town})
+    assert (r.status_code, r.json()) == (status, body)
+    assert store.settings.as_dict() == before
+
+
+def test_suggest_places_button(client):
+    t = client.get("/settings").text
+    button = '<button type="button" id="suggest-places">Suggest places</button>'
+    assert t.index('id="places"') < t.index(button) < t.index("<h2>Box</h2>")
+    assert 'id="suggest-places-msg" role="status"' in t
+
+
+def test_suggest_places_uses_one_client(dash, client):
+    assert dash.claude_built == 0
+    for town in ("Springfield", "Shelbyville"):
+        _assert_suggest(client, dash.store, town, 200,
+                        {"places": ["the duck pond", "the red train"]})
+        assert town in dash.claude.calls[-1].text()
+    assert dash.claude_built == 1
+
+
+def test_suggest_places_falls_back_to_the_saved_town(dash, client):
+    _assert_suggest(client, dash.store, " ", 400, NO_TOWN)
+    assert not dash.claude.calls
+    dash.store.settings.set_location("Oldtown", 41.2, -71.9)
+    _assert_suggest(client, dash.store, " ", 200, {"places": ["the duck pond", "the red train"]})
+    assert "Oldtown" in dash.claude.calls[0].text()
+
+
+@pytest.mark.parametrize("town", ["x" * 101, "a\nb", "a\r\nb", "Springfield\n", "a\u2028b"])
+def test_suggest_places_rejects_bad_towns(dash, client, town):
+    _assert_suggest(client, dash.store, town, 400, BAD_TOWN)
+    assert not dash.claude.calls
+
+
+def test_suggest_places_accepts_a_town_of_100_characters(client):
+    assert client.post(SUGGEST, {"town": "x" * 100}).status_code == 200
+
+
+def test_suggest_places_at_the_spend_cap(dash, client):
+    dash.store.settings.spend_cap_usd = 0
+    _assert_suggest(client, dash.store, "Springfield", 409,
+                    {"error": "This month's spending limit is reached."})
+    assert not dash.claude.calls
+
+
+@pytest.mark.parametrize("answer", [
+    ClaudeError("sk-ant-secret Springfield"), TypeError("sk-ant-secret Springfield"),
+    {}, {"places": "the pond"}, {"places": ["<b>zoo</b>", None, "x" * 500]},
+])
+def test_suggest_places_failures_are_generic(dash, client, caplog, answer):
+    dash.claude.responder = lambda call: answer
+    with caplog.at_level(logging.DEBUG, logger="zozobox"):
+        _assert_suggest(client, dash.store, "Springfield", 502, NO_IDEAS)
+    if isinstance(answer, Exception):
+        assert type(answer).__name__ in caplog.text
+    assert "sk-ant" not in caplog.text and "Springfield" not in caplog.text
+
+
+def test_suggest_places_needs_login_and_csrf(dash, client):
+    before = dash.store.settings.as_dict()
+    r = client.post(SUGGEST, {"town": "Springfield"}, token="wrong")
+    assert r.status_code == 403
+    anonymous = dash.client()
+    r = anonymous.post(SUGGEST, {"town": "Springfield"}, page="/login")
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
+    assert dash.claude_built == 0 and not dash.claude.calls
+    assert dash.store.settings.as_dict() == before
+
+
+def test_suggest_places_tries_again_after_the_client_could_not_be_built(dash):
+    dash.authed_client()  # sets the password
+    results = [RuntimeError("no key"), dash.claude]
+
+    def factory():
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    c = Client(create_app(dash.store, dash.printer, config=dash.config, clock=dash.clock.epoch,
+                          claude_factory=factory))
+    assert c.login().status_code == 303
+    _assert_suggest(c, dash.store, "Springfield", 502, NO_IDEAS)
+    _assert_suggest(c, dash.store, "Springfield", 200,
+                    {"places": ["the duck pond", "the red train"]})
+
+
+def _default_client(dash):
+    """A logged-in client of a dashboard that builds its own Claude client."""
+    dash.authed_client()  # sets the password
+    c = Client(create_app(dash.store, dash.printer, config=dash.config, clock=dash.clock.epoch))
+    assert c.login().status_code == 303
+    return c
+
+
+def test_dashboard_works_without_a_key_or_the_anthropic_package(dash, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setitem(sys.modules, "anthropic", None)  # importing it fails
+    c = _default_client(dash)
+    for page in ("/", "/approvals", "/recordings", "/archive", "/mood", "/stats", "/reprint",
+                 "/settings"):
+        assert c.get(page).status_code == 200, page
+    _assert_suggest(c, dash.store, "Springfield", 502, NO_IDEAS)
+
+
+def test_default_claude_client_gives_up_quickly(dash, monkeypatch):
+    built = []
+
+    def anthropic_client(**kwargs):
+        built.append(kwargs)
+        raise RuntimeError("no key")
+
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=anthropic_client))
+    _assert_suggest(_default_client(dash), dash.store, "Springfield", 502, NO_IDEAS)
+    assert built == [{"timeout": 60, "max_retries": 1}]
+
+
+# -- static files ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name,body", [("style.css", CSS), ("app.js", JS)])
+def test_static_urls_change_with_the_file(client, name, body):
+    url = f"/static/{name}?v={sha256(body.encode()).hexdigest()[:12]}"
+    assert f'="{url}"' in client.get("/settings").text
+    r = client.get(url)
+    assert r.status_code == 200 and r.text == body
+    assert r.headers["cache-control"] == "public, max-age=86400"
 
 
 # -- media -----------------------------------------------------------------------------------

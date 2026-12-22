@@ -4,6 +4,8 @@ with the package without package-data configuration. Autoescaping is on.
 
 from __future__ import annotations
 
+from hashlib import sha256
+
 from ..store.settings import APPROVAL_PERIOD_DAYS
 
 CSS = r"""
@@ -46,7 +48,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 button.danger{background:transparent;border-color:var(--bad);color:var(--bad)}
 form.inline{display:inline}
 label{display:block;margin:8px 0 2px;font-weight:600}
-input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
 background:var(--card);color:var(--fg);width:100%;max-width:360px}
 input[type=checkbox]{width:auto}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 120px}
@@ -75,15 +77,63 @@ JS = r"""
   tick();setInterval(tick,30000);
   document.addEventListener("submit",function(ev){var f=ev.target;
     var msg=f.getAttribute("data-confirm");if(msg&&!window.confirm(msg))ev.preventDefault();});
+  var locate=document.getElementById("use-location");
+  if(locate)locate.addEventListener("click",function(){
+    var msg=document.getElementById("use-location-msg");
+    function done(text){locate.disabled=false;msg.textContent=text;}
+    function fail(){done("Couldn't get your location. You can type it in instead.");}
+    locate.disabled=true;msg.textContent="";
+    if(!navigator.geolocation){fail();return;}
+    navigator.geolocation.getCurrentPosition(function(p){
+      document.getElementById("lat").value=p.coords.latitude.toFixed(3);
+      document.getElementById("lon").value=p.coords.longitude.toFixed(3);
+      done(document.getElementById("ln").value.trim()?
+        "Location filled in. Press Save to keep it.":"Now type the town's name.");
+    },fail,{timeout:10000});
+  });
+  var suggest=document.getElementById("suggest-places");
+  if(suggest)suggest.addEventListener("click",function(){
+    var msg=document.getElementById("suggest-places-msg");
+    var box=document.getElementById("places");
+    function done(text){suggest.disabled=false;msg.textContent=text;}
+    function fail(){done("Couldn't get ideas right now. Try again later.");}
+    function full(){done("The list is full. Remove a line to add another.");}
+    function lines(){return box.value.split("\n").map(function(l){return l.trim().toLowerCase();})
+      .filter(Boolean);}
+    if(lines().length>=8){full();return;}
+    suggest.disabled=true;msg.textContent="Looking for ideas...";
+    fetch("/settings/suggest-places",{method:"POST",body:new URLSearchParams({
+      csrf_token:suggest.form.elements.csrf_token.value,
+      town:document.getElementById("ln").value
+    })}).then(function(r){
+      if(r.redirected||r.status===403){
+        done("Please reload the page and log in again. Copy anything you typed first.");return;}
+      return r.json().then(show);
+    }).catch(fail);
+    function show(d){
+      if(!d.places){if(d.error)done(d.error);else fail();return;}
+      var have=lines();
+      var add=d.places.filter(function(p){return have.indexOf(p.toLowerCase())<0;})
+        .slice(0,Math.max(0,8-have.length));
+      if(!add.length){if(have.length>=8)full();else done("No new ideas to add.");return;}
+      box.value=(have.length?box.value.replace(/\n*$/,"\n"):"")+add.join("\n");
+      done("Check the list, then press Save.");
+    }
+  });
 })();
 """
+
+def _static_url(name: str, body: str) -> str:
+    """A quoted URL that changes with the file, because browsers keep it for a day."""
+    return f'"/static/{name}?v={sha256(body.encode()).hexdigest()[:12]}"'
+
 
 BASE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}{{ title or "Zozo box" }}{% endblock %} · Zozo box</title>
-<link rel="stylesheet" href="/static/style.css">
-<script src="/static/app.js" defer></script>
+<link rel="stylesheet" href=""" + _static_url("style.css", CSS) + r""">
+<script src=""" + _static_url("app.js", JS) + r""" defer></script>
 </head><body>
 {% if authed %}
 <header><nav>
@@ -369,6 +419,16 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <label for="ln">Name</label><input id="ln" name="location_name" value="{{ f.location_name }}" maxlength="100">
 <div class="row"><div><label for="lat">Latitude</label><input id="lat" name="location_lat" value="{{ f.location_lat }}" inputmode="decimal"></div>
 <div><label for="lon">Longitude</label><input id="lon" name="location_lon" value="{{ f.location_lon }}" inputmode="decimal"></div></div>
+<p><button type="button" id="use-location">Use my location</button> <span id="use-location-msg" role="status" class="small muted"></span></p>
+<h2>{{ child_name }}'s world</h2>
+<p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to OpenAI and kept in your cloud archive.</p>
+<label for="care">Caregivers (one name per line)</label><textarea id="care" name="caregivers" rows="4">
+{{ f.caregivers }}</textarea>
+<label for="comfort">Comfort things (one per line, as Name: what it is)</label><textarea id="comfort" name="comfort_things" rows="4">
+{{ f.comfort_things }}</textarea>
+<label for="places">Places (one per line)</label><textarea id="places" name="places" rows="5">
+{{ f.places }}</textarea>
+<p><button type="button" id="suggest-places">Suggest places</button> <span id="suggest-places-msg" role="status" class="small muted"></span></p>
 <h2>Box</h2>
 <label for="cn">Child's name (used in stories, on the phone line and here)</label><input id="cn" name="child_name" value="{{ f.child_name }}" maxlength="30" required>
 <p class="small muted">Stories that are already made keep the old name. New recordings can take up to a day.</p>

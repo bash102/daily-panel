@@ -2,7 +2,8 @@ from datetime import date, time, timedelta
 
 import pytest
 
-from zozobox.store import PRINT_ROTATION, Location, QuietHours, SettingsError, Store
+from zozobox.store import (PRINT_ROTATION, ComfortThing, Location, QuietHours, SettingsError,
+                           Store)
 
 from zoneinfo import ZoneInfo
 from datetime import datetime
@@ -192,3 +193,89 @@ def test_child_name_is_normalized(store):
     assert store.settings.child_name == "Mary Ann"
     store.settings.child_name = "x" * 29 + "e\u0308"  # 31 code points, 30 characters
     assert len(store.settings.child_name) == 30
+
+
+LISTS = ("caregivers", "comfort_things", "places")
+
+
+def thing(name="Bear", what=""):
+    return {"name": name, "what": what}
+
+
+def test_lists_default_empty_and_survive_reload(store):
+    s = store.settings
+    assert all(s.get(k) == () and s.as_dict()[k] == [] for k in LISTS)
+    s.caregivers = ["Mama", "Papa"]
+    s.comfort_things = [thing("Bear", "a brown bear"), ComfortThing("Blankie", "")]
+    s.places = ["the duck pond"]
+    again = type(s)(store.db, s._clock)
+    assert again.caregivers == ("Mama", "Papa")
+    assert again.comfort_things == (ComfortThing("Bear", "a brown bear"),
+                                    ComfortThing("Blankie", ""))
+    assert again.places == ("the duck pond",)
+    d = again.as_dict()
+    assert d["caregivers"] == ["Mama", "Papa"] and d["places"] == ["the duck pond"]
+    assert d["comfort_things"] == [thing("Bear", "a brown bear"), thing("Blankie")]
+
+
+def test_lists_are_cleaned_and_deduplicated(store):
+    s = store.settings
+    s.caregivers = ["  Mama ", "", "mama", "Grandma  La", "Zoe\u0308", "Zo\u00eb"]
+    assert s.caregivers == ("Mama", "Grandma La", "Zo\u00eb")
+    s.places = [" the  park ", "  ", "The Park"]
+    assert s.places == ("the park",)
+    s.comfort_things = [thing(" Bear ", " a  bear "), thing("bear", "another")]
+    assert s.comfort_things == (ComfortThing("Bear", "a bear"),)
+
+
+@pytest.mark.parametrize("key, limit, make", [
+    ("caregivers", 6, str),
+    ("comfort_things", 6, thing),
+    ("places", 8, str),
+])
+def test_list_limits_count_what_is_left_after_cleaning(store, key, limit, make):
+    entries = [make(f"n{i}") for i in range(limit)]
+    store.settings.set(key, entries + [make("N0")])
+    assert len(store.settings.get(key)) == limit
+    with pytest.raises(SettingsError, match=str(limit)):
+        store.settings.set(key, entries + [make("one more")])
+    assert len(store.settings.get(key)) == limit
+
+
+@pytest.mark.parametrize("line", ["Priya, Omar", "Priya;Omar", "Mama,", "Priya, " * 10])
+def test_caregivers_are_one_name_each(store, line):
+    with pytest.raises(SettingsError, match="^entry 2: put each name on its own line$"):
+        store.settings.caregivers = ["Mama", line]
+    assert not store.settings.is_set("caregivers")
+    store.settings.places = ["the pond, by the bridge"]
+    store.settings.comfort_things = [thing("Bun, the bunny", "gray; very soft")]
+
+
+@pytest.mark.parametrize("key, lo_hi, make", [
+    ("caregivers", 30, lambda v: v),
+    ("comfort_things", 30, thing),
+    ("comfort_things", 60, lambda v: thing(what=v)),
+    ("places", 40, lambda v: v),
+])
+def test_list_entry_length_and_characters(store, key, lo_hi, make):
+    store.settings.set(key, [make("  " + "x" * lo_hi + "  ")])  # limit applies after cleaning
+    store.settings.set(key, [make("Zo\u00eb's caf\u00e9 \U0001f986")])
+    saved = store.settings.get(key)
+    bad = ["x" * (lo_hi + 1), "a\nb", "a\x07b", "a\u2028b", "a<b", "a>b", "a{b", "a}b",
+           "see HtTp://x", None, 5]
+    for v in bad:
+        with pytest.raises(SettingsError, match="entry 2"):
+            store.settings.set(key, [make("ok"), make(v)])
+    assert store.settings.get(key) == saved
+
+
+@pytest.mark.parametrize("key, bad", [
+    *[(k, v) for k in LISTS for v in (None, "Mama", 5, {"name": "Bear"})],
+    ("comfort_things", ["Bear"]),
+    ("comfort_things", [{"what": "a bear"}]),
+    ("comfort_things", [thing("  ", "a bear")]),
+])
+def test_lists_reject_wrong_shapes(store, key, bad):
+    with pytest.raises(SettingsError):
+        store.settings.set(key, bad)
+    assert not store.settings.is_set(key)

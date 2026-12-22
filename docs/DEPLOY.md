@@ -33,7 +33,7 @@ The unit runs `python -m zozobox.run`, a small supervisor ([`zozobox/run.py`](..
 
 Limits the supervisor puts on its jobs, because the unit is one cgroup:
 
-- **Memory.** pi-ops' unit has `MemoryMax=450M` and no `OOMPolicy=`, so systemd's default `OOMPolicy=stop` applies: if the kernel OOM-kills **any** process in the unit, systemd stops the whole box (engine, dashboard, sync) and `Restart=on-failure` starts it again 5 s later. `pi.toml` cannot change that. So each heavy job runs with `RLIMIT_DATA` = `ZOZOBOX_JOB_MEMORY_MB` (default 256 MB, set it in the env file; `0` turns it off) and fails with a `MemoryError` inside the job rather than tripping the cgroup.
+- **Memory.** pi-ops' unit has `MemoryMax=450M` and no `OOMPolicy=`, so systemd's default `OOMPolicy=stop` applies: if the kernel OOM-kills **any** process in the unit, systemd stops the whole box (engine, dashboard, sync) and `Restart=on-failure` starts it again 5 s later. `pi.toml` cannot change that. So each heavy job runs with `RLIMIT_DATA` = `ZOZOBOX_JOB_MEMORY_MB` (default 256 MB, set it in the env file; `0` turns it off) and fails with a `MemoryError` inside the job rather than tripping the cgroup. The dashboard has no such limit of its own: measured on the Pi, the running unit uses about 128 MB of the 450 MB, and the first press of **Suggest places** loads the Claude client into the dashboard, which adds about 70 MB until the next restart.
 - **No restart loop.** Each heavy job's start is written to `supervisor-state.json` before it runs. One interrupted run (a deploy restart, an OOM stop) is retried at the next start; a job started twice without ever finishing is not started again for that nightly slot (until the next 02:30), within 12 h for bootstrap, or within the hour for mood, and the journal says `started 2 times without finishing`.
 - **Deadlines.** nightly and bootstrap 2 h, mood 30 min, `content status` 5 min. Past it the job's process group gets SIGTERM, then SIGKILL 25 s later, and an error is logged.
 - **Priority.** Heavy jobs run at nice 10 and, with `ionice`, IO class idle.
@@ -184,6 +184,27 @@ From a tailnet device, open `https://raspberryfly.tailaba449.ts.net:8792/setup?t
 **Content bootstrap.** Once both AI keys are in the env file, the supervisor notices that the fixed phrases are missing (about a minute after start) and runs `python -m zozobox.content bootstrap` by itself: the phrases, the evergreen fallbacks and the soundboard starter pack. Follow it with `journalctl -u app-zozobox -g bootstrap -f`. It respects the spend cap; if it stops early, the supervisor tries again after 12 hours while phrases are still missing. To run it now instead, see "Run content by hand" under Operating.
 
 **Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (it starts as `Zozo`), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases; this is the first-month approval rule (SPEC 7.1). The nightly run (about 02:30) makes new content each night, and that content also waits for approval during the first month, except the weather, which needs no approval. The first nightly run is at the first 02:30 after the first start.
+
+### The child's world (optional)
+
+These settings let stories and coloring pages use people, things and places your child knows, now and then. Leave a list empty if you don't want it used.
+
+1. **Weather location.** Press **Use my location** to fill in the latitude and longitude, then type the town's name yourself. The browser asks for permission first. The button only works on the dashboard's `https` address or on `localhost`; anywhere else, type the numbers in.
+2. **Caregivers.** One name per line, up to 6, as your child says them (`Mama`, `Nana`).
+3. **Comfort things.** One per line, up to 6, as `Name: what it is` (`Bunny: a gray stuffed rabbit`). Drawings use the description, so add one.
+4. **Places.** One per line, up to 8 (`the duck pond`). **Suggest places** asks Claude for ideas near the town in the Name field, or near the saved town if that field is empty, and adds them to the list. Read them and remove what doesn't fit. Each request to Claude costs a little and counts toward the monthly spend cap.
+5. Press **Save settings**. Neither button saves anything by itself.
+
+Famous characters and brands are still not allowed in stories and drawings, so a comfort thing called `Elmo` won't be used.
+
+**Where these settings go.**
+
+- **Claude** gets the three lists, with the child's name and age range, each time it writes or reviews a story or a coloring page. It gets the town's name only when you press **Suggest places**, and never the coordinates.
+- **OpenAI** speaks the stories and the coloring page introductions, so it gets any name or place in that text. For drawings it gets a short description of the picture, which can include a place or what a comfort thing looks like. Saved caregiver and comfort-thing names are taken out of drawing requests as you typed them, or with more capitals. Part of a name, a plural or a different spelling can slip through. One exception: an everyday lowercase word that is part of its own description (`blanket: a soft blue blanket`) stays.
+- **Open-Meteo**, the weather service, gets the coordinates and no names.
+- **Your Cloudflare archive (R2)** keeps finished stories and coloring pages (text, audio and drawings) and printed pages, with any names and places in them. The lists themselves are not uploaded. Deleting an item on the dashboard, even permanently, does not delete the archive's copy.
+
+Weather, letter words and the fixed phrases never use the lists.
 
 ### Soundboard clips
 
