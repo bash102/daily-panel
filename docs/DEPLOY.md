@@ -249,7 +249,7 @@ Weather, letter words and the fixed phrases never use the lists.
 
 1. On [freesound.org](https://freesound.org), search, then under **License** tick **Creative Commons 0**. CC0 needs no attribution. We still record the source.
 2. Prefer short clips (1 to 10 s), gentle sounds and no sudden loud parts. Listen to the whole clip before adding it.
-3. Copy it to the Pi and import it as the service user. This loudness-normalizes it to -16 LUFS, 48 kHz mono, and logs it in `soundboard/CREDITS.tsv`:
+3. Copy it to the Pi and import it as the service user. The file name matters for ten animals: after a clip named `cow`, `duck`, `sheep`, `puppy`, `kitty`, `pig`, `horse`, `owl`, `frog` or `lion`, the box says the animal's name. This loudness-normalizes it to -16 LUFS, 48 kHz mono, and logs it in `soundboard/CREDITS.tsv`:
    ```bash
    ~/apps/daily-panel/.venv/bin/zozobox-import-clip ~/cow.flac \
        --source https://freesound.org/s/12345/ --license CC0 --author someone
