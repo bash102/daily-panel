@@ -4,7 +4,8 @@ States: OFF, DIM (available), PULSE_NEW (something new, a gentle pulse),
 PULSE_SLOW (playing), PULSE_FAST (recording), BRIGHT (parent shutdown blink
 and bench). `LedController` renders states to 16-bit duty cycles
 with gamma correction and writes only channels whose duty changed. I2C errors
-are logged and retried on the next frame rather than crashing the box.
+that the backend lets through are logged and retried on the next frame rather
+than crashing the box.
 """
 
 from __future__ import annotations

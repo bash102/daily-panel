@@ -114,7 +114,8 @@ class RetryingButtonBackend(_Retrying):
 
 class RetryingLedBackend(_Retrying):
     """LedBackend: remembers each channel's duty while the PCA9685 is not up,
-    and writes them all when it comes up."""
+    and writes them all when it comes up. A PCA9685 that fails twice in a row
+    is dropped, for ensure() to set up again."""
 
     def __init__(self, factory: Callable[[], Any], **kw):
         kw.setdefault("name", "leds")
