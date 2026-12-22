@@ -29,8 +29,7 @@ class Step:
     name = "step"
     recording = False  # True while this step holds the mic (LED fast pulse)
 
-    def __init__(self, *, tag: str | None = None):
-        self.tag = tag
+    def __init__(self):
         self.exp: "Experience | None" = None
 
     def start(self, eng: "Engine") -> None:
@@ -44,15 +43,14 @@ class Step:
         pass
 
     def __repr__(self) -> str:
-        return f"<{type(self).__name__} {self.name}{' #' + self.tag if self.tag else ''}>"
+        return f"<{type(self).__name__} {self.name}>"
 
 
 class CallStep(Step):
     """Runs a function on the engine thread (decisions, bookkeeping)."""
 
-    def __init__(self, fn: Callable[["Engine", "Experience"], Any], *, name: str = "call",
-                 tag: str | None = None):
-        super().__init__(tag=tag)
+    def __init__(self, fn: Callable[["Engine", "Experience"], Any], *, name: str = "call"):
+        super().__init__()
         self.fn = fn
         self.name = name
 
@@ -67,9 +65,8 @@ class PlayStep(Step):
 
     def __init__(self, path: Path | str | None = None, *, phrase: str | None = None,
                  output: Output = Output.BOTH, label: str | None = None,
-                 on_started: Callable[["Engine", Playback], None] | None = None,
-                 tag: str | None = None):
-        super().__init__(tag=tag)
+                 on_started: Callable[["Engine", Playback], None] | None = None):
+        super().__init__()
         self.path = Path(path) if path is not None else None
         self.phrase = phrase
         self.output = output
@@ -135,8 +132,8 @@ class PlayStep(Step):
 
 
 class PauseStep(Step):
-    def __init__(self, seconds: float, *, tag: str | None = None):
-        super().__init__(tag=tag)
+    def __init__(self, seconds: float):
+        super().__init__()
         self.seconds = seconds
         self.name = f"pause {seconds:g}s"
         self._t0 = 0.0
@@ -157,8 +154,8 @@ class WorkerStep(Step):
     timeout_s: float | None = None
     track = False  # Engine.close() waits for this thread (it writes to the store)
 
-    def __init__(self, *, tag: str | None = None):
-        super().__init__(tag=tag)
+    def __init__(self):
+        super().__init__()
         self.stop_event = threading.Event()
         self._done = threading.Event()
         self._thread: threading.Thread | None = None
@@ -243,8 +240,8 @@ class RecordStep(WorkerStep):
     recording = True
 
     def __init__(self, path: Path, max_s: float, on_result: Callable, *,
-                 save_on_cancel: bool = False, name: str = "record", tag: str | None = None):
-        super().__init__(tag=tag)
+                 save_on_cancel: bool = False, name: str = "record"):
+        super().__init__()
         self.path = Path(path)
         self.max_s = max_s
         self.on_result = on_result
@@ -327,9 +324,8 @@ class ClassifyStep(WorkerStep):
     name = "classify"
 
     def __init__(self, path: Path, on_result: Callable, *, timeout_s: float,
-                 on_abandon: Callable[["Engine", "ClassifyStep"], None] | None = None,
-                 tag: str | None = None):
-        super().__init__(tag=tag)
+                 on_abandon: Callable[["Engine", "ClassifyStep"], None] | None = None):
+        super().__init__()
         self.path = Path(path)
         self.on_result = on_result
         self.on_abandon = on_abandon
@@ -392,8 +388,8 @@ class PrintStep(WorkerStep):
     track = True
 
     def __init__(self, item: str, render: Callable[[], Any], *, content_id: str | None = None,
-                 extra: dict | None = None, tag: str | None = None):
-        super().__init__(tag=tag)
+                 extra: dict | None = None):
+        super().__init__()
         self.item = item
         self.render = render
         self.content_id = content_id

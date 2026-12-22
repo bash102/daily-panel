@@ -2,7 +2,7 @@
 
 import pytest
 
-from zozobox.audio import FakeTake, Output
+from zozobox.audio import AlsaAudioOut, AudioConfig, CardConfig, FakeProc, FakeTake, Output
 from zozobox.buttons import ButtonArbiter
 from zozobox.config import ButtonConfig, Role
 from zozobox.engine import RecordStep
@@ -98,6 +98,30 @@ def test_failed_start_is_not_heard_and_the_next_press_moves_on(quiet_names):
     assert not heard(box, "c")
     box.press(RED)
     assert box.playing() == ["b"]
+
+
+@pytest.mark.parametrize("dead", ["handset", "speaker"])
+def test_one_working_output_counts_as_heard(quiet_names, dead):
+    """Otherwise the two newest would alternate and the oldest never play."""
+    box = quiet_names
+    cfg = AudioConfig(handset=CardConfig("Handset"), speaker=CardConfig("Speaker"))
+    procs = []
+
+    def spawn(argv, **kw):
+        if any(dead.capitalize() in a for a in argv):
+            raise OSError("No such device")
+        procs.append(FakeProc(argv))
+        return procs[-1]
+
+    box.eng.audio_out = AlsaAudioOut(cfg, spawn=spawn, run=lambda argv: None)
+    for rec_id in "cba":
+        box.press(RED)
+        assert heard(box, rec_id)
+        for p in procs:
+            p.finish()
+        box.tick()
+        assert not box.eng.busy
+    assert box.led(RED) is LedState.DIM
 
 
 def test_a_store_error_does_not_stop_the_message(quiet_names):

@@ -193,20 +193,21 @@ class ButtonInput:
             self._thread.start()
 
     def _publish(self, events: list[Event]) -> None:
+        """Call with the lock held: edges and polls come on different threads,
+        and a Release must not overtake its Hold. The queue has no limit, so
+        this never waits for the engine."""
         for e in events:
             log.debug("button event %s", e)
             self.events.put(e)
 
     def _on_edge(self, button: Btn, pressed: bool) -> None:
         with self._lock:
-            events = self._arbiter.edge(button, pressed, self.clock())
-        self._publish(events)
+            self._publish(self._arbiter.edge(button, pressed, self.clock()))
 
     def poll(self) -> None:
         """One reconcile/chord check. The thread calls this; tests may too."""
         with self._lock:
-            events = self._arbiter.tick(self.clock())
-        self._publish(events)
+            self._publish(self._arbiter.tick(self.clock()))
 
     def _run(self) -> None:
         while not self._stop.wait(self.cfg.poll_s):

@@ -1,3 +1,5 @@
+import threading
+
 from zozobox.buttons import (ButtonArbiter, ButtonInput, FakeButtonBackend, Hold, ParentChord, Press,
                              Release)
 from zozobox.config import Btn, ButtonConfig
@@ -160,6 +162,30 @@ def test_chord_given_up_early_still_drops_them():
     assert ev + a.tick(12.0) + a.edge(R, False, 12.1) == [Press(R, 10.0)]
     # the next press is a normal one again
     assert a.edge(R, True, 13.0) + a.edge(R, False, 13.2) == [Press(R, 13.0), Release(R, 13.2)]
+
+
+def test_a_release_cannot_overtake_the_hold():
+    """Edges come on the backend's thread, holds on the poll thread."""
+    t = [100.0]
+    be = FakeButtonBackend(CFG.pins)
+    bi = ButtonInput(CFG, be, clock=lambda: t[0], start_thread=False)
+    be.set(R, True)
+    t[0] = 101.0
+    release = threading.Thread(target=be.set, args=(R, False))
+    put = bi.events.put
+
+    def slow_put(ev):
+        if isinstance(ev, Hold):
+            release.start()  # the button comes up while the hold is being sent
+            release.join(0.05)
+        put(ev)
+
+    bi.events.put = slow_put
+    bi.poll()
+    release.join(5)
+    assert not release.is_alive()
+    assert [type(bi.events.get_nowait()) for _ in range(3)] == [Press, Hold, Release]
+    bi.close()
 
 
 def test_button_input_publishes_events_with_fake_backend():

@@ -131,6 +131,16 @@ def test_spawn_failure_is_not_fatal(wav):
     assert pb.done and pb.failed
 
 
+def test_started_means_at_least_one_output_started(wav, tmp_path):
+    out, _, _ = make(fail_on="CARD=Spk")
+    one = out.play(wav)
+    assert one.failed and one.started
+    assert not out.play(wav, Output.SPEAKER).started
+    assert not out.play(tmp_path / "gone.wav").started
+    with out.speaker_muted():
+        assert not out.play(wav, Output.SPEAKER).started
+
+
 def test_wait_timeout(wav):
     out, sp, _ = make()
     pb = out.play(wav, Output.SPEAKER)

@@ -339,7 +339,7 @@ def build_messages(eng: "Engine", btn: Btn) -> Experience | None:
     def started(eng: "Engine", pb: "Playback") -> None:
         try:
             eng.store.daily.set_message_cursor(msg.id)
-            if not pb.failed:
+            if pb.started:
                 eng.store.recordings.mark_heard(msg.id)
                 eng.store.daily.mark_message_heard()
         except Exception:  # the message still plays
