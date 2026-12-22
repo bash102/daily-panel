@@ -1,9 +1,12 @@
+import html
+import re
 from datetime import timedelta
 
 import pytest
 
 from zozobox.dashboard.queries import withhold_status
 from zozobox.store import RecStatus, Slot
+from zozobox.store.settings import ComfortThing
 
 
 @pytest.fixture
@@ -425,6 +428,79 @@ def test_parse_settings_form_unit():
     assert not errors and values["rec_cap_s"] == 300
     _, errors = parse_settings_form(_form(rec_cap_s="300.5"))
     assert errors
+
+
+# -- the child's world and Use my location --------------------------------------------------
+
+
+def _textarea(html_text, name):
+    body = re.search(rf'<textarea[^>]*name="{name}"[^>]*>(.*?)</textarea>', html_text, re.S)[1]
+    return html.unescape(body.removeprefix("\n"))  # browsers drop the first newline
+
+
+def _lists(dash):
+    s = dash.store.settings
+    return s.caregivers, s.comfort_things, s.places
+
+
+def test_world_lists_save_and_reload(dash, client):
+    r = client.post("/settings", _form(
+        caregivers="Mama\r\nGrandma La\r\n",
+        comfort_things="Bunny: a gray rabbit: very soft\r\n\r\nLovey\r\n",
+        places="the big orange bridge\r\nthe duck pond"))
+    assert r.status_code == 303
+    assert _lists(dash) == (
+        ("Mama", "Grandma La"),
+        (ComfortThing("Bunny", "a gray rabbit: very soft"), ComfortThing("Lovey", "")),
+        ("the big orange bridge", "the duck pond"))
+    assert dash.store.events.query("settings_changed")[-1].payload.keys() == {"keys"}
+    assert {"caregivers", "comfort_things", "places"} <= set(
+        dash.store.events.query("settings_changed")[-1].payload["keys"])
+    t = client.get("/settings").text
+    assert _textarea(t, "caregivers") == "Mama\nGrandma La"
+    assert _textarea(t, "comfort_things") == "Bunny: a gray rabbit: very soft\nLovey"
+    assert _textarea(t, "places") == "the big orange bridge\nthe duck pond"
+
+
+def test_world_lists_clear_or_stay_when_absent(dash, client):
+    client.post("/settings", _form(caregivers="Mama", comfort_things="Bunny", places="the pond"))
+    before = _lists(dash)
+    assert client.post("/settings", _form()).status_code == 303  # page from before the fields
+    assert _lists(dash) == before
+    assert client.post("/settings", _form(caregivers="", comfort_things="\r\n",
+                                          places="")).status_code == 303
+    assert _lists(dash) == ((), (), ())
+
+
+@pytest.mark.parametrize("field,typed,message", [
+    ("caregivers", "a\nb\nc\nd\ne\nf\ng", "Caregivers: at most 6 entries"),
+    ("caregivers", "Mama\n\n<b>Dad</b>", "Caregivers: entry 3: no &lt; &gt;"),
+    ("comfort_things", "Bunny\n\n\n: a gray rabbit", "Comfort things: entry 4 name:"),
+    ("comfort_things", "\nBunny\n<i>: soft", "Comfort things: entry 3 name:"),
+    ("places", "</textarea><script>x</script>", "Places: entry 1:"),
+    ("places", "a\nb\nc\nd\ne\nf\ng\nh\ni", "Places: at most 8 entries"),
+])
+def test_world_list_errors_keep_input(dash, client, field, typed, message):
+    before = dash.store.settings.as_dict()
+    r = client.post("/settings", _form(**{field: typed}))
+    assert r.status_code == 400
+    assert message in r.text
+    assert _textarea(r.text, field) == typed
+    assert "<script>x" not in r.text and "<b>Dad" not in r.text
+    assert dash.store.settings.as_dict() == before
+
+
+def test_world_section_and_location_button(dash, client):
+    dash.store.settings.child_name = "O'Neil"
+    t = client.get("/settings").text
+    title = t.index("<h2>O&#39;Neil's world</h2>")
+    assert t.index("<h2>Weather location</h2>") < title < t.index("<h2>Box</h2>")
+    assert ("Used now and then in stories and coloring pages. These lists are sent to Claude, "
+            "and names in stories are sent to OpenAI to be spoken.") in t
+    assert '<button type="button" id="use-location">Use my location</button>' in t
+    assert 'id="use-location-msg" role="status"' in t
+    assert not re.search(r"\son\w+=", t)
+    assert all(' src="' in tag for tag in re.findall(r"<script[^>]*>", t))
 
 
 # -- media -----------------------------------------------------------------------------------

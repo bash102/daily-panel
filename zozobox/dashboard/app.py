@@ -670,6 +670,10 @@ def create_app(
             "review_delay_min": f"{s.review_delay_s / 60:g}",
             "approval_required_until": until.isoformat() if until else "",
             "child_name": s.child_name,
+            "caregivers": "\n".join(s.caregivers),
+            "comfort_things": "\n".join(f"{t.name}: {t.what}" if t.what else t.name
+                                        for t in s.comfort_things),
+            "places": "\n".join(s.places),
         }
 
     def render_settings(request: Request, form: dict[str, Any], errors: list[str],
@@ -806,6 +810,7 @@ SETTINGS_LABELS = {
     "location": "Weather location", "rec_cap_s": "Recording cap", "volume": "Volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
     "approval_required_until": "Approval required until", "child_name": "Child's name",
+    "caregivers": "Caregivers", "comfort_things": "Comfort things", "places": "Places",
 }
 
 
@@ -855,9 +860,26 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         lo = number("location_lon", "Longitude")
         if la is not None and lo is not None:
             raw["location"] = {"name": name, "lat": la, "lon": lo}
+    # A page opened before these fields existed doesn't send them: keep the lists.
+    # Every line is passed on, so "entry 3" in an error is the third line.
+    for key in ("caregivers", "places"):
+        if key in form:
+            raw[key] = form[key].splitlines()
+    comfort_lines: list[int] = []  # line number of each entry: blank lines aren't entries
+    if "comfort_things" in form:
+        raw["comfort_things"] = []
+        for lineno, line in enumerate(form["comfort_things"].splitlines(), 1):
+            if line.strip():
+                thing, _, what = line.partition(":")
+                raw["comfort_things"].append({"name": thing, "what": what})
+                comfort_lines.append(lineno)
     for key, v in raw.items():
         try:
             values[key] = SPECS[key].parse(v)
         except (SettingsError, ValueError, TypeError) as e:
-            errors.append(f"{SETTINGS_LABELS.get(key, key)}: {e}")
+            message = str(e)
+            if key == "comfort_things":
+                message = re.sub(r"^entry (\d+)",
+                                 lambda m: f"entry {comfort_lines[int(m[1]) - 1]}", message)
+            errors.append(f"{SETTINGS_LABELS.get(key, key)}: {message}")
     return values, errors

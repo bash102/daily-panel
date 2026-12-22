@@ -46,7 +46,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 button.danger{background:transparent;border-color:var(--bad);color:var(--bad)}
 form.inline{display:inline}
 label{display:block;margin:8px 0 2px;font-weight:600}
-input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
 background:var(--card);color:var(--fg);width:100%;max-width:360px}
 input[type=checkbox]{width:auto}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 120px}
@@ -75,6 +75,18 @@ JS = r"""
   tick();setInterval(tick,30000);
   document.addEventListener("submit",function(ev){var f=ev.target;
     var msg=f.getAttribute("data-confirm");if(msg&&!window.confirm(msg))ev.preventDefault();});
+  var locate=document.getElementById("use-location");
+  if(locate)locate.addEventListener("click",function(){
+    var msg=document.getElementById("use-location-msg");
+    function fail(){msg.textContent="Couldn't get your location. You can type it in instead.";}
+    msg.textContent="";
+    if(!navigator.geolocation){fail();return;}
+    navigator.geolocation.getCurrentPosition(function(p){
+      document.getElementById("lat").value=p.coords.latitude.toFixed(3);
+      document.getElementById("lon").value=p.coords.longitude.toFixed(3);
+      if(!document.getElementById("ln").value.trim())msg.textContent="Now type the town's name.";
+    },fail,{timeout:10000});
+  });
 })();
 """
 
@@ -369,6 +381,15 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <label for="ln">Name</label><input id="ln" name="location_name" value="{{ f.location_name }}" maxlength="100">
 <div class="row"><div><label for="lat">Latitude</label><input id="lat" name="location_lat" value="{{ f.location_lat }}" inputmode="decimal"></div>
 <div><label for="lon">Longitude</label><input id="lon" name="location_lon" value="{{ f.location_lon }}" inputmode="decimal"></div></div>
+<p><button type="button" id="use-location">Use my location</button> <span id="use-location-msg" role="status" class="small muted"></span></p>
+<h2>{{ child_name }}'s world</h2>
+<p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude, and names in stories are sent to OpenAI to be spoken.</p>
+<label for="care">Caregivers (one name per line)</label><textarea id="care" name="caregivers" rows="4">
+{{ f.caregivers }}</textarea>
+<label for="comfort">Comfort things (one per line, as Name: what it is)</label><textarea id="comfort" name="comfort_things" rows="4">
+{{ f.comfort_things }}</textarea>
+<label for="places">Places (one per line)</label><textarea id="places" name="places" rows="5">
+{{ f.places }}</textarea>
 <h2>Box</h2>
 <label for="cn">Child's name (used in stories, on the phone line and here)</label><input id="cn" name="child_name" value="{{ f.child_name }}" maxlength="30" required>
 <p class="small muted">Stories that are already made keep the old name. New recordings can take up to a day.</p>
