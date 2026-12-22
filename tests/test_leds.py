@@ -1,7 +1,9 @@
+from types import SimpleNamespace
+
 import pytest
 
 from zozobox.config import Btn, LedConfig
-from zozobox.hw.pi import mode2_value
+from zozobox.hw.pi import Pca9685LedBackend, mode2_value
 from zozobox.leds import DUTY_MAX, FakeLedBackend, LedController, LedState, level_for, to_duty
 
 CFG = LedConfig()
@@ -143,3 +145,10 @@ def test_a_dead_led_driver_does_not_flood_the_log(caplog):
     be.fail_next = 0
     c.render()
     assert all(be.duty.values())  # it kept trying
+
+
+@pytest.mark.parametrize("mode1,asleep", [(0x20, False), (0x11, True)])
+def test_a_chip_that_lost_power_is_asleep(mode1, asleep):
+    b = Pca9685LedBackend.__new__(Pca9685LedBackend)
+    b._pca = SimpleNamespace(mode1_reg=mode1)
+    assert b.asleep() is asleep

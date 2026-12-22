@@ -284,12 +284,11 @@ class App:
         """Periodic housekeeping from the main loop: buttons, LEDs and printer
         re-init."""
         for name, backend in self.retrying.items():
+            backend.check()
             if not backend.available and backend.ensure():
                 self.health[name] = "ok"
                 log.warning("%s: hardware is up now", name)
                 self._event("hw_recovered", {"component": name, "attempts": backend.attempts})
-                if name == "leds" and self.leds is not None:
-                    self.leds.invalidate()
         if self.printer_supervisor is not None and not self.printer_supervisor.available:
             if self.printer_supervisor.ensure():
                 self.health["printer"] = "ok"

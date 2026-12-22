@@ -70,13 +70,34 @@ class FakeLedBackend:
         self.duty: dict[int, int] = {}
         self.writes = 0
         self.fail_next = 0  # simulate I2C errors
+        self.fail_after = 0
         self.closed = False
+        self.sleeping = False
+        self.setups = 0
+
+    def _transfer(self):
+        self.fail_after -= 1
+        if self.fail_next or self.fail_after == 0:
+            self.fail_next = max(self.fail_next - 1, 0)
+            raise OSError(121, "Remote I/O error")
+
+    def lose_power(self):
+        self.duty.clear()
+        self.sleeping = True
+
+    def asleep(self):
+        self._transfer()
+        return self.sleeping
+
+    def setup(self):
+        self._transfer()
+        self.sleeping = False
+        self.setups += 1
 
     def set_duty(self, channel, duty):
-        if self.fail_next:
-            self.fail_next -= 1
-            raise OSError(121, "Remote I/O error")
-        self.duty[channel] = duty
+        self._transfer()
+        if not self.sleeping:
+            self.duty[channel] = duty
         self.writes += 1
 
     def close(self):
@@ -119,12 +140,6 @@ class LedController:
     def get(self, button: Btn) -> LedState:
         with self._lock:
             return self._state[button][0]
-
-    def invalidate(self) -> None:
-        """Forget what was written, so the next render rewrites every channel
-        (after the LED driver came back)."""
-        with self._lock:
-            self._written = {b: None for b in self.cfg.channels}
 
     def render(self) -> None:
         t = self.clock()
