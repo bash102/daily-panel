@@ -106,26 +106,24 @@ def all_printed(eng: "Engine") -> bool:
 
 def build_print(eng: "Engine", btn: Btn) -> Experience:
     store = eng.store
-    item = store.daily.print_item
+    # Skip cards with no content today (not generated yet, or waiting for
+    # approval): a press plays the next card that can print. Mood always can.
+    item, content = store.daily.print_item, None
+    while item != "mood" and (content := _content_for(eng, item)) is None:
+        log.info("print: skipping %s (no content today)", item)
+        item = store.daily.advance_rotation()
     day = store.box_day()
     # A job for this item still printing from an abandoned run counts as printed.
     already = store.daily.printed_today(item) or eng.print_in_flight(item)
     will_print = not already
-    content = None
     steps: list[Step]
     if item == "mood":
         steps = mood_steps(eng, will_print)
     else:
-        content = _content_for(eng, item)
-        if content is None:
-            log.info("print: no %s content today", item)
-            steps = [PlayStep(phrase="print_not_ready")]
-            will_print = False
-        else:
-            store.content.mark_served(content.id)
-            steps = {"letter": letter_steps, "weather": weather_steps,
-                     "coloring": coloring_steps}[item](eng, content, will_print)
-    if already and (item == "mood" or content is not None):
+        store.content.mark_served(content.id)
+        steps = {"letter": letter_steps, "weather": weather_steps,
+                 "coloring": coloring_steps}[item](eng, content, will_print)
+    if already:
         # Audio-only replay of an item already printed today.
         steps.append(CallStep(_maybe_all_printed, name="all_printed?"))
 

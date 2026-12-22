@@ -67,7 +67,7 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 - An item whose print job is still running from an abandoned run counts as printed: the next Print press replays its audio only.
 - The print happens only as the final step, so it needs every earlier step to have completed.
 - An item already printed today plays its audio only. If every item that can print today (content present, plus mood) has printed, it adds `all_printed_today`.
-- A missing or unservable item plays `print_not_ready` and the rotation moves on.
+- A press skips items with no servable content today (not generated yet, or waiting for approval) and plays the next item that can print; mood always can.
 - Printer failure (`PrinterError` or any render or print exception): the item is not marked printed, an `error` event `print_failed` is logged, `printer_sleepy` plays, and nothing is archived.
 
 **Per item:**
