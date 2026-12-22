@@ -51,8 +51,8 @@ def normalize_number(s: str) -> str:
         elif len(n) == 11 and n.startswith("1"):
             n = "+" + n
     # A mistyped US number would silently turn that caller away.
-    short_or_long_us = n.startswith("+1") and len(n) != 12
-    if not _E164.fullmatch(n) or short_or_long_us or n in _HIDDEN:
+    bad_us = n.startswith("+1") and (len(n) != 12 or n[2] in "01")
+    if not _E164.fullmatch(n) or bad_us or n in _HIDDEN:
         raise ValueError("not a phone number we can use")
     return n
 
