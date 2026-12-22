@@ -146,7 +146,7 @@ class App:
         return backend
 
     def _retry_failed(self, name: str, backend: Any) -> None:
-        err = backend.last_error or "unknown"  # already logged by the backend
+        err = backend.last_error or "unknown"
         self.health[name] = f"failed: {err} (retrying)"
         self._event(EventType.ERROR, {"kind": HW_INIT_FAILED, "component": name,
                                       "error": err[:300]})
