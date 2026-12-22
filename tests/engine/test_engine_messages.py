@@ -845,6 +845,23 @@ def test_chord_drops_a_pending_request(box):
     assert not box.eng.busy
 
 
+def test_chord_stops_the_sound_before_it_writes(box, monkeypatch):
+    """A locked database must not keep the story playing."""
+    box.add_story(1)
+    box.press(Role.STORY)
+    box.request_message()
+    order = []
+    for obj, name in ((box.audio, "stop_all"), (box.store.requests, "drop_pending"),
+                      (box.store.events, "append")):
+        def spy(*a, _real=getattr(obj, name), _name=name, **kw):
+            order.append((_name, box.eng.busy))
+            return _real(*a, **kw)
+        monkeypatch.setattr(obj, name, spy)
+    box.chord()
+    assert order == [("stop_all", False), ("drop_pending", False), ("append", False)]
+    assert status(box) == "dropped_stale" and box.events("parent_chord")
+
+
 def test_chord_works_when_the_request_cannot_be_dropped(box):
     def broken():
         raise RuntimeError("disk full")

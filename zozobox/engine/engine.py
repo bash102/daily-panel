@@ -396,8 +396,6 @@ class Engine:
     def _on_chord(self, ev: ParentChord) -> None:
         log.info("parent chord")
         self._red_waiting = False
-        self.log_event("parent_chord", {})
-        self._drop_requests()  # no invite while the box shuts down
         if self.current is not None:
             self._cancel(self.current, "parent_chord")
         try:
@@ -405,6 +403,10 @@ class Engine:
         except Exception:
             log.exception("stop_all failed")
         self._refresh_leds()
+        # Written last: a locked database must not delay the stop. Requests only
+        # start from tick(), which waits for the lock held here.
+        self._drop_requests()  # no invite while the box shuts down
+        self.log_event("parent_chord", {})
         if self.on_parent_chord is not None:
             try:
                 self._chord_thread = self.on_parent_chord(ev)
