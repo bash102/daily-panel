@@ -421,7 +421,8 @@ def build_soundboard(eng: "Engine", btn: Btn) -> Experience | None:
 
 def _clip_steps(eng: "Engine") -> list[Step]:
     """A random clip, then the animal's name when the clip is named after one
-    (cow.wav -> the phrase animal_cow)."""
+    (cow.wav -> the phrase animal_cow). Starter clips (cow-<id>.wav) already
+    say it themselves."""
     clip = eng.pick_clip()
     if clip is None:
         return []

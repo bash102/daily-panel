@@ -105,7 +105,7 @@ Every take's audio is kept under `media/mood/…` and queued in the outbox. Mood
 - A silent or empty take is deleted, and a `recording` event is logged with `saved: false`. The previous message stays.
 - Otherwise the take is saved as the new `Slot.CHILD_USER` (superseding the old one), queued in the outbox, and a `recording` event is logged with `saved: true`.
 
-**Soundboard:** a random clip, never one of the last `min(recent_clips, n-1)` played. After a clip named after an animal (`cow.wav`), the phrase with its name (`animal_cow`, "That's a cow!") plays, if it is approved. The next press drops a name that has not finished.
+**Soundboard:** a random clip, never one of the last `min(recent_clips, n-1)` played. After an imported clip named after an animal (`cow.wav`), the phrase with its name (`animal_cow`, "That's a cow!") plays, if it is approved. The computer-voice starter clips already say the animal. The next press drops a name that has not finished.
 
 **Story:** `content.current_for_today('story')`, `mark_served` at start. It plays the chunks in order. When finished, and at least one chunk was audible (played fully or until skipped; not every playback failed): `mark_completed` + `daily.mark_story_heard`. With no story, or no playable chunk: `no_story_yet`. Replays are unlimited.
 

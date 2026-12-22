@@ -49,9 +49,9 @@ def test_an_animal_sound_is_followed_by_its_name(make_box):
     assert not box.eng.busy
 
 
-def test_a_sound_without_a_name_or_an_unapproved_name_plays_alone(make_box):
-    box = make_box(clip_names=["robot", "cow"], missing_phrases=["animal_cow"])
-    for _ in range(2):
+def test_other_sounds_and_unapproved_names_play_alone(make_box):
+    box = make_box(clip_names=["robot", "duck-1a2b3c4d", "cow"], missing_phrases=["animal_cow"])
+    for _ in range(3):
         box.press(Role.SOUNDBOARD)
         box.finish_audio()
         assert not box.eng.busy
