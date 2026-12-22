@@ -33,25 +33,30 @@ class LedState(str, Enum):
     PULSE_FAST = "pulse_fast"
 
 
-def level_for(state: LedState, t: float, since: float, cfg: LedConfig, peak: float = 1.0) -> float:
-    """Perceived brightness 0..1 for a state at time t (state set at `since`).
-    A pulse goes from dim up to `peak` and back."""
+def _clip(x: float) -> float:
+    return min(max(x, 0.0), 1.0)
+
+
+def level_for(state: LedState, t: float, since: float, cfg: LedConfig, trim: float = 1.0) -> float:
+    """Perceived brightness 0..1 for a state at time t (state set at `since`)."""
+    # Limits apply before the wave, so that a pulse of a colour trimmed above 1
+    # turns back at full brightness and doesn't stay there for a while.
+    dim, full = (_clip(_clip(level) * _clip(cfg.max_brightness) * trim)
+                 for level in (cfg.dim_level, 1.0))
     if state is LedState.OFF:
         return 0.0
     if state is LedState.DIM:
-        return cfg.dim_level
+        return dim
     if state is LedState.BRIGHT:
-        return 1.0
+        return full
     period = {LedState.PULSE_NEW: cfg.new_pulse_s, LedState.PULSE_SLOW: cfg.slow_pulse_s,
               LedState.PULSE_FAST: cfg.fast_pulse_s}[state]
     # Starts at dim and rises, so a state change never jumps abruptly to full.
     wave = 0.5 - 0.5 * math.cos(2 * math.pi * (t - since) / period)
-    return cfg.dim_level + (peak - cfg.dim_level) * wave
+    return dim + (full - dim) * wave
 
 
-def to_duty(level: float, cfg: LedConfig, trim: float = 1.0) -> int:
-    level = min(max(level, 0.0), 1.0) * min(max(cfg.max_brightness, 0.0), 1.0)
-    level = min(level * max(trim, 0.0), 1.0)
+def to_duty(level: float, cfg: LedConfig) -> int:
     return round((level ** cfg.gamma) * DUTY_MAX)
 
 
@@ -124,13 +129,10 @@ class LedController:
     def render(self) -> None:
         t = self.clock()
         with self._lock:
-            targets = {}
-            for b, (s, since) in self._state.items():
-                trim = self.cfg.trim.get(b, 1.0)
-                # A trim above 1 reaches full brightness below level 1. Pulses turn
-                # back there; going on to 1 would hold them at full for a while.
-                peak = 1.0 / max(trim * min(self.cfg.max_brightness, 1.0), 1.0)
-                targets[b] = to_duty(level_for(s, t, since, self.cfg, peak), self.cfg, trim)
+            targets = {
+                b: to_duty(level_for(s, t, since, self.cfg, self.cfg.trim.get(b, 1.0)), self.cfg)
+                for b, (s, since) in self._state.items()
+            }
         for b, duty in targets.items():
             if self._written[b] == duty:
                 continue

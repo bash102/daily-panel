@@ -7,10 +7,10 @@ from zozobox.leds import DUTY_MAX, FakeLedBackend, LedController, LedState, leve
 CFG = LedConfig()
 
 
-def ctl(t0=0.0):
-    t = [t0]
+def ctl(cfg=CFG):
+    t = [0.0]
     be = FakeLedBackend()
-    c = LedController(CFG, be, clock=lambda: t[0], start_thread=False)
+    c = LedController(cfg, be, clock=lambda: t[0], start_thread=False)
     return c, be, t
 
 
@@ -34,9 +34,7 @@ def test_pulse_starts_dim_peaks_mid_period(state, period):
 def test_a_pulse_rises_smoothly_to_full_for_every_trim(trim, max_brightness):
     """Trimmed above 1, a colour is at full before the wave is: the pulse turns back there."""
     cfg = LedConfig(dim_level=0.25, max_brightness=max_brightness, trim={Btn.RED: trim})
-    t = [0.0]
-    be = FakeLedBackend()
-    c = LedController(cfg, be, clock=lambda: t[0], start_thread=False)
+    c, be, t = ctl(cfg)
     c.set(Btn.RED, LedState.PULSE_NEW)
     duty = []
     for i in range(21):
@@ -44,15 +42,20 @@ def test_a_pulse_rises_smoothly_to_full_for_every_trim(trim, max_brightness):
         c.render()
         duty.append(be.duty[cfg.channels[Btn.RED]])
     assert duty == sorted(set(duty))
-    assert duty[-1] == to_duty(1, cfg, trim)
+    assert duty[-1] == to_duty(min(trim * max_brightness, 1), cfg)
 
 
-def test_duty_gamma_and_clamp():
+def test_duty_gamma():
     assert to_duty(0, CFG) == 0
     assert to_duty(1, CFG) == DUTY_MAX
-    assert to_duty(2, CFG) == DUTY_MAX
     assert 0 < to_duty(0.5, CFG) < DUTY_MAX // 2  # gamma pulls mid-levels down
-    assert to_duty(1, CFG, trim=0.5) < DUTY_MAX
+
+
+def test_levels_are_scaled_and_clamped():
+    assert level_for(LedState.BRIGHT, 0, 0, CFG, trim=0.5) == 0.5
+    assert level_for(LedState.BRIGHT, 0, 0, CFG, trim=2) == 1
+    assert level_for(LedState.BRIGHT, 0, 0, CFG, trim=-1) == 0
+    assert level_for(LedState.DIM, 0, 0, LedConfig(dim_level=0.2, max_brightness=0.5)) == 0.1
 
 
 def test_starts_off_and_writes_all_channels():
