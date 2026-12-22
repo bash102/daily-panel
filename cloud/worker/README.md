@@ -79,7 +79,7 @@ npm run migrate:remote
 npm run deploy
 ```
 
-Update the box in the same sitting: a box from before the rename cannot import messages recorded by the new worker. The full order, with the box backup and the way back, is in [docs/DEPLOY.md](../../docs/DEPLOY.md), "Changing over to the generic names". The names still accepted are listed in [docs/SYNC.md](../../docs/SYNC.md), "Old names".
+For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.md, "Changing over to the generic names"](../../docs/DEPLOY.md#changing-over-to-the-generic-names).
 
 ## Behavior notes
 

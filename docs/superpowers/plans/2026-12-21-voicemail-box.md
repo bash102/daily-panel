@@ -66,6 +66,7 @@
   - PUT `control/config.json` with a `phone_line`, then `GET /api/config` returns it exactly. Without one, `phone_line` is `null` in the response (the key is present).
   - 422 for: 21 callers, a number not matching `^\+[1-9]\d{6,14}$`, duplicate numbers, an unlisted `reply_contact`.
   - `effectiveLine`: null or empty callers gives the secret's number; an empty secret gives no callers.
+  - The old path `/api/grandma/messages` still returns keys under `recordings/grandma/`, and they still download, now that rows have the caller fields.
   - `findCaller`: matches with and without `+1`; `""`, `"anonymous"` and `"+266696687"` match nobody.
 - [ ] **Step 2: Run them.** Expected: fail.
 - [ ] **Step 3: Write the migration and code**
@@ -85,6 +86,8 @@ CREATE TABLE rejected_calls (
 );
 CREATE INDEX rejected_called ON rejected_calls(called_at);
 ```
+
+  Keep the old-path key handling in `api.ts` (marked `// old name: remove with the PIN code`) when the rows gain the caller fields: without it an old box skips new messages for good.
 
 - [ ] **Step 4: Run `npm test && npm run typecheck`.** Expected: pass.
 - [ ] **Step 5: Commit** `feat(worker): caller list in config`
@@ -109,7 +112,7 @@ CREATE INDEX rejected_called ON rejected_calls(called_at);
   - Cron: the text goes to the reply contact's number. With `reply_contact: null`, the message is published, nobody is texted, and setting a reply contact afterwards still sends nothing for it.
   - `rejected_calls` rows older than 90 days are pruned; the API returns newer ones and needs the box token.
 - [ ] **Step 2: Run them.** Expected: fail.
-- [ ] **Step 3: Implement.** Look up the caller in `handleVoice` before anything else. `/twilio/menu` finds the caller from the signed `From` field and re-checks `replyContact`. The recording callback has no `From`, so it reads the caller from `calls` by `CallSid`. With no reply contact at publish time, set `sms_attempts` to `MAX_SMS_ATTEMPTS`.
+- [ ] **Step 3: Implement.** Look up the caller in `handleVoice` before anything else. `/twilio/menu` finds the caller from the signed `From` field and re-checks `replyContact`. The recording callback has no `From`, so it reads the caller from `calls` by `CallSid`. With no reply contact at publish time, set `sms_attempts` to `MAX_SMS_ATTEMPTS`. Keep Task 2's old-path key handling in `api.ts` and its tests.
 - [ ] **Step 4: Run `npm test && npm run typecheck`.** Expected: pass.
 - [ ] **Step 5: Commit** `feat(worker): only listed callers, per-caller messages`
 
@@ -125,7 +128,7 @@ CREATE INDEX rejected_called ON rejected_calls(called_at);
 
 - [ ] **Step 1: Write failing tests**
   - Changing the list queues one config upload; an unchanged pass queues none.
-  - Re-push: the worker reports a different `phone_line`, so config is queued again; not while a config upload is already pending; not when the worker's response has no `phone_line` key (an older worker would otherwise be sent it on every pass).
+  - Re-push: the worker reports a config that differs from the box's in any field (`child_name` included, not only `phone_line`), so config is queued again; not while a config upload is already pending; not when the worker's response has no `phone_line` key (that is an older worker, which would otherwise be sent it on every pass).
   - An empty list and the worker's `null` count as equal.
   - Imported messages carry the caller fields; rows without them import with `None`.
   - Rejected calls become one event each, including when the same call is returned twice; a 404 from an older worker is ignored without failing the pass.
@@ -181,7 +184,7 @@ def next_message(messages, cursor):
   - `phrases_missing` lists a new caller's phrase, so the existing supervisor check voices it. Renaming a caller lists the new name. Two callers with the same name share one phrase.
   - Only the name is sent to the voice service: no recorded request contains the phone number.
 - [ ] **Step 2: Run them.** Expected: fail.
-- [ ] **Step 3: Implement** one `phrase_texts(store) -> dict[str, str]` in `pipeline.py`, used by both `bootstrap_phrases` and `phrases_missing`. Remove `say_hi_grandma` and its variant from the phrase lists.
+- [ ] **Step 3: Implement** one `phrase_texts(store) -> dict[str, str]` in `pipeline.py`, used by both `bootstrap_phrases` and `phrases_missing`. Remove `say_hi_grandma` and its variant from the phrase lists. A new caller's name clip can wait up to 12 hours: it is voiced by the bootstrap job, which runs at most once every 12 hours.
 - [ ] **Step 4: Run the full box suite.** Expected: pass.
 - [ ] **Step 5: Commit** `feat(content): voice the callers' names`
 

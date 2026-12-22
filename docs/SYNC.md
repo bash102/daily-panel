@@ -47,14 +47,14 @@ The box and the worker used to name these after people. Nothing already stored i
 | Old | New | Still accepted |
 |---|---|---|
 | `recordings/zozo/` | `recordings/child_user/` | read, written and announced in a "new" command |
-| `recordings/grandma/` | `recordings/allowed_callers/` | read only; the box still imports these keys |
+| `recordings/grandma/` | `recordings/allowed_callers/` | read only; the box still imports these keys. When nothing is stored under the old key, the worker serves the same key under the new prefix |
 | `control/zozo/<rec_id>.json`, `<rec_id>-withhold.json` | `control/child_user/...` | applied by the worker; a queued withhold is still sent first and shown as pending |
 | `GET /api/zozo/messages` | `GET /api/child_user/messages` | same response |
-| `GET /api/grandma/messages` | `GET /api/allowed_callers/messages` | same response |
+| `GET /api/grandma/messages` | `GET /api/allowed_callers/messages` | same rows, but keys under the new prefix are returned with the old one |
 | `grandma_since`, `grandma_imported`, `grandma_skipped`, `grandma_failures` in `sync_state.json` | `caller_*` | read; the new names win |
 | worker secrets `GRANDMA_NUMBER`, `GRANDMA_PIN` | `REPLY_CONTACT_NUMBER`, `CALLER_PIN` | used when the new one is unset |
 
-The compatibility is one way. A box from before the rename does not accept `recordings/allowed_callers/` keys, so update the box together with the worker (docs/DEPLOY.md, "Changing over to the generic names").
+A box from before the rename refuses `recordings/allowed_callers/` keys and would skip those messages for good. That is why the worker answers its old path with old keys and serves the audio under them: the old box imports messages the new worker recorded. The other way round, a new box keeps the child's recordings and their commands queued until an old worker is updated. Update the worker first all the same, in the order given in docs/DEPLOY.md, "Changing over to the generic names".
 
 ## Endpoints
 

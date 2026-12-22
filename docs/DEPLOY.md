@@ -51,7 +51,7 @@ On a 1 GB Pi 3 the box alone is capped at `memory_max = "450M"`. That figure is 
 Before you start:
 
 - **OS:** `raspberryfly` runs Debian 13 arm64. If it is plain Debian rather than Raspberry Pi OS, `host-setup.sh` creates what is missing: the GPIO and I2C groups and udev rules, I2C in `config.txt`, and the `lgpio` build fallback (below).
-- **Time zone:** set the Pi's time zone to the box's (`sudo timedatectl set-timezone America/New_York`). The nightly run uses it (or set `ZOZOBOX_TZ` in the env file). Quiet hours, the box day and the grandma review window use the box's own **Time zone setting on the dashboard** (step 8), which you set to the same zone.
+- **Time zone:** set the Pi's time zone to the box's (`sudo timedatectl set-timezone America/New_York`). The nightly run uses it (or set `ZOZOBOX_TZ` in the env file). Quiet hours, the box day and the review window for the child's messages use the box's own **Time zone setting on the dashboard** (step 8), which you set to the same zone.
 - **Clock:** `timedatectl` should show `System clock synchronized: yes`. The Pi 3 has no RTC. Plain Debian has no `fake-hwclock`; `systemd-timesyncd` saves the time in `/var/lib/systemd/timesync/clock` and restores it at boot, so after a power cut the clock starts at the last saved time until NTP syncs (Raspberry Pi OS also has `fake-hwclock`). Make sure an NTP client runs (`systemd-timesyncd` or `chrony`): the supervisor holds the nightly run, its catch-up and the bootstrap until the clock is synchronized.
 - **Ports:** the box uses `127.0.0.1:8791` and serves the dashboard on tailnet port `8792`. On the pi-ops Pi, `8000`/`8443` (dsdigest) and `8787`/`8788` (emporia-data) are already taken; `443` is the public Funnel for `/hooks` and is never used for apps.
 
@@ -287,13 +287,15 @@ zbox zozobox.content bootstrap        # phrases, evergreen, soundboard pack
 
 ## Changing over to the generic names
 
-This applies once, to a box and worker from before the code stopped naming people. **Merging deploys the Pi, so migrate and deploy the worker before the merge.** The old worker cannot use the renamed D1 tables, and a box from before the rename cannot import messages recorded by the new worker: it skips them after three tries, for good. So keep the box's unit stopped from the backup until it runs the new code. Pick a quiet time.
+This applies once, to a box and worker from before the code stopped naming people. **Merging deploys the Pi, so migrate and deploy the worker before the merge.** The old worker cannot use the renamed D1 tables. The old box works with the old and the new worker, so no message is lost on the way. The box is stopped only to make a safe backup, and it stays stopped until it runs the new code so that the backup is complete. Pick a quiet time.
 
-1. **On the Pi**, stop the box and back up its data. Stopping it also makes the copy of the SQLite database safe.
+1. **On the Pi**, stop the box and back up its data. The SQLite database is only safe to copy while the box is stopped.
    ```bash
    sudo systemctl stop app-zozobox
-   cp -a ~/.local/share/zozobox ~/zozobox-backup-before-rename
+   cp -a ~/.local/share/zozobox ~/zozobox-backup-$(date +%Y%m%d-%H%M%S)
+   ls -d ~/zozobox-backup-*
    ```
+   Write down the name of the newest folder. Rolling back needs it.
 2. **On the computer you deploy the worker from**, check out the branch of the pull request (not `main`), then:
    ```bash
    cd cloud/worker
@@ -308,14 +310,18 @@ This applies once, to a box and worker from before the code stopped naming peopl
       curl -s -o /dev/null -w "$p %{http_code}\n" -H "Authorization: Bearer $ZOZOBOX_BOX_TOKEN" "$ZOZOBOX_CLOUD_URL/api/$p"
     done)
    ```
+   **If any of them is not `200`, do not merge.** Start the box again with `sudo systemctl start app-zozobox`: it still works with the old or the new worker. Fix the worker first (if `migrate:remote` worked but `deploy` failed, calls fail until `npm run deploy` succeeds). Once it is fixed and all three print `200`, repeat step 1 for a fresh backup, then go on to step 4.
 4. **Merge the pull request.** Then on the Pi:
    ```bash
    git-deploy sync daily-panel
    git-deploy status daily-panel
-   git -C ~/apps/daily-panel log --oneline -1   # the merge
-   sudo systemctl start app-zozobox             # does nothing if the deploy already started it
+   git -C ~/apps/daily-panel log --oneline -1
    ```
-5. **Check the box.** `journalctl -u app-zozobox -n 50` shows `store: migrated schema` and no errors, and `journalctl -u app-zozobox -g '^sync:' -n 20` shows a clean pass. On the dashboard the old messages are still listed. Call the line, leave a message, and check that the Grandma-La button lights and plays it.
+   The last line must be the merge. If it isn't, or the status shows blocked or paused, stop and fix that first (see the table under [Operating](#operating)). Otherwise start the box. This does nothing if the deploy already started it:
+   ```bash
+   sudo systemctl start app-zozobox
+   ```
+5. **Check the box.** `journalctl -u app-zozobox -g 'migrated schema' -n 5` shows `store: migrated schema`, and `journalctl -u app-zozobox -g '^sync:' -n 20` shows a clean pass. On the dashboard the old messages are still listed. Call the line, leave a message, and check that the Grandma-La button lights and plays it.
 
 A `box.toml` that still says `red = "grandma"` keeps working; `"messages"` is the new name.
 
@@ -324,20 +330,32 @@ A `box.toml` that still says `red = "grandma"` keeps working; `"messages"` is th
 ```bash
 npx wrangler secret put REPLY_CONTACT_NUMBER   # prompts for <+1XXXXXXXXXX>
 npx wrangler secret put CALLER_PIN             # prompts for <4-digit PIN>
+```
+
+Call the line and check that the PIN works. Only then delete the old ones:
+
+```bash
 npx wrangler secret delete GRANDMA_NUMBER
 npx wrangler secret delete GRANDMA_PIN
 ```
 
-Then call the line to check the PIN.
-
 **Rolling the box back.** The old code refuses the migrated database, so restoring the backup is part of going back:
 
-1. `sudo systemctl stop app-zozobox`
-2. Restore the data, keeping the migrated copy aside: `mv ~/.local/share/zozobox ~/zozobox-after-rename && cp -a ~/zozobox-backup-before-rename ~/.local/share/zozobox`. If `box.toml` was changed to `"messages"`, change it back to `"grandma"`.
+1. Stop the box: `sudo systemctl stop app-zozobox`
+2. Restore the data, keeping the migrated copy aside. Put the folder name from step 1 of the changeover in the first line:
+   ```bash
+   backup=~/zozobox-backup-YYYYMMDD-HHMMSS
+   test -d "$backup" &&
+     mv ~/.local/share/zozobox ~/zozobox-migrated-$(date +%Y%m%d-%H%M%S) &&
+     cp -a "$backup" ~/.local/share/zozobox && echo restored
+   ```
+   If it does not print `restored`, stop and check the folder name. If `box.toml` was changed to `"messages"`, change it back to `"grandma"`.
 3. Revert the merge on `main`. Do this after the restore: the revert deploys and starts the box.
-4. `git-deploy sync daily-panel`, then `sudo systemctl start app-zozobox`.
+4. On the Pi, run the three commands of step 4 above. The last line must now be the revert: the new code would migrate the restored data again. Then run `sudo systemctl start app-zozobox`.
 
-The new worker stays: the migrations are not undone, and it still accepts the old box's paths and keys. The old box cannot import messages the new worker recorded, though, and anything saved on the box after the backup is only in `~/zozobox-after-rename`.
+The new worker stays: the migrations are not undone, and it still accepts the old box's paths and keys. The old box imports the messages the new worker recorded, including those left since the backup.
+
+**Restoring the backup undoes what parents did on the dashboard since then**: settings, approvals and withheld or deleted messages. A caller message that was withheld or purged after the backup becomes playable again, so withhold it again. Anything else saved on the box after the backup is only in the `~/zozobox-migrated-...` folder.
 
 ## Moving from the old standalone install
 
