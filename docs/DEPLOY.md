@@ -291,11 +291,11 @@ This applies once, to a box and worker from before the code stopped naming peopl
 
 1. **On the Pi**, stop the box and back up its data. The SQLite database is only safe to copy while the box is stopped.
    ```bash
-   sudo systemctl stop app-zozobox
-   cp -a ~/.local/share/zozobox ~/zozobox-backup-$(date +%Y%m%d-%H%M%S)
-   ls -d ~/zozobox-backup-*
+   backup=~/zozobox-backup-$(date +%Y%m%d-%H%M%S)
+   sudo systemctl stop app-zozobox &&
+     cp -a ~/.local/share/zozobox "$backup" && echo "backup complete: $backup"
    ```
-   Write down the name of the newest folder. Rolling back needs it.
+   **If it does not print `backup complete`, stop here**: the backup is missing or partial (a full SD card, for example). Write down the folder name. Rolling back needs it.
 2. **On the computer you deploy the worker from**, check out the branch of the pull request (not `main`), then:
    ```bash
    cd cloud/worker
@@ -325,7 +325,7 @@ This applies once, to a box and worker from before the code stopped naming peopl
 
 A `box.toml` that still says `red = "grandma"` keeps working; `"messages"` is the new name.
 
-**Secrets can be renamed later.** The new worker uses `GRANDMA_NUMBER` and `GRANDMA_PIN` while `REPLY_CONTACT_NUMBER` and `CALLER_PIN` are unset, and the new ones win when both are set. When convenient, from `cloud/worker`:
+**Secrets can be renamed later.** The new worker uses `GRANDMA_NUMBER` and `GRANDMA_PIN` while `REPLY_CONTACT_NUMBER` and `CALLER_PIN` are unset, and the new ones win when both are set. When convenient, on the computer you deploy the worker from, in `cloud/worker`:
 
 ```bash
 npx wrangler secret put REPLY_CONTACT_NUMBER   # prompts for <+1XXXXXXXXXX>
@@ -349,13 +349,13 @@ npx wrangler secret delete GRANDMA_PIN
      mv ~/.local/share/zozobox ~/zozobox-migrated-$(date +%Y%m%d-%H%M%S) &&
      cp -a "$backup" ~/.local/share/zozobox && echo restored
    ```
-   If it does not print `restored`, stop and check the folder name. If `box.toml` was changed to `"messages"`, change it back to `"grandma"`.
+   If it does not print `restored`, stop: do not start the box or revert the merge yet. Check the folder name and the free space (`df -h ~`). Nothing is lost: the good data is still in the backup folder, and the migrated copy, if it was moved, is in `~/zozobox-migrated-...`. If `box.toml` was changed to `"messages"`, change it back to `"grandma"`.
 3. Revert the merge on `main`. Do this after the restore: the revert deploys and starts the box.
 4. On the Pi, run the three commands of step 4 above. The last line must now be the revert: the new code would migrate the restored data again. Then run `sudo systemctl start app-zozobox`.
 
 The new worker stays: the migrations are not undone, and it still accepts the old box's paths and keys. The old box imports the messages the new worker recorded, including those left since the backup.
 
-**Restoring the backup undoes what parents did on the dashboard since then**: settings, approvals and withheld or deleted messages. A caller message that was withheld or purged after the backup becomes playable again, so withhold it again. Anything else saved on the box after the backup is only in the `~/zozobox-migrated-...` folder.
+**Restoring the backup undoes what parents did on the dashboard since then**: settings, approvals and withheld or deleted messages. A caller message that was withheld or purged after the backup becomes playable again, so withhold it again. The worker keeps the quiet hours, time zone and review delay it was last sent, because the box does not notice that its own went back. If you changed one of them since the backup, change it to something else on the dashboard, wait a minute, then set it to what you want. Anything else saved on the box after the backup is only in the `~/zozobox-migrated-...` folder.
 
 ## Moving from the old standalone install
 
