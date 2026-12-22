@@ -237,7 +237,8 @@ export async function handleRecorded(d: Deps, p: URLSearchParams): Promise<Respo
  * recordingStatusCallback: queue the ingest, then try it right away. It has no
  * From, so the caller comes from the call as it was let in. The list is not
  * checked again: <Record> is only sent to a listed caller, and the one message
- * it takes is kept under their id even if they are removed meanwhile.
+ * it takes is kept under their id even if they are removed meanwhile. Calls the
+ * old worker let in are the exception: see identifyOldCall.
  */
 export async function handleRecordingStatus(d: Deps, p: URLSearchParams): Promise<Response> {
   const sid = p.get("RecordingSid") ?? "";
@@ -271,6 +272,25 @@ export async function handleRecordingStatus(d: Deps, p: URLSearchParams): Promis
 }
 
 /**
+ * The worker from before the caller list let in anyone with the PIN and did not
+ * save who they were. Look the number up now, and reject the recording unless
+ * it is listed. Throws when the list cannot be read, so the ingest is retried.
+ */
+async function identifyOldCall(d: Deps, row: IngestRow): Promise<IngestRow> {
+  const sid = row.recording_sid;
+  const cfg = await d.repo.getConfig({ strictLine: true });
+  // A recording it had already queued has no number either; the call does.
+  const from = row.caller ?? (await d.repo.authedCall(row.call_sid ?? "", ""))?.caller ?? "";
+  const who = findCaller(effectiveLine(cfg, d.settings.replyContactNumber), from);
+  if (!who) {
+    await d.repo.updateIngest(sid, "rejected", iso(d.now()));
+    return { ...row, status: "rejected" };
+  }
+  await d.repo.setIngestCaller(sid, from, who);
+  return { ...row, caller_id: who.id, caller: from, caller_name: who.name };
+}
+
+/**
  * Copy one Twilio recording into R2 + D1, then delete Twilio's copy.
  * Resumable: 'pending' -> 'stored' -> 'done'. Failures are retried by the cron
  * up to MAX_INGEST_ATTEMPTS. Never throws.
@@ -278,9 +298,10 @@ export async function handleRecordingStatus(d: Deps, p: URLSearchParams): Promis
 export async function ingestRecording(d: Deps, row: IngestRow): Promise<void> {
   const sid = row.recording_sid;
   try {
+    if (row.status === "pending" && row.caller_id === null) row = await identifyOldCall(d, row);
     if (row.status === "rejected") {
       await d.twilio.deleteRecording(sid);
-      await d.repo.updateIngest(sid, "done", iso(d.now()), { error: "rejected: call not authenticated" });
+      await d.repo.updateIngest(sid, "done", iso(d.now()), { error: "rejected: call not let in" });
       return;
     }
     if (row.status === "pending") {

@@ -367,6 +367,8 @@ describe("PIN lockout", () => {
     w = makeWorld(undefined, { requirePin: true, callerPin: "" });
     expect(await text("/twilio/pin", { ...CALL, Digits: "" + "" })).toContain("four digit code");
     expect(await text("/twilio/pin", { ...CALL, Digits: "0000" })).toContain("try again");
+    w = makeWorld(undefined, { requirePin: true, callerPin: "12" });
+    expect(await text("/twilio/pin", { ...CALL, Digits: "12" })).toContain("try again");
   });
 });
 
@@ -612,6 +614,66 @@ describe("recording ingest", () => {
     expect(await text("/twilio/menu", { ...AVA_CALL, Digits: "2" })).toBe(HANGUP);
     await send("/twilio/recording-status", status());
     expect(await w.deps.repo.callerMessagesSince(null, 10)).toMatchObject([{ id: SID, caller_id: "ava" }]);
+  });
+
+  describe("a call the old worker let in, saved without who it was", () => {
+    const oldCall = (from: string) =>
+      w.db.raw.prepare("INSERT INTO calls(call_sid, caller, authed_at) VALUES (?, ?, ?)").run(CALL.CallSid, from, w.clock.now().toISOString());
+    const ava = { caller_id: "ava", caller: AVA.number, caller_name: "Ava's mom" };
+    const breakList = () => w.db.raw.exec("UPDATE config SET phone_line = '{broken'");
+
+    it("keeps a listed caller's recording under their id, even if the list changes before a retry", async () => {
+      await saveLine([GRANDMA, AVA]);
+      oldCall(AVA.number);
+      w.twilio.failFetch = true;
+      await send("/twilio/recording-status", status());
+      await saveLine([GRANDMA]);
+      w.twilio.failFetch = false;
+      await runCron(w.deps);
+      expect(await w.deps.repo.getIngest(SID)).toMatchObject({ status: "done", ...ava });
+      expect(await w.deps.repo.callerMessagesSince(null, 10)).toMatchObject([{ id: SID, ...ava }]);
+    });
+
+    it("only deletes an unlisted caller's recording, and stays rejected while Twilio is down", async () => {
+      await saveLine([GRANDMA, AVA]);
+      oldCall("+15557778888");
+      const deleteRecording = vi.spyOn(w.twilio, "deleteRecording").mockRejectedValueOnce(new Error("twilio down"));
+      await send("/twilio/recording-status", status());
+      expect((await w.deps.repo.getIngest(SID))?.status).toBe("rejected");
+      await runCron(w.deps);
+      expect(deleteRecording).toHaveBeenCalledTimes(2);
+      expect(w.twilio.deleted).toEqual([SID]);
+      expect(w.twilio.fetched).toEqual([]);
+      expect(w.r2.objects.size).toBe(0);
+      expect(await w.deps.repo.callerMessagesSince(null, 10)).toEqual([]);
+    });
+
+    it("waits, storing and deleting nothing, while the list cannot be read", async () => {
+      await saveLine([GRANDMA, AVA]);
+      oldCall(AVA.number);
+      breakList();
+      await send("/twilio/recording-status", status());
+      expect(await w.deps.repo.getIngest(SID)).toMatchObject({ status: "pending", attempts: 1 });
+      expect(w.twilio.fetched).toEqual([]);
+      expect(w.twilio.deleted).toEqual([]);
+      await saveLine([GRANDMA, AVA]);
+      await runCron(w.deps);
+      expect(await w.deps.repo.callerMessagesSince(null, 10)).toMatchObject([{ id: SID, ...ava }]);
+    });
+
+    it.each([
+      ["listed", AVA.number, [ava]],
+      ["unlisted", "+15557778888", []],
+    ])("checks a recording the old worker had already queued: %s", async (_, from, kept) => {
+      await saveLine([GRANDMA, AVA]);
+      oldCall(from);
+      w.db.raw
+        .prepare("INSERT INTO twilio_ingest(recording_sid, recording_url, call_sid, recorded_at, status, updated_at) VALUES (?, 'https://x', ?, ?, 'pending', '')")
+        .run(SID, CALL.CallSid, w.clock.now().toISOString());
+      await runCron(w.deps);
+      expect(await w.deps.repo.callerMessagesSince(null, 10)).toMatchObject(kept);
+      expect(w.twilio.deleted).toEqual([SID]);
+    });
   });
 
   it("ignores non-completed statuses and bad sids", async () => {

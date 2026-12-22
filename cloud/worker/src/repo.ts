@@ -365,6 +365,13 @@ export class Repo {
       .run();
   }
 
+  async setIngestCaller(sid: string, from: string, who: Caller): Promise<void> {
+    await this.db
+      .prepare("UPDATE twilio_ingest SET caller_id = ?, caller = ?, caller_name = ? WHERE recording_sid = ?")
+      .bind(who.id, from, who.name, sid)
+      .run();
+  }
+
   async ingestsToRetry(maxAttempts: number): Promise<IngestRow[]> {
     const r = await this.db
       .prepare(
@@ -419,6 +426,7 @@ export class Repo {
       .run();
   }
 
+  /** Calls let in by the worker from before the caller list have no caller_id. */
   async authedCall(callSid: string, notBefore: string): Promise<CallRow | null> {
     if (!callSid) return null;
     return this.db

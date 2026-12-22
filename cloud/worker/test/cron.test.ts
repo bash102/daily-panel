@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { replyContactSmsBody, runCron } from "../src/cron";
 import type { PhoneLine } from "../src/phoneLine";
 import { DEFAULT_CONFIG } from "../src/time";
@@ -153,9 +153,11 @@ describe("publishing", () => {
 
     it("publishes without a reply contact and never texts about it, even once one is set", async () => {
       await save({ callers, reply_contact: null });
+      const warn = vi.spyOn(w.deps.log, "warn");
       await newMessage("m1", "2026-11-25T15:00:00.000Z");
       w.clock.set("2026-11-25T16:00:00.000Z");
       expect((await runCron(w.deps)).published).toEqual(["m1"]);
+      expect(warn).not.toHaveBeenCalled(); // a valid choice
       await save({ callers, reply_contact: "gran" });
       w.clock.advance(5 * 60_000);
       expect((await runCron(w.deps)).texted).toEqual([]);
