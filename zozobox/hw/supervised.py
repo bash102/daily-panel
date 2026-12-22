@@ -123,10 +123,9 @@ class RetryingLedBackend(_Retrying):
         kw.setdefault("name", "leds")
         super().__init__(factory, **kw)
         self._duty: dict[int, int] = {}
-        self._restored = True
+        self._restored = False
 
     def _attach(self, inner: Any) -> None:
-        self._restored = False
         try:
             for channel, duty in self._duty.items():
                 inner.set_duty(channel, duty)
