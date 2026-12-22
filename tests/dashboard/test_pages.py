@@ -1142,14 +1142,26 @@ def test_phone_line_shows_saved_callers_and_a_button_for_more(dash, client):
         t = client.get("/settings").text
         rows, _ = _phone_rows(t)
         assert len(rows) == shown and rows[saved:] == [EMPTY] * (shown - saved)
-        blank = re.search(r'<template id="caller-row" data-max="20">(.*?)</template>', t, re.S)[1]
-        assert 'name="reply_contact" value="__N__"' in blank
-        assert ('id="add-caller"' in t) == more
+        blank = re.search(r'<template id="caller-row" data-max="20">(.*?)</template>', t, re.S)
+        assert ('id="add-caller"' in t) == bool(blank) == more
+        assert not more or 'name="reply_contact" value="__N__"' in blank[1]  # __N__: row number
         # Without JavaScript the button can't work, so there is one empty row instead.
         spare = re.search(r"<noscript>\s*<fieldset>(.*?)</noscript>", t, re.S)
         assert bool(spare) == more
         if more:
             assert f'name="reply_contact" value="{shown + 1}"' in spare[1]
+
+
+def test_phone_line_form_is_not_refilled_by_the_browser(client):
+    """After Back, Chrome restores radio buttons by their order. The added rows are gone by
+    then, so the choice of an added row would land on Nobody."""
+    assert re.search(rf'<form [^>]*action="{PHONE}"[^>]* autocomplete="off"',
+                     client.get("/settings").text)
+
+
+def test_hidden_beats_the_display_of_buttons(client):
+    """The script hides the button at 20 callers."""
+    assert "[hidden]{display:none!important}" in client.get("/static/style.css").text
 
 
 @pytest.mark.parametrize("rows,messages", [
@@ -1298,8 +1310,8 @@ def test_phone_line_needs_login_and_csrf(dash, client):
 def test_phone_line_card_explains_itself(dash, client):
     t = client.get("/settings").text
     assert EMPTY_LIST_WARNING in t and FALLBACK in t
-    assert ("To remove someone, clear both the name and the number. Their messages stop playing "
-            "but stay in the archive.") in t
+    assert ("To remove someone, clear both the name and the number, then save. Their "
+            "messages stop playing but stay in the archive.") in t
     assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
             "phone service. They are used to recognize callers, greet them by name and text "
             "whoever hears Zozo's messages. Names also go to OpenAI to be spoken. Nothing from "
