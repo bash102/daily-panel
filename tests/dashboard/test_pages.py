@@ -1051,6 +1051,8 @@ def _save_line(dash, *callers, reply=None):
 def _phone_rows(t):
     """What a browser would send back: (id, name, number) of each row, and the chosen position
     (None: no choice yet)."""
+    t = re.sub(r"<(template|noscript)\b.*?</\1>", "", t, flags=re.S)
+
     def values(name):
         tags = re.findall(rf'<input[^>]*name="{name}"[^>]*>', t)
         return [html.unescape(re.search(r'value="([^"]*)"', tag)[1]) for tag in tags]
@@ -1108,7 +1110,7 @@ def test_phone_line_add_callers(dash, client):
     assert len({c.id for c in line.callers}) == 2
     assert line.caller(line.reply_contact).name == "Grandma-La"
     rows, reply = _phone_rows(client.get("/settings").text)
-    assert rows == [*map(_row, line.callers), EMPTY, EMPTY, EMPTY] and reply == "2"
+    assert rows == [*map(_row, line.callers)] and reply == "2"
 
 
 def test_phone_line_rename_change_number_and_remove(dash, client):
@@ -1133,11 +1135,21 @@ def test_phone_line_ids_come_only_from_the_saved_list(dash, client):
     assert not {"ava1", "default", "made_up"} & set(ids[1:])
 
 
-def test_phone_line_offers_three_empty_rows_up_to_twenty(dash, client):
-    for saved, shown in ((0, 3), (17, 20), (19, 20), (20, 20)):
+def test_phone_line_shows_saved_callers_and_a_button_for_more(dash, client):
+    """An empty row shows only when there is nothing else; the button adds the rest."""
+    for saved, shown, more in ((0, 1, True), (1, 1, True), (19, 19, True), (20, 20, False)):
         _save_line(dash, *(Caller(f"c{i}", f"Caller {i}", f"+1555200{i:04}") for i in range(saved)))
-        rows, _ = _phone_rows(client.get("/settings").text)
+        t = client.get("/settings").text
+        rows, _ = _phone_rows(t)
         assert len(rows) == shown and rows[saved:] == [EMPTY] * (shown - saved)
+        blank = re.search(r'<template id="caller-row" data-max="20">(.*?)</template>', t, re.S)[1]
+        assert 'name="reply_contact" value="__N__"' in blank
+        assert ('id="add-caller"' in t) == more
+        # Without JavaScript the button can't work, so there is one empty row instead.
+        spare = re.search(r"<noscript>\s*<fieldset>(.*?)</noscript>", t, re.S)
+        assert bool(spare) == more
+        if more:
+            assert f'name="reply_contact" value="{shown + 1}"' in spare[1]
 
 
 @pytest.mark.parametrize("rows,messages", [
@@ -1175,14 +1187,14 @@ def test_phone_line_refuses_an_incomplete_form(dash, client, broken):
     _save_line(dash, AVA, LA, reply="la1")
     t = _phone_error(client, dash, {**_phone(_row(AVA), ("", "Ben", "5553456789")), **broken},
                      "the form arrived incomplete, so nothing was saved. Please try again")
-    assert _phone_rows(t) == ([_row(AVA), _row(LA), EMPTY, EMPTY, EMPTY], "2")
+    assert _phone_rows(t) == ([_row(AVA), _row(LA)], "2")
 
 
 @pytest.mark.parametrize("reply", [[], "99", "x"])
 def test_phone_line_needs_a_choice_of_who_hears_the_messages(dash, client, reply):
     rows, chosen = _phone_rows(client.get("/settings").text)
     assert chosen is None
-    rows[1] = ("", "Ben", "5553456789")
+    rows.append(("", "Ben", "5553456789"))
     t = _phone_error(client, dash, _phone(*rows, reply=reply),
                      "choose who hears Zozo's messages, or Nobody")
     assert _phone_rows(t) == (rows, None)
@@ -1236,7 +1248,7 @@ def test_phone_line_outdated_tab(dash, client, number):
     assert r.status_code == 400 and dash.store.settings.phone_line == before
     assert ("Phone line: the list was changed in another tab or on another device, so nothing "
             "was saved. The current list is shown below") in r.text
-    assert _phone_rows(r.text) == ([_row(AVA), _row(LA), EMPTY, EMPTY, EMPTY], "2")
+    assert _phone_rows(r.text) == ([_row(AVA), _row(LA)], "2")
 
 
 def test_phone_line_event_and_message_only_when_changed(dash, client):
