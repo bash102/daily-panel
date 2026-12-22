@@ -20,7 +20,7 @@ from ..store import Kind, PRINT_ROTATION, Slot
 from ..store.events import EventType
 from ..store.recordings import next_message
 from .experience import Experience
-from .sources import RECOGNIZED_MOODS, MoodResult
+from .sources import PHRASES, RECOGNIZED_MOODS, MoodResult
 from .steps import CallStep, ClassifyStep, PauseStep, PlayStep, PrintStep, RecordStep, Step
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -411,26 +411,31 @@ def _discard(path) -> None:
 
 
 def build_soundboard(eng: "Engine", btn: Btn) -> Experience | None:
-    step = _clip_step(eng)
-    if step is None:
+    steps = _clip_steps(eng)
+    if not steps:
         log.warning("soundboard: no clips")
         return None
-    return Experience("soundboard", [step], button=btn, role=Role.SOUNDBOARD,
+    return Experience("soundboard", steps, button=btn, role=Role.SOUNDBOARD,
                       on_same_press=_soundboard_next)
 
 
-def _clip_step(eng: "Engine") -> PlayStep | None:
+def _clip_steps(eng: "Engine") -> list[Step]:
+    """A random clip, then the animal's name when the clip is named after one
+    (cow.wav -> the phrase animal_cow)."""
     clip = eng.pick_clip()
     if clip is None:
-        return None
-    return PlayStep(clip, label=f"clip:{clip.name}")
+        return []
+    steps: list[Step] = [PlayStep(clip, label=f"clip:{clip.name}")]
+    if (name := f"animal_{clip.stem}") in PHRASES:
+        steps.append(PlayStep(phrase=name))
+    return steps
 
 
 def _soundboard_next(eng: "Engine", exp: Experience) -> None:
-    step = _clip_step(eng)
+    steps = _clip_steps(eng)
     exp.skip_current(eng)
-    if step is not None:
-        exp.insert_next([step])
+    del exp.steps[exp.index + 1:]
+    exp.add(steps)
 
 
 # ------------------------------------------------------------------ story ---

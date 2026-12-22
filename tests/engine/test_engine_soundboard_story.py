@@ -1,5 +1,7 @@
 """Soundboard (SPEC 2.3) and Story (SPEC 2.4)."""
 
+import pytest
+
 from zozobox.config import Role
 from zozobox.leds import LedState
 from zozobox.store import Kind
@@ -35,6 +37,41 @@ def test_soundboard_with_one_clip_repeats_it(make_box):
     box.press(Role.SOUNDBOARD)
     box.press(Role.SOUNDBOARD)
     assert box.playing() == ["clip0"]
+
+
+def test_an_animal_sound_is_followed_by_its_name(make_box):
+    box = make_box(clip_names=["cow"])
+    box.press(Role.SOUNDBOARD)
+    assert box.playing() == ["cow"]
+    box.finish_audio()
+    assert box.playing() == ["animal_cow"]
+    box.finish_audio()
+    assert not box.eng.busy
+
+
+def test_a_sound_without_a_name_or_an_unapproved_name_plays_alone(make_box):
+    box = make_box(clip_names=["robot", "cow"], missing_phrases=["animal_cow"])
+    for _ in range(2):
+        box.press(Role.SOUNDBOARD)
+        box.finish_audio()
+        assert not box.eng.busy
+
+
+@pytest.mark.parametrize("during_the_name", [False, True])
+def test_the_next_press_drops_the_name(make_box, during_the_name):
+    box = make_box(clip_names=["cow", "duck"])
+    box.press(Role.SOUNDBOARD)
+    first = box.playing()[0]
+    if during_the_name:
+        box.finish_audio()
+        assert box.playing() == [f"animal_{first}"]
+    other = {"cow": "duck", "duck": "cow"}[first]
+    box.press(Role.SOUNDBOARD)
+    assert box.playing() == [other]
+    box.finish_audio()
+    assert box.playing() == [f"animal_{other}"]
+    box.finish_audio()
+    assert not box.eng.busy
 
 
 def test_soundboard_without_clips_does_nothing(make_box):
