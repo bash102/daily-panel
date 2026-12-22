@@ -1,6 +1,6 @@
 # Voicemail box: messages from family and friends
 
-Date: 2026-12-21. Status: draft for the owner's approval. A builder check was run; its questions are answered below.
+Date: 2026-12-21. Status: approved by the owner 2026-12-21. A builder check was run; its questions are answered below.
 
 ## Why
 
