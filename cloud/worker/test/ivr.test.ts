@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { handleRequest } from "../src/app";
 import { parseNumberList } from "../src/deps";
 import { verifyMediaToken } from "../src/mediaToken";
+import { DEFAULT_CONFIG } from "../src/time";
 import { makeWorld, TEST_SETTINGS, type World } from "./fakes";
 import { CALL, SID, twilioPost } from "./helpers";
 
@@ -148,6 +149,45 @@ describe("call flow", () => {
     expect(xml).toContain("<Hangup/>");
     const empty = await text("/twilio/recorded", { ...CALL, RecordingDuration: "0", RecordingSid: SID });
     expect(empty).toContain("didn't hear anything");
+  });
+});
+
+describe("the child's name", () => {
+  /** Everything a caller can hear, in order. */
+  async function spoken(): Promise<string[]> {
+    const xml = [
+      await text("/twilio/voice", CALL),
+      await login(),
+      await text("/twilio/menu", { ...CALL, Digits: "1" }),
+    ];
+    const now = "2026-11-25T14:00:00.000Z";
+    await w.deps.repo.registerChildMessage({ rec_id: "m", media_key: "recordings/child_user/2026/11/25/b.wav", recorded_at: now, duration_s: 3 }, now);
+    await w.deps.repo.markChildPublished("m", now);
+    xml.push(
+      await text("/twilio/menu", { ...CALL, Digits: "1" }),
+      await text("/twilio/menu", { ...CALL, Digits: "2" }),
+      await text("/twilio/recorded", { ...CALL, RecordingDuration: "4" }),
+    );
+    return xml.flatMap((x) => [...x.matchAll(/<Say[^>]*>([^<]*)<\/Say>/g)].map((m) => m[1]!));
+  }
+  const lines = (name: string) => [
+    `Hello! This is ${name}'s phone line. Please enter your four digit code.`,
+    `To hear ${name}'s message, press 1. To record a message for ${name}, press 2.`,
+    `There's no message from ${name} yet. Please check back soon!`,
+    `Here's ${name}!`,
+    `After the beep, say your message for ${name}. Press the pound key when you're done.`,
+    `Thank you! ${name} will hear your message soon. Goodbye!`,
+  ];
+
+  it("is Zozo until the box sends another one", async () => {
+    expect(await spoken()).toEqual(expect.arrayContaining(lines("Zozo")));
+  });
+
+  it("comes from the config and is escaped", async () => {
+    await w.deps.repo.setConfig({ ...DEFAULT_CONFIG, child_name: "Ada <&>" }, "2026-11-25T00:00:00.000Z");
+    const said = await spoken();
+    expect(said).toEqual(expect.arrayContaining(lines("Ada &lt;&amp;&gt;")));
+    expect(said.join()).not.toContain("Zozo");
   });
 });
 

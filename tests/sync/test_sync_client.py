@@ -39,6 +39,7 @@ def test_first_pass_pushes_config(client, cloud):
         "quiet_hours": {"start": "19:00", "end": "07:00"},
         "timezone": "America/New_York",
         "review_delay_s": 3600,
+        "child_name": "Zozo",
     }
     assert cloud.puts() == [CONFIG_KEY]
     req = cloud.requests[0]
@@ -56,6 +57,8 @@ def test_config_pushed_again_only_when_it_changes(client, cloud, store):
     assert rep.config_queued
     assert cloud.config["quiet_hours"] == {"start": "20:00", "end": "06:30"}
     assert cloud.config["review_delay_s"] == 1800
+    store.settings.child_name = "Ada"
+    assert client.run_once().config_queued and cloud.config["child_name"] == "Ada"
     store.settings.location = {"name": "Home", "lat": 1.0, "lon": 2.0}  # not part of the cloud config
     assert not client.run_once().config_queued
 

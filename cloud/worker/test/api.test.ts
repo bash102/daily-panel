@@ -124,7 +124,7 @@ describe("control commands", () => {
   };
 
   it("config is validated, stored in R2 and applied", async () => {
-    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "Europe/Berlin", review_delay_s: 1800 };
+    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "Europe/Berlin", review_delay_s: 1800, child_name: "Zoë" };
     const r = await putJson("control/config.json", cfg);
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ ok: true, applied: true, result: "config" });
@@ -132,6 +132,25 @@ describe("control commands", () => {
     expect(await w.deps.repo.getConfig()).toEqual(cfg);
     const g = await call(apiRequest("GET", "/api/config"));
     expect(await g.json()).toEqual(cfg);
+  });
+
+  it("config from an older box has no child_name: Zozo", async () => {
+    const old = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800 };
+    expect((await putJson("control/config.json", old)).status).toBe(200);
+    expect((await w.deps.repo.getConfig()).child_name).toBe("Zozo");
+  });
+
+  it("child_name is limited like on the box: 1 to 30 characters, trimmed, no control characters", async () => {
+    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800 };
+    for (const bad of [null, 5, {}, "", "  ", "x".repeat(31), "A\nB", "A\u007fB", "A\u2028B"]) {
+      expect((await putJson("control/config.json", { ...cfg, child_name: bad })).status, JSON.stringify(bad)).toBe(422);
+    }
+    expect(w.r2.objects.size).toBe(0);
+    const ducks = "🦆".repeat(30); // counted in characters, as Python does
+    for (const [sent, kept] of [[" Ada ", "Ada"], [ducks, ducks]]) {
+      expect((await putJson("control/config.json", { ...cfg, child_name: sent })).status).toBe(200);
+      expect((await w.deps.repo.getConfig()).child_name).toBe(kept);
+    }
   });
 
   it("bad config is refused with 422 and not stored", async () => {

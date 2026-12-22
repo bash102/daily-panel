@@ -74,25 +74,26 @@ export class Repo {
   // -- config -----------------------------------------------------------------
   async getConfig(): Promise<BoxConfig> {
     const r = await this.db
-      .prepare("SELECT quiet_start, quiet_end, timezone, review_delay_s FROM config WHERE id = 1")
-      .first<{ quiet_start: string; quiet_end: string; timezone: string; review_delay_s: number }>();
+      .prepare("SELECT quiet_start, quiet_end, timezone, review_delay_s, child_name FROM config WHERE id = 1")
+      .first<{ quiet_start: string; quiet_end: string; timezone: string; review_delay_s: number; child_name: string | null }>();
     if (!r) return { ...DEFAULT_CONFIG, quiet_hours: { ...DEFAULT_CONFIG.quiet_hours } };
     return {
       quiet_hours: { start: r.quiet_start, end: r.quiet_end },
       timezone: r.timezone,
       review_delay_s: Number(r.review_delay_s),
+      child_name: r.child_name ?? DEFAULT_CONFIG.child_name,
     };
   }
 
   async setConfig(cfg: BoxConfig, now: string): Promise<void> {
     await this.db
       .prepare(
-        "INSERT INTO config(id, quiet_start, quiet_end, timezone, review_delay_s, updated_at) " +
-          "VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET quiet_start = excluded.quiet_start, " +
+        "INSERT INTO config(id, quiet_start, quiet_end, timezone, review_delay_s, child_name, updated_at) " +
+          "VALUES (1, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET quiet_start = excluded.quiet_start, " +
           "quiet_end = excluded.quiet_end, timezone = excluded.timezone, " +
-          "review_delay_s = excluded.review_delay_s, updated_at = excluded.updated_at",
+          "review_delay_s = excluded.review_delay_s, child_name = excluded.child_name, updated_at = excluded.updated_at",
       )
-      .bind(cfg.quiet_hours.start, cfg.quiet_hours.end, cfg.timezone, cfg.review_delay_s, now)
+      .bind(cfg.quiet_hours.start, cfg.quiet_hours.end, cfg.timezone, cfg.review_delay_s, cfg.child_name, now)
       .run();
   }
 

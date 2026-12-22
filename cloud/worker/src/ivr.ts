@@ -39,20 +39,25 @@ function pinGather(d: Deps, prompt: string): string {
   );
 }
 
+/** Read per request: the box can change it at any time. */
+async function childName(d: Deps): Promise<string> {
+  return (await d.repo.getConfig()).child_name;
+}
+
 function goodbyeLocked(d: Deps): Response {
   return twimlResponse(
     twiml(say("Sorry, this line isn't available right now. Please try again later. Goodbye.", d.settings.voice), hangup()),
   );
 }
 
-export function menuTwiml(d: Deps, intro?: string, repeat = false): string {
+export function menuTwiml(d: Deps, child: string, intro?: string, repeat = false): string {
   const v = d.settings.voice;
   const verbs: string[] = [];
   if (intro) verbs.push(say(intro, v));
   verbs.push(
     gather(
       { input: "dtmf", numDigits: 1, timeout: 8, action: "/twilio/menu", method: "POST" },
-      say("To hear Zozo's message, press 1. To record a message for Zozo, press 2.", v),
+      say(`To hear ${child}'s message, press 1. To record a message for ${child}, press 2.`, v),
     ),
   );
   if (repeat) verbs.push(say("Thank you for calling. Goodbye!", v), hangup());
@@ -66,7 +71,8 @@ export async function handleVoice(d: Deps, p: URLSearchParams): Promise<Response
     d.log.info(`ivr: locked-out call from ${maskCaller(caller)}`);
     return goodbyeLocked(d);
   }
-  return twimlResponse(pinGather(d, "Hello! This is Zozo's phone line. Please enter your four digit code."));
+  const child = await childName(d);
+  return twimlResponse(pinGather(d, `Hello! This is ${child}'s phone line. Please enter your four digit code.`));
 }
 
 export async function handlePin(d: Deps, p: URLSearchParams): Promise<Response> {
@@ -80,7 +86,7 @@ export async function handlePin(d: Deps, p: URLSearchParams): Promise<Response> 
   const result = await d.pin.check(caller, digits);
   if (result === "ok") {
     await d.repo.markCallAuthed(callSid, caller, iso(d.now()));
-    return twimlResponse(menuTwiml(d, "Hi Grandma-La! Welcome."));
+    return twimlResponse(menuTwiml(d, await childName(d), "Hi Grandma-La! Welcome."));
   }
   if (result === "retry") {
     return twimlResponse(pinGather(d, "Hmm, that code didn't work. Please try again."));
@@ -101,11 +107,12 @@ export async function handleMenu(d: Deps, p: URLSearchParams, url: URL): Promise
     d.log.warn("ivr: menu request from a call that did not enter the PIN");
     return twimlResponse(twiml(hangup()));
   }
+  const child = await childName(d);
   const digit = p.get("Digits") ?? "";
   if (digit === "1") {
     const msg = await d.repo.latestPublishedChildMessage();
     if (!msg || !msg.media_key) {
-      return twimlResponse(menuTwiml(d, "There's no message from Zozo yet. Please check back soon!"));
+      return twimlResponse(menuTwiml(d, child, `There's no message from ${child} yet. Please check back soon!`));
     }
     const token = await signMediaToken(
       msg.media_key,
@@ -114,7 +121,7 @@ export async function handleMenu(d: Deps, p: URLSearchParams, url: URL): Promise
     );
     return twimlResponse(
       twiml(
-        say("Here's Zozo!", v),
+        say(`Here's ${child}!`, v),
         play(`${base(d)}/media/${token}`),
         pause(1),
         redirect("/twilio/menu"),
@@ -124,7 +131,7 @@ export async function handleMenu(d: Deps, p: URLSearchParams, url: URL): Promise
   if (digit === "2") {
     return twimlResponse(
       twiml(
-        say("After the beep, say your message for Zozo. Press the pound key when you're done.", v),
+        say(`After the beep, say your message for ${child}. Press the pound key when you're done.`, v),
         record({
           maxLength: MAX_RECORD_S,
           finishOnKey: "#",
@@ -142,18 +149,19 @@ export async function handleMenu(d: Deps, p: URLSearchParams, url: URL): Promise
     );
   }
   const again = url.searchParams.get("again") === "1" && !digit;
-  return twimlResponse(menuTwiml(d, digit ? "Sorry, I didn't get that." : undefined, again));
+  return twimlResponse(menuTwiml(d, child, digit ? "Sorry, I didn't get that." : undefined, again));
 }
 
 export async function handleRecorded(d: Deps, p: URLSearchParams): Promise<Response> {
   const v = d.settings.voice;
   if (!(await requireAuthed(d, p))) return twimlResponse(twiml(hangup()));
+  const child = await childName(d);
   const dur = Number(p.get("RecordingDuration") ?? "0");
   if (!(dur > 0)) {
-    return twimlResponse(menuTwiml(d, "I didn't hear anything."));
+    return twimlResponse(menuTwiml(d, child, "I didn't hear anything."));
   }
   return twimlResponse(
-    twiml(say("Thank you! Zozo will hear your message soon. Goodbye!", v), hangup()),
+    twiml(say(`Thank you! ${child} will hear your message soon. Goodbye!`, v), hangup()),
   );
 }
 

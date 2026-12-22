@@ -25,7 +25,7 @@ describe("publishing", () => {
     const r = await runCron(w.deps);
     expect(r.published).toEqual(["m1"]);
     expect(r.texted).toEqual(["m1"]);
-    expect(w.twilio.sms).toEqual([{ to: TEST_SETTINGS.replyContactNumber, body: replyContactSmsBody(TEST_SETTINGS.fromNumber) }]);
+    expect(w.twilio.sms).toEqual([{ to: TEST_SETTINGS.replyContactNumber, body: replyContactSmsBody(TEST_SETTINGS.fromNumber, "Zozo") }]);
     expect(w.twilio.sms[0]!.body).toBe("New message from Zozo! Call +15550001111 to listen.");
 
     w.clock.advance(5 * 60_000);
@@ -49,13 +49,14 @@ describe("publishing", () => {
 
   it("follows the configured timezone and delay", async () => {
     await w.deps.repo.setConfig(
-      { quiet_hours: { start: "19:00", end: "07:00" }, timezone: "Europe/Berlin", review_delay_s: 600 },
+      { quiet_hours: { start: "19:00", end: "07:00" }, timezone: "Europe/Berlin", review_delay_s: 600, child_name: "Ada" },
       "2026-11-25T00:00:00.000Z",
     );
     // 15:00Z = 16:00 Berlin; +10 min
     await newMessage("m1", "2026-11-25T15:00:00.000Z");
     w.clock.set("2026-11-25T15:10:00.000Z");
     expect((await runCron(w.deps)).published).toEqual(["m1"]);
+    expect(w.twilio.sms[0]!.body).toBe("New message from Ada! Call +15550001111 to listen.");
     // 17:55Z = 18:55 Berlin -> 5 min before quiet, 5 min after 07:00 -> 06:05Z
     await newMessage("m2", "2026-11-25T17:55:00.000Z", "recordings/child_user/2026/11/25/b.wav");
     w.clock.set("2026-11-26T06:04:00.000Z");

@@ -27,7 +27,7 @@ from typing import Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 
 from ..store import RecStatus, Slot, Store, StoreError
-from ..store.settings import APPROVAL_PERIOD_DAYS, SPECS, SettingsError
+from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
 from ..sync.client import enqueue_withhold
 from . import queries as Q
 from .auth import (
@@ -61,11 +61,12 @@ NAV = [
 ]
 
 # Flash messages are chosen by code so nothing user-supplied is reflected.
+# "{child}" stands for the child's name.
 FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
     "rejected": ("Rejected. It won't be served.", False),
     "withheld_child": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
-    "withheld_caller": ("Withheld. Zozo won't hear this message.", False),
+    "withheld_caller": ("Withheld. {child} won't hear this message.", False),
     "withheld": ("Withheld.", False),
     "purged": ("Purged permanently from the box.", False),
     "purge_confirm": (f"Not purged: type {CONFIRM_WORD} to confirm.", True),
@@ -323,14 +324,16 @@ def create_app(
     def render(request: Request, name: str, status: int = 200, **ctx: Any) -> HTMLResponse:
         s = load_session(request)
         code = request.query_params.get("msg")
+        child_name = Q.safe(lambda: store.settings.child_name, DEFAULT_CHILD_NAME, "settings")
         if "flash" not in ctx and code in FLASH:
-            ctx["flash"], ctx["flash_bad"] = FLASH[code]
+            text, ctx["flash_bad"] = FLASH[code]
+            ctx["flash"] = text.format(child=child_name)
         nav_pending = 0
         if s.auth:
             nav_pending = Q.safe(lambda: len(Q.pending_approvals(store)), 0, "approvals")
         html = env.get_template(name).render(
             csrf=s.csrf, authed=s.auth, nav=NAV, active=ctx.pop("active", None),
-            nav_pending=nav_pending, **ctx,
+            nav_pending=nav_pending, child_name=child_name, **ctx,
         )
         return HTMLResponse(html, status_code=status)
 
@@ -666,6 +669,7 @@ def create_app(
             "spend_cap_usd": f"{s.spend_cap_usd:g}",
             "review_delay_min": f"{s.review_delay_s / 60:g}",
             "approval_required_until": until.isoformat() if until else "",
+            "child_name": s.child_name,
         }
 
     def render_settings(request: Request, form: dict[str, Any], errors: list[str],
@@ -801,7 +805,7 @@ SETTINGS_LABELS = {
     "quiet_hours": "Quiet hours", "timezone": "Time zone", "day_start": "Day start",
     "location": "Weather location", "rec_cap_s": "Recording cap", "volume": "Volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
-    "approval_required_until": "Approval required until",
+    "approval_required_until": "Approval required until", "child_name": "Child's name",
 }
 
 
@@ -832,6 +836,7 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         "timezone": g("timezone"),
         "day_start": g("day_start"),
         "approval_required_until": g("approval_required_until") or None,
+        "child_name": g("child_name"),
     }
     for key, field, label in (("rec_cap_s", "rec_cap_s", "Recording cap"),
                               ("volume", "volume", "Volume"),

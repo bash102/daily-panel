@@ -16,8 +16,8 @@ export interface CronReport {
   ingestsRetried: number;
 }
 
-export function replyContactSmsBody(fromNumber: string): string {
-  return `New message from Zozo! Call ${fromNumber} to listen.`;
+export function replyContactSmsBody(fromNumber: string, child: string): string {
+  return `New message from ${child}! Call ${fromNumber} to listen.`;
 }
 
 export async function publishDue(d: Deps, report: CronReport): Promise<void> {
@@ -52,9 +52,10 @@ export async function sendReplyContactTexts(d: Deps, report: CronReport): Promis
     d.log.warn("cron: REPLY_CONTACT_NUMBER not set; not texting");
     return;
   }
+  const { child_name } = await d.repo.getConfig();
   for (const m of await d.repo.childMessagesNeedingSms(MAX_SMS_ATTEMPTS)) {
     try {
-      await d.twilio.sendSms(d.settings.replyContactNumber, replyContactSmsBody(d.settings.fromNumber));
+      await d.twilio.sendSms(d.settings.replyContactNumber, replyContactSmsBody(d.settings.fromNumber, child_name));
       await d.repo.markSmsSent(m.rec_id, iso(d.now()));
       report.texted.push(m.rec_id);
     } catch (e) {

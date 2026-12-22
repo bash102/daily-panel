@@ -172,3 +172,14 @@ def test_box_day_across_dst(store):
     # 2026-03-08 US DST starts at 02:00. 06:00 local is still the boundary.
     assert store.box_day(local(2026, 3, 8, 5, 30)) == date(2026, 3, 7)
     assert store.box_day(local(2026, 3, 8, 6, 30)) == date(2026, 3, 8)
+
+
+def test_child_name(store):
+    assert store.settings.child_name == "Zozo"
+    for raw, saved in (("  Ada ", "Ada"), ("Zoë 🦆/Ann", "Zoë 🦆/Ann"), ("x" * 30, "x" * 30)):
+        store.settings.child_name = raw
+        assert store.settings.child_name == saved
+    for bad in ("", "   ", "x" * 31, "A\nB", "A\tB", "A\x7fB", "A\u2028B", "A\ud800", None, 5):
+        with pytest.raises(SettingsError):
+            store.settings.child_name = bad
+    assert store.settings.child_name == "x" * 30

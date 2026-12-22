@@ -229,3 +229,11 @@ def test_from_store_deadline_fits_engine_timeout(store):
     assert clf.deadline_s < EngineSettings().classify_timeout_s
     assert clf.transcriber.max_retries == 0 and clf.labeler.max_retries == 0
     assert OpenAIClaudeMoodClassifier.from_store(store, deadline_s=None).deadline_s is None
+
+
+def test_from_store_reads_the_childs_name_per_request(store):
+    labeler = OpenAIClaudeMoodClassifier.from_store(store).labeler
+    assert "The child is Zozo," in labeler.request_params("sad")["system"]
+    store.settings.child_name = "Ada"
+    system = labeler.request_params("sad")["system"]
+    assert "The child is Ada," in system and "Zozo" not in system

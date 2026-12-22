@@ -98,6 +98,7 @@ def config_record(store: Store) -> dict[str, Any]:
         "quiet_hours": s["quiet_hours"],
         "timezone": s["timezone"],
         "review_delay_s": int(s["review_delay_s"]),
+        "child_name": s["child_name"],
     }
 
 

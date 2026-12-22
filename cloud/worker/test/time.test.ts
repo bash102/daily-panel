@@ -8,7 +8,7 @@ import {
   type BoxConfig,
 } from "../src/time";
 
-const NY: BoxConfig = { quiet_hours: { start: "19:00", end: "07:00" }, timezone: "America/New_York", review_delay_s: 3600 };
+const NY: BoxConfig = { quiet_hours: { start: "19:00", end: "07:00" }, timezone: "America/New_York", review_delay_s: 3600, child_name: "Zozo" };
 const at = (s: string) => new Date(s);
 const pub = (rec: string, cfg: BoxConfig) => computePublishAt(at(rec), cfg).toISOString();
 

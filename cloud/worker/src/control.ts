@@ -2,7 +2,7 @@
 
 import { canGet, hasPrefix, parseControlKey } from "./keys";
 import type { Repo } from "./repo";
-import { MAX_REVIEW_DELAY_S, iso, isHhmm, isValidTimeZone, parseIso, type BoxConfig } from "./time";
+import { DEFAULT_CONFIG, MAX_REVIEW_DELAY_S, iso, isHhmm, isValidTimeZone, parseIso, type BoxConfig } from "./time";
 
 export class ControlError extends Error {}
 
@@ -16,6 +16,17 @@ function obj(v: unknown): Record<string, unknown> {
   return v as Record<string, unknown>;
 }
 
+/** Same rules as the Pi (zozobox.store.settings). A box from before the setting sends none. */
+function parseChildName(v: unknown): string {
+  if (v === undefined) return DEFAULT_CONFIG.child_name;
+  const name = typeof v === "string" ? v.trim() : "";
+  const length = [...name].length; // characters, not UTF-16 units
+  if (length < 1 || length > 30 || /[\p{Cc}\p{Zl}\p{Zp}\p{Cs}]/u.test(name)) {
+    throw new ControlError("child_name must be 1..30 characters without control characters");
+  }
+  return name;
+}
+
 export function parseConfig(v: unknown): BoxConfig {
   const o = obj(v);
   const q = obj(o.quiet_hours);
@@ -25,7 +36,12 @@ export function parseConfig(v: unknown): BoxConfig {
   if (typeof d !== "number" || !Number.isInteger(d) || d < 0 || d > MAX_REVIEW_DELAY_S) {
     throw new ControlError(`review_delay_s must be an integer 0..${MAX_REVIEW_DELAY_S}`);
   }
-  return { quiet_hours: { start: q.start, end: q.end }, timezone: o.timezone, review_delay_s: d };
+  return {
+    quiet_hours: { start: q.start, end: q.end },
+    timezone: o.timezone,
+    review_delay_s: d,
+    child_name: parseChildName(o.child_name),
+  };
 }
 
 /** Validate a control object before it is stored. Throws ControlError. */

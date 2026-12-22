@@ -352,7 +352,8 @@ def _form(**over):
     f = {"quiet_start": "19:30", "quiet_end": "07:00", "timezone": "America/Chicago",
          "day_start": "06:30", "location_name": "Home", "location_lat": "41.88",
          "location_lon": "-87.63", "rec_cap_s": "45", "volume": "0.5", "spend_cap_usd": "25",
-         "review_delay_min": "90", "approval_required_until": "2026-04-01"}
+         "review_delay_min": "90", "approval_required_until": "2026-04-01",
+         "child_name": "Ada"}
     f.update(over)
     return f
 
@@ -370,7 +371,7 @@ def test_settings_save(dash, client):
     assert s.timezone == "America/Chicago"
     assert s.location.name == "Home" and s.location.lat == pytest.approx(41.88)
     assert s.rec_cap_s == 45 and s.volume == 0.5 and s.spend_cap_usd == 25
-    assert s.review_delay_s == 5400
+    assert s.review_delay_s == 5400 and s.child_name == "Ada"
     assert s.approval_required_until.isoformat() == "2026-04-01"
     ev = dash.store.events.query("settings_changed")[-1]
     assert "rec_cap_s" in ev.payload["keys"]
@@ -400,6 +401,8 @@ def test_settings_clear_location_and_approval(dash, client):
     ({"location_name": ""}, "Weather location"),
     ({"review_delay_min": "-5"}, "Review delay"),
     ({"approval_required_until": "soon"}, "Approval required until"),
+    ({"child_name": " "}, "Child&#39;s name"),
+    ({"child_name": "x" * 31}, "Child&#39;s name"),
 ])
 def test_settings_validation_rejects(dash, client, over, needle):
     before = dash.store.settings.as_dict()
@@ -750,3 +753,27 @@ def test_old_withhold_shows_as_pending(dash, items):
     dash.store.outbox.enqueue(f"control/zozo/{rid}-withhold.json",
                               record={"action": "withhold", "rec_id": rid})
     assert withhold_status(dash.store) == {rid: False}
+
+
+# -- the child's name ------------------------------------------------------------------------
+
+
+def _name_pages(client):
+    return {p: client.get(p).text for p in (
+        "/", "/recordings", "/archive?kind=recordings", "/settings",
+        "/recordings?msg=withheld_caller")}
+
+
+def test_pages_show_the_childs_name(dash, client, items):
+    for page, t in _name_pages(client).items():
+        assert "Zozo" in t.replace("Zozo box", ""), page
+    dash.store.settings.child_name = "Ada"
+    for page, t in _name_pages(client).items():
+        assert "Ada" in t and "Zozo" not in t.replace("Zozo box", ""), page
+    assert "Withheld. Ada won&#39;t hear this message." in t
+
+
+def test_childs_name_is_escaped(dash, client, items):
+    dash.store.settings.child_name = '<b>"{x}'
+    for page, t in _name_pages(client).items():
+        assert "<b>&#34;" not in t and '<b>"' not in t and "&lt;b&gt;&#34;{x}" in t, page
