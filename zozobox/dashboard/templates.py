@@ -42,6 +42,7 @@ font-size:.8rem;margin:0 4px 2px 0}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 .scroll{overflow-x:auto}.scroll .chip{white-space:nowrap}
+[hidden]{display:none!important}
 button,.btn{font:inherit;border:1px solid var(--line);background:var(--chip);color:var(--fg);
 border-radius:8px;padding:6px 12px;cursor:pointer;text-decoration:none;display:inline-block}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -105,6 +106,14 @@ JS = r"""
       done(document.getElementById("ln").value.trim()?
         "Location filled in. Press Save to keep it.":"Now type the town's name.");
     },fail,{timeout:10000});
+  });
+  var add=document.getElementById("add-caller");
+  if(add)add.addEventListener("click",function(){
+    var row=document.getElementById("caller-row");
+    var n=add.form.querySelectorAll("[name=caller_name]").length+1;
+    add.parentNode.insertAdjacentHTML("beforebegin",row.innerHTML.replace(/__N__/g,n));
+    add.hidden=n>=+row.getAttribute("data-max");
+    document.getElementById("pn"+n).focus();
   });
   var suggest=document.getElementById("suggest-places");
   if(suggest)suggest.addEventListener("click",function(){
@@ -480,21 +489,25 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <label for="rd">Review delay for {{ child_name }}'s messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
 <label for="au">Automatic approval starts on (blank turns off manual review)</label><input id="au" type="date" name="approval_required_until" value="{{ f.approval_required_until }}">
 <p><button class="primary">Save settings</button></p></form>
-<form method="post" action="/settings/phone-line" class="card"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
+<form method="post" action="/settings/phone-line" class="card" autocomplete="off"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
 <input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">
 <h2>Phone line</h2>
 {% if no_callers %}<p class="warn">Once you save a list, only these numbers can call. Include Grandma-La.</p>
 <p>Until then, Grandma-La can call from the number set up with the phone line, and she hears {{ child_name }}'s messages.</p>
 {% else %}<p>Only these numbers can call.</p>{% endif %}
-<p class="small muted">To add someone, fill in an empty row. To remove someone, clear both the name and the number. Their messages stop playing but stay in the archive.</p>
+<p class="small muted">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
 <p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to OpenAI to be spoken. Nothing from this list goes to Claude.</p>
 <p class="small muted">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
-{% for id, name, number in phone.rows %}<fieldset><legend>Caller {{ loop.index }}</legend>
+{% macro caller_row(n, id="", name="", number="") %}<fieldset><legend>Caller {{ n }}</legend>
 <input type="hidden" name="caller_id" value="{{ id }}">
-<div class="row"><div><label for="pn{{ loop.index }}">Name</label><input id="pn{{ loop.index }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"></div>
-<div><label for="pp{{ loop.index }}">Phone number</label><input id="pp{{ loop.index }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
-<label class="small"><input type="radio" name="reply_contact" value="{{ loop.index }}"{{ ' checked' if phone.reply == loop.index|string }}> Hears {{ child_name }}'s messages</label></fieldset>
-{% endfor %}
+<div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"></div>
+<div><label for="pp{{ n }}">Phone number</label><input id="pp{{ n }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
+<label class="small"><input type="radio" name="reply_contact" value="{{ n }}"{{ ' checked' if phone.reply == n|string }}> Hears {{ child_name }}'s messages</label></fieldset>
+{% endmacro %}
+{% for id, name, number in phone.rows %}{{ caller_row(loop.index, id, name, number) }}{% endfor %}
+{% if phone.rows|length < max_callers %}<template id="caller-row" data-max="{{ max_callers }}">{{ caller_row("__N__") }}</template>
+<noscript>{{ caller_row(phone.rows|length + 1) }}</noscript>
+<p><button type="button" id="add-caller">Add another caller</button></p>{% endif %}
 <fieldset><label class="small"><input type="radio" name="reply_contact" value=""{{ ' checked' if phone.reply == '' }}> Nobody hears {{ child_name }}'s messages</label></fieldset>
 <p><button class="primary">Save phone line</button></p>
 <h2>Recent unknown callers</h2>

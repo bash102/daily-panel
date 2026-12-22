@@ -718,11 +718,10 @@ def create_app(
         }
 
     def phone_form() -> dict[str, Any]:
-        """The saved callers and a few empty rows to add more. Without a saved list
+        """The saved callers, or one empty row; a button adds more. Without a saved list
         nobody is chosen yet (None), so that Nobody is never picked by accident."""
         line = store.settings.phone_line
-        rows = [(c.id, c.name, c.number) for c in line.callers]
-        rows += [("", "", "")] * min(EMPTY_CALLER_ROWS, MAX_CALLERS - len(rows))
+        rows = [(c.id, c.name, c.number) for c in line.callers] or [("", "", "")]
         reply = next((str(i) for i, c in enumerate(line.callers, 1)
                       if c.id == line.reply_contact), "" if line.callers else None)
         return {"rows": rows, "reply": reply, "seen": phone_line_fingerprint(line)}
@@ -736,7 +735,7 @@ def create_app(
             zl = [form["timezone"], *zl]
         return render(request, "settings.html", status, active="/settings", title="Settings",
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
-                      unsaved=unsaved,
+                      unsaved=unsaved, max_callers=MAX_CALLERS,
                       no_callers=not store.settings.phone_line.callers,
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
                       unknown_days=Q.UNKNOWN_CALLER_DAYS)
@@ -1008,9 +1007,6 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
                 str(comfort_lines[int(m[1]) - 1]) if key == "comfort_things" else m[1]), str(e))
             errors.append(f"{SETTINGS_LABELS.get(key, key)}: {message}")
     return values, errors
-
-
-EMPTY_CALLER_ROWS = 3
 
 
 def phone_line_fingerprint(line: PhoneLine) -> str:
