@@ -149,7 +149,7 @@ class CloudApi:
             q["since"] = since
         data = self._json(self._call("GET", "/api/allowed_callers/messages?" + urllib.parse.urlencode(q)))
         if not isinstance(data, list):
-            raise CloudError("grandma messages: expected a list")
+            raise CloudError("caller messages: expected a list")
         out = []
         for m in data:
             if not isinstance(m, dict):
@@ -160,7 +160,7 @@ class CloudApi:
                 continue
             dur = m.get("duration_s")
             out.append(CallerMessage(mid, key, ts, m["recorded_at"],
-                                      float(dur) if isinstance(dur, (int, float)) else None))
+                                     float(dur) if isinstance(dur, (int, float)) else None))
         return out
 
     def child_messages(self) -> list[ChildMessageStatus]:

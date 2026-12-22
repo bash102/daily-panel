@@ -174,7 +174,7 @@ def test_review_window_uses_review_delay(dash, client, items):
 def test_withhold_zozo_enqueues_control_record(dash, client, items):
     rid = items["zozo"].id
     r = client.post(f"/recordings/{rid}/withhold", page="/recordings")
-    assert r.status_code == 303 and "withheld_zozo" in r.headers["location"]
+    assert r.status_code == 303 and "withheld_child" in r.headers["location"]
     rec = dash.store.recordings.get(rid)
     assert rec.status is RecStatus.WITHHELD
     assert dash.store.recordings.live(Slot.CHILD_USER) is None
@@ -213,7 +213,7 @@ def test_withhold_grandma_is_local_only(dash, client, items):
     gid = items["grandma"].id
     before = {i.remote_key for i in dash.store.outbox.pending()}
     r = client.post(f"/recordings/{gid}/withhold")
-    assert r.status_code == 303 and "withheld_grandma" in r.headers["location"]
+    assert r.status_code == 303 and "withheld_caller" in r.headers["location"]
     assert dash.store.recordings.get(gid).status is RecStatus.WITHHELD
     assert not dash.store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     after = {i.remote_key for i in dash.store.outbox.pending()}
@@ -265,10 +265,13 @@ def test_mood_pending_resolved_hidden(dash, client, items):
 def test_stats(dash, client, items):
     from zozobox.dashboard import queries as Q
 
+    # the fixture's "grandma" press is an old event; new ones say "messages"
+    dash.store.events.append("press", {"button": "red", "role": "messages", "action": "start"})
     rows, cols = Q.stats(dash.store, 7)
+    assert "messages" not in cols
     assert cols[:3] == ["print", "grandma", "story"]
     today = rows[0]
-    assert today.presses == {"print": 2, "grandma": 1, "story": 1}  # ignored excluded
+    assert today.presses == {"print": 2, "grandma": 2, "story": 1}  # ignored excluded
     assert today.prints == 1 and today.reprints == 0 and today.story_heard
     assert len(rows) == 7
     t = client.get("/stats?days=7").text

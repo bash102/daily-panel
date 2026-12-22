@@ -18,7 +18,7 @@ Serving rules ("only regenerate what was served"):
   without `today` checks the same day.
 - A newer weather item for a date supersedes older unserved weather for that
   date only once it is servable itself (safety passed and approved/auto). An
-  unapproved or failed refresh never displaces weather Zozo can already get.
+  unapproved or failed refresh never displaces weather the child can already get.
 - `needs_generation(kind, day)`: weather -> no usable item for `day` yet
   (servable, or still pending safety/approval); other kinds -> no unserved
   item that is servable or still pending safety/approval.

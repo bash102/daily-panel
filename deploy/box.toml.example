@@ -18,9 +18,9 @@ pins = { red = 17, green = 21, blue = 22, yellow = 20 }
 # chord_hold_s = 5.0
 
 [roles]
-# Which colour does what: print | grandma | soundboard | story (each once).
+# Which colour does what: print | messages | soundboard | story (each once).
 green = "print"
-red = "grandma"
+red = "messages"
 yellow = "soundboard"
 blue = "story"
 

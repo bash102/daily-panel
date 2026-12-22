@@ -63,7 +63,7 @@ printer_retry_s = 10
     assert cfg.data_dir == Path("/srv/zz")
     assert cfg.box.buttons.pins[Btn.RED] == 5 and cfg.box.buttons.pins[Btn.GREEN] == 21
     assert cfg.box.buttons.chord == (Btn.GREEN, Btn.BLUE)
-    assert cfg.box.roles[Btn.RED] is Role.STORY and cfg.box.roles[Btn.BLUE] is Role.GRANDMA
+    assert cfg.box.roles[Btn.RED] is Role.STORY and cfg.box.roles[Btn.BLUE] is Role.MESSAGES
     assert cfg.box.leds.invert is False and cfg.box.leds.i2c_address == 0x41
     assert cfg.box.leds.trim[Btn.BLUE] == 0.8 and cfg.box.leds.trim[Btn.RED] == 1.0
     assert cfg.audio.handset.card == "POP" and cfg.audio.handset.mixer_control is None
@@ -106,3 +106,14 @@ def test_bad_toml_names_the_file(tmp_path):
     p.write_text("[leds\n")
     with pytest.raises(ConfigError, match="box.toml"):
         load_app_config(p, env={})
+
+
+@pytest.mark.parametrize("name", ["messages", "grandma"])  # the live box.toml says "grandma"
+def test_messages_role_accepts_the_old_name(name):
+    cfg = config_from_dict({"roles": {"red": name}}, env={})
+    assert cfg.box.roles[Btn.RED] is Role.MESSAGES
+
+
+def test_old_and_new_messages_role_on_two_buttons_is_a_duplicate():
+    with pytest.raises(ConfigError, match="exactly one role"):
+        config_from_dict({"roles": {"red": "messages", "green": "grandma"}}, env={})

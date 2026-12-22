@@ -1,8 +1,8 @@
 """Voice-message slots (SPEC 2.2, 7.3).
 
 Two single-message slots:
-- `child_user`: Zozo's live reply to grandma (reviewed, then published by the cloud).
-- `allowed_callers`: grandma's latest message, played without review.
+- `child_user`: the child's live reply to callers (reviewed, then published by the cloud).
+- `allowed_callers`: a caller's latest message, played without review.
 
 `put()` makes a new recording live and marks the previous live one
 superseded. `withhold()` is the parent 'delete': the recording stops being
@@ -190,7 +190,7 @@ class RecordingSlots:
         )
 
     def has_unheard(self, slot: Slot | str = Slot.ALLOWED_CALLERS) -> bool:
-        """LED 'something new' for grandma's message (SPEC 4)."""
+        """LED 'something new' for a caller's message (SPEC 4)."""
         rec = self.live(slot)
         return rec is not None and rec.heard_at is None
 

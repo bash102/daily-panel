@@ -362,6 +362,7 @@ def test_rejects_grandma_keys_outside_the_grandma_prefix(client, cloud, store):
     cloud.add_caller("RE1", b"x", "2026-11-25T12:00:00.000Z", key="prints/evil.wav")
     rep = client.run_once()
     assert rep.imported == [] and not rep.ok
+    assert rep.errors[0].startswith("callers: caller message RE1: unexpected key")
     assert store.recordings.live(Slot.ALLOWED_CALLERS) is None
 
 
@@ -677,3 +678,18 @@ def test_old_queued_withhold_sent_first(client, cloud, store):
                          record={"action": "withhold", "rec_id": "x"})
     assert client.run_once().ok
     assert cloud.puts()[0] == "control/zozo/x-withhold.json"
+
+
+@pytest.mark.parametrize("withheld", [False, True])
+def test_old_queued_new_command_sent_only_while_live(client, cloud, store, withheld):
+    rec = save_zozo_take(store)
+    key = f"control/zozo/{rec.id}.json"
+    store.outbox.enqueue(key, record={"action": "new", "rec_id": rec.id, "media_key": rec.media,
+                                      "recorded_at": rec.created_at.isoformat(), "duration_s": 4.0})
+    if withheld:
+        store.recordings.withhold(rec.id)
+    rep = client.run_once()
+    assert rep.ok
+    assert (key in cloud.puts()) is not withheld
+    assert (key in rep.dropped_withheld) is withheld
+    assert store.outbox.stats().pending == 0

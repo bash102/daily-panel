@@ -1,1 +1,1 @@
-"""Zozo's button box."""
+"""A toddler's button box."""

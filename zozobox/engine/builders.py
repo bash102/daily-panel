@@ -304,10 +304,10 @@ def mood_steps(eng: "Engine", will_print: bool) -> list[Step]:
     return [PlayStep(phrase="ask_mood"), *flow.record_steps(eng)]
 
 
-# ---------------------------------------------------------------- grandma ---
+# --------------------------------------------------------------- messages ---
 
 
-def build_grandma(eng: "Engine", btn: Btn) -> Experience:
+def build_messages(eng: "Engine", btn: Btn) -> Experience:
     store = eng.store
     steps: list[Step] = []
     msg = store.recordings.live(Slot.ALLOWED_CALLERS)
@@ -321,20 +321,20 @@ def build_grandma(eng: "Engine", btn: Btn) -> Experience:
                 eng.store.recordings.mark_heard(rec_id)
                 eng.store.daily.mark_message_heard()
 
-            steps.append(PlayStep(path, label="grandma_message", on_played=heard, tag="message"))
+            steps.append(PlayStep(path, label="caller_message", on_played=heard, tag="message"))
         else:
-            log.warning("grandma message %s has no audio file", msg.id)
+            log.warning("caller message %s has no audio file", msg.id)
     steps.append(PlayStep(phrase="say_hi_grandma", tag="say_hi"))
     steps.append(PlayStep(eng.settings.beep, output=Output.SPEAKER, label="beep", tag="beep"))
     cap = max(1.0, min(float(store.settings.rec_cap_s), 300.0))
     rel = new_media_rel(eng, "recordings/child_user")
-    steps.append(RecordStep(store.media_path(rel), cap, _grandma_saved, save_on_cancel=True,
-                            name="grandma-reply", tag="record"))
-    return Experience("grandma", steps, button=btn, role=Role.GRANDMA,
-                      on_same_press=_grandma_same_press)
+    steps.append(RecordStep(store.media_path(rel), cap, _reply_saved, save_on_cancel=True,
+                            name="caller-reply", tag="record"))
+    return Experience("messages", steps, button=btn, role=Role.MESSAGES,
+                      on_same_press=_messages_same_press)
 
 
-def _grandma_same_press(eng: "Engine", exp: Experience) -> None:
+def _messages_same_press(eng: "Engine", exp: Experience) -> None:
     step = exp.step
     if isinstance(step, RecordStep):
         step.stop_and_wait(eng)  # saved; the experience ends on the next drive
@@ -343,15 +343,16 @@ def _grandma_same_press(eng: "Engine", exp: Experience) -> None:
         exp.skip_to(eng, "beep")
 
 
-def _grandma_saved(eng: "Engine", step: RecordStep, rec, error) -> None:
+def _reply_saved(eng: "Engine", step: RecordStep, rec, error) -> None:
     store = eng.store
     if error is not None or rec is None:
-        log.warning("grandma reply recording failed: %r", error)
-        eng.log_error("record_failed", what="grandma", error=repr(error))
+        log.warning("caller reply recording failed: %r", error)
+        eng.log_error("record_failed", what="caller", error=repr(error))
         _discard(step.path)
         return
     if rec.silent or rec.duration_s <= 0:
-        log.info("grandma reply silent (%.1fs); discarded, previous message kept", rec.duration_s)
+        log.info("caller reply silent (%.1fs); discarded, previous message kept",
+                 rec.duration_s)
         _discard(rec.path)
         store.events.append(EventType.RECORDING, {
             "slot": Slot.CHILD_USER.value, "saved": False, "reason": "silent",
@@ -363,7 +364,7 @@ def _grandma_saved(eng: "Engine", step: RecordStep, rec, error) -> None:
     store.events.append(EventType.RECORDING, {
         "slot": Slot.CHILD_USER.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},
         media=rel)
-    log.info("saved grandma reply %s (%.1fs)", r.id, rec.duration_s)
+    log.info("saved caller reply %s (%.1fs)", r.id, rec.duration_s)
 
 
 def _discard(path) -> None:
@@ -443,7 +444,7 @@ def build_sleepy() -> Experience:
 
 BUILDERS: dict[Role, Callable[["Engine", Btn], Experience | None]] = {
     Role.PRINT: build_print,
-    Role.GRANDMA: build_grandma,
+    Role.MESSAGES: build_messages,
     Role.SOUNDBOARD: build_soundboard,
     Role.STORY: build_story,
 }

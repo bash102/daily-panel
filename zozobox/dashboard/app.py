@@ -4,7 +4,7 @@
     python -m zozobox.dashboard --data-dir ~/.local/share/zozobox --host 127.0.0.1 --port 8791
 
 It runs as its own process with its own Store connection. It never talks to
-the cloud: changes that the cloud must know about (withholding Zozo's
+the cloud: changes that the cloud must know about (withholding the child's
 message) go into the store outbox as control records (docs/SYNC.md), and the
 sync client delivers them.
 """
@@ -64,8 +64,8 @@ NAV = [
 FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
     "rejected": ("Rejected. It won't be served.", False),
-    "withheld_zozo": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
-    "withheld_grandma": ("Withheld. Zozo won't hear this message.", False),
+    "withheld_child": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
+    "withheld_caller": ("Withheld. Zozo won't hear this message.", False),
     "withheld": ("Withheld.", False),
     "purged": ("Purged permanently from the box.", False),
     "purge_confirm": (f"Not purged: type {CONFIRM_WORD} to confirm.", True),
@@ -588,13 +588,13 @@ def create_app(
     # -- recordings -------------------------------------------------------------------
     @app.get("/recordings")
     def recordings(request: Request, _s: Session = Depends(authed)):
-        zozo = Q.safe(lambda: Q.review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
-                      "zozo message")
-        grandma = Q.safe(lambda: store.recordings.live(Slot.ALLOWED_CALLERS), None,
-                         "grandma message")
+        child = Q.safe(lambda: Q.review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
+                       "child message")
+        caller = Q.safe(lambda: store.recordings.live(Slot.ALLOWED_CALLERS), None,
+                        "caller message")
         history = Q.safe(lambda: store.recordings.history(limit=200), [], "recording history")
         return render(request, "recordings.html", active="/recordings", title="Recordings",
-                      zozo=zozo, grandma=grandma, history=history,
+                      child=child, caller=caller, history=history,
                       withholds=Q.safe(lambda: Q.withhold_status(store), None, "withholds"))
 
     @app.post("/recordings/{rec_id}/withhold")
@@ -606,7 +606,7 @@ def create_app(
         except StoreError:
             return redirect("/recordings", "not_found")
         return redirect("/recordings",
-                        "withheld_zozo" if rec.slot is Slot.CHILD_USER else "withheld_grandma")
+                        "withheld_child" if rec.slot is Slot.CHILD_USER else "withheld_caller")
 
     # -- mood / stats -----------------------------------------------------------------
     def _days(v: str, default: int) -> int:
@@ -735,9 +735,9 @@ def create_app(
 
 
 def withhold_recording(store: Store, rec_id: str):
-    """Parent delete of a voice message. Zozo's message is withheld locally
+    """Parent delete of a voice message. The child's message is withheld locally
     AND a control record requests that the cloud stop publication on sync: control/child_user/<rec_id>-withhold.json (docs/SYNC.md).
-    Grandma's messages are withheld locally only. Raises StoreError if unknown."""
+    Caller messages are withheld locally only. Raises StoreError if unknown."""
     rec = store.recordings.get(rec_id)
     with store.db.tx():
         rec = store.recordings.withhold(rec_id)

@@ -21,7 +21,7 @@ class Btn(str, Enum):
 
 class Role(str, Enum):
     PRINT = "print"
-    GRANDMA = "grandma"
+    MESSAGES = "messages"
     SOUNDBOARD = "soundboard"
     STORY = "story"
 
@@ -74,7 +74,7 @@ class BoxConfig:
     roles: dict[Btn, Role] = field(
         default_factory=lambda: {
             Btn.GREEN: Role.PRINT,
-            Btn.RED: Role.GRANDMA,
+            Btn.RED: Role.MESSAGES,
             Btn.YELLOW: Role.SOUNDBOARD,
             Btn.BLUE: Role.STORY,
         }

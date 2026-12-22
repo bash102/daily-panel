@@ -3,7 +3,7 @@
 nightly content (bootstrap + nightly) -> parent approves -> Zozo presses
 through the Print rotation, Story, Grandma (records a reply) and the
 Soundboard -> prints archived -> the sync client drains the outbox to a fake
-worker over real localhost HTTP (docs/SYNC.md) -> grandma calls in a
+worker over real localhost HTTP (docs/SYNC.md) -> caller calls in a
 message -> it is imported -> the Grandma LED is bright.
 
 Production paths on the way: prints go through LockedPrinter +
@@ -37,7 +37,7 @@ from zozobox.sync.fake import fake_normalizer
 
 from .conftest import Clock, copy_normalizer, step_through
 
-GRANDMA_WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 24
+CALLER_WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 24
 
 
 def test_simulated_day(tmp_path, worker):
@@ -71,7 +71,7 @@ def test_simulated_day(tmp_path, worker):
     clock.set_local(2026, 3, 10, 10, 0)
     audio = FakeAudioOut()
     takes = [FakeTake(duration_s=2.0),   # mood answer
-             FakeTake(duration_s=4.0)]   # grandma reply
+             FakeTake(duration_s=4.0)]   # caller reply
     audio_in = FakeAudioIn(takes, muter=audio)
     printer = FakePrinter(tmp_path / "prints")
     # The engine prints through the same lock + supervisor as in production.
@@ -100,7 +100,7 @@ def test_simulated_day(tmp_path, worker):
     try:
         assert led(Role.PRINT) is LedState.BRIGHT  # four cards waiting
         assert led(Role.STORY) is LedState.BRIGHT
-        assert led(Role.GRANDMA) is LedState.DIM  # no message yet
+        assert led(Role.MESSAGES) is LedState.DIM  # no message yet
 
         # Print rotation: letter -> weather -> mood -> coloring, one card each.
         for _ in range(4):
@@ -122,7 +122,7 @@ def test_simulated_day(tmp_path, worker):
         assert led(Role.STORY) is LedState.DIM
 
         # Grandma: no message yet, so "say hi", beep, record the reply.
-        press(Role.GRANDMA)
+        press(Role.MESSAGES)
         zozo = store.recordings.live(Slot.CHILD_USER)
         assert zozo is not None and zozo.duration_s == 4.0
         # SPEC: the box speaker is muted while recording (mood take + reply).
@@ -163,9 +163,9 @@ def test_simulated_day(tmp_path, worker):
         assert cloud.child[zozo.id].media_key == zozo.media
         assert cloud.config is not None and "quiet_hours" in cloud.config
 
-        # -- grandma calls in; the worker archives her message -----------------
+        # -- caller calls in; the worker archives her message -----------------
         with worker.lock:
-            cloud.add_caller("RE0123456789abcdef", GRANDMA_WAV, clock.t, 6.0)
+            cloud.add_caller("RE0123456789abcdef", CALLER_WAV, clock.t, 6.0)
             cloud.publish(zozo.id, clock.t.isoformat().replace("+00:00", "Z"))
         rep = sync.run_once()
         assert rep.imported == ["RE0123456789abcdef"], rep.errors
@@ -173,15 +173,15 @@ def test_simulated_day(tmp_path, worker):
         g = store.recordings.live(Slot.ALLOWED_CALLERS)
         assert g is not None and store.media_path(g.media).read_bytes().startswith(b"NORM:")
 
-        # The engine notices on its periodic LED refresh: grandma is bright.
+        # The engine notices on its periodic LED refresh: caller is bright.
         clock.advance(eng.settings.led_refresh_s + 1)
         eng.tick()
-        assert led(Role.GRANDMA) is LedState.BRIGHT
+        assert led(Role.MESSAGES) is LedState.BRIGHT
 
         # Zozo listens: it plays, and the LED goes back to dim.
-        press(Role.GRANDMA)
+        press(Role.MESSAGES)
         assert any(p.path.name.startswith("RE0123456789abcdef") for p in audio.plays)
-        assert led(Role.GRANDMA) is LedState.DIM
+        assert led(Role.MESSAGES) is LedState.DIM
     finally:
         app.close()
         if "sync_store" in locals():

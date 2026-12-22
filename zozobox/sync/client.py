@@ -18,7 +18,7 @@ One pass:
    reply was replaced, withheld or purged since it was queued is dropped unsent.
    Items claimed but not tried because the box went offline (or the token
    was refused) go back to the queue without a backoff penalty.
-4. grandma: fetch new caller messages, download, loudness-normalize, and put
+4. callers: fetch new caller messages, download, loudness-normalize, and put
    them in the store's allowed_callers slot (live; the previous one is superseded).
    Ids already imported are remembered (state + the store's event log), so a
    message the parent purged never comes back. A message that keeps failing
@@ -195,10 +195,10 @@ class SyncClient:
                 ("config", self._push_config),
                 ("announce", self._announce_child),
                 ("upload", self._drain_outbox),
-                ("grandma", self._import_callers),
+                ("callers", self._import_callers),
                 ("status", self._child_status),
             ):
-                if not rep.online and name in ("grandma", "status"):
+                if not rep.online and name in ("callers", "status"):
                     break  # no point trying more network calls this pass
                 try:
                     step(rep)
@@ -465,19 +465,19 @@ class SyncClient:
         self._save()
         log.error("sync: skipping caller message %s after %d tries: %s", rec_id, n, e)
         rep.caller_skipped.append(rec_id)
-        rep.errors.append(f"grandma: skipped {rec_id}: {e}")
+        rep.errors.append(f"caller messages: skipped {rec_id}: {e}")
         return True
 
     def _import_one(self, m: CallerMessage) -> None:
         if not m.key.startswith(CALLER_PREFIXES):
-            raise CallerImportError(f"grandma message {m.id}: unexpected key {m.key!r}")
+            raise CallerImportError(f"caller message {m.id}: unexpected key {m.key!r}")
         try:
             rel = check_rel_path(m.key)
         except Exception as e:
-            raise CallerImportError(f"grandma message {m.id}: bad key {m.key!r}: {e}") from e  # media/recordings/allowed_callers/YYYY/MM/DD/<id>.wav
+            raise CallerImportError(f"caller message {m.id}: bad key {m.key!r}: {e}") from e  # media/recordings/allowed_callers/YYYY/MM/DD/<id>.wav
         data = self.api.get_object(m.key)
         if not data:
-            raise CallerImportError(f"grandma message {m.id}: empty download")
+            raise CallerImportError(f"caller message {m.id}: empty download")
         data = self._normalized(data, m.id)
         self.store.write_media(rel, data)
         rec = self.store.recordings.put(

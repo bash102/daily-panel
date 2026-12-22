@@ -684,7 +684,7 @@ class Pipeline:
             return "failed"
         base = {"icon": f.icon, "hi_c": round(f.hi_c, 1), "lo_c": round(f.lo_c, 1),
                 "code": f.code}
-        # Only sentences Zozo heard: not rejected, withheld or never-played ones.
+        # Only sentences the child heard: not rejected, withheld or never-played ones.
         recent = list(dict.fromkeys(
             it.meta["sentence"] for it in self.store.content.list("weather", limit=30)
             if it.served and it.meta.get("sentence")))[:7]
