@@ -147,7 +147,7 @@ The Store must be opened with `recover_outbox=True` in this process, and only in
 
 Each pass:
 
-1. **Config.** `{quiet_hours, timezone, review_delay_s, child_name, phone_line}` from `store.settings`. When it differs from the config last queued, the client queues `control/config.json` in the outbox. The first pass always queues it. The log names only the settings that changed, never their values.
+1. **Config.** `{quiet_hours, timezone, review_delay_s, child_name, phone_line}` from `store.settings`. When it differs from the config last queued, the client queues `control/config.json` in the outbox. The last one queued is kept in `sync_state.json`, so a restart does not queue it again; without that file the first pass does. The log names only the settings that changed, never their values.
 2. **Announce.** Each new **live** recording in the `child_user` slot gets a `control/child_user/<rec_id>.json` "new" command queued in the outbox:
    - `media_key` is the recording's media path, which the engine already queued for upload.
    - `recorded_at` is the recording's `created_at`.

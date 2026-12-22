@@ -258,49 +258,77 @@ You need **two phones** and seven short calls:
 - **Phone A** belongs to the person chosen to hear Zozo's messages (Grandma-La). She has to be reachable twice.
 - **Phone B** is any phone that is **not** on the caller list yet, for example a parent's.
 
-Set the **Review delay** in Settings to 1 minute, and note the old value. Sync runs every 30 s, so give the box a minute after each call.
+Sync runs every 30 s, so give the box a minute after each call.
+
+**Prepare**
+- [ ] Set the **Review delay** in Settings to 1 minute, and note the old value: ____
+- [ ] Press red until every message of other callers has played: the red light is dim.
 
 **Turned away**
-- [ ] Call 1, phone B: you hear "This line is only for family and friends. Contact the child's caretakers for access.", and the call ends. No PIN prompt, no beep.
-- [ ] Call 2, phone B with the number hidden (in the US, dial `*67` first): the same sentence.
+- [ ] Call 1, phone B: you hear "This line is only for family and friends. Contact the child's caretakers for access.", and the call ends without a PIN prompt or a beep.
+- [ ] Call 2, phone B with the number hidden (in the US, dial `*67` first): you hear the same sentence.
 - [ ] Open **Settings → Phone line → Recent unknown callers**: it shows phone B's number and "Hidden number", with the times of these calls.
 
 **Listed callers**
-- [ ] Add phone B to the list as `Test phone`, leave Grandma-La chosen to hear the messages, and save. Phone B is gone from the unknown callers.
-- [ ] Voice the new name now: run `zbox zozobox.content bootstrap` (DEPLOY.md, "Run content by hand"). If "A message from Test phone!" is waiting in **Approvals**, approve it.
-- [ ] Call 3, phone B: the line says "Hi Test phone!" and asks for a message, without a PIN and without a menu. Say "one" and press `#`.
-- [ ] Look at the red button: it is bright.
-- [ ] Call 4, phone B: say "two". **Recordings** shows "two" as Test phone's message, and "one" in the history as replaced.
-- [ ] Call 5, phone A: the line says "Hi Grandma-La! Welcome." and offers the menu, without a PIN. Press 2 and leave a message.
+
+Every message in this part should last about 10 seconds, or the red button checks can't fail. Say the words given, then count slowly from one to ten.
+
+- [ ] Add phone B to the list as `Test phone`, leave Grandma-La chosen to hear the messages, and save: phone B is gone from the unknown callers.
+- [ ] Run `zbox zozobox.content bootstrap` (DEPLOY.md, "Run content by hand"): "A message from Test phone!" is in **Approvals**, or already approved if manual review is off.
+- [ ] Approve it, if it is waiting: it leaves **Approvals**.
+- [ ] Call 3, phone B: the line says "Hi Test phone!" and asks for a message, without a PIN or a menu.
+- [ ] Say "First message", count to ten and press `#`: the line thanks you.
+- [ ] Wait a minute and look at the red button: it is bright.
+- [ ] Call 4, phone B: say "Second message", count to ten and press `#`. After a minute, **Recordings** lists one message for Test phone, and playing it there gives "Second message".
+- [ ] Call 5, phone A: the line says "Hi Grandma-La! Welcome." and offers the menu, without a PIN.
+- [ ] Press 2, say "Grandma-La's message", count to ten and press `#`: after a minute it is on **Recordings** too.
 
 **Red button**
-- [ ] Press red: "A message from Grandma-La!", then her message. No beep and no recording follow.
-- [ ] When it has ended, press red: "A message from Test phone!", then "two". "one" never plays.
-- [ ] When it has ended, look at the red button: it is dim, because every message has been heard.
-- [ ] Press red: Grandma-La's message plays again.
-- [ ] While it plays, tap red: it skips to "two".
-- [ ] While "two" plays, hold red for more than a second: it stops, and nothing else starts.
-- [ ] Press red: it starts over with the newest message, Grandma-La's.
-- [ ] When nothing plays, press red and keep it down for two seconds: the message starts and keeps playing.
+
+Grandma-La's message is now the newest and Test phone's the next one, whoever else has left messages. Do these in order.
+
+- [ ] Press red: you hear "A message from Grandma-La!" and her message, and then nothing more, no beep.
+- [ ] Press red: you hear "A message from Test phone!" and "Second message".
+- [ ] When it has ended, look at the red button: it is dim.
+- [ ] Press red again after each message ends, until Grandma-La's comes round: every other listed caller's message plays once, and "First message" never does.
+- [ ] While hers plays, at about "five", hold red for two seconds: it stops, and nothing else starts.
+- [ ] Press red: Grandma-La's message plays again from its beginning. (Test phone's would mean that the hold didn't start the round over.)
+- [ ] While it plays, at about "three", tap red: it skips to Test phone's message.
+- [ ] Let that end. Then press red and keep it down for two seconds: a message starts, and plays on to its end.
 
 **A message from Zozo**
-- [ ] On **Recordings**, press **Record a message for Grandma-La**, and press red during the invite: it stops, and nothing is recorded.
-- [ ] Start a story, then ask for a recording again: the page says it is waiting. When the story has ended, the box says "Let's send a message to Grandma-La! Talk after the beep.", beeps and records (fast pulse).
-- [ ] Say something and press red: it stops. **Recordings** shows the message with its review countdown.
-- [ ] Wait for the review delay and up to 5 minutes more: phone A gets the text "New message from Zozo! ...". Phone B gets none.
-- [ ] Call 6, phone A: press 1 and hear the message.
+- [ ] On **Recordings**, press **Record a message for Grandma-La**: the box says "Let's send a message to Grandma-La! Talk after the beep."
+- [ ] Press red before the beep: it stops, without a beep or a recording.
+- [ ] Start a story, and press **Record a message for Grandma-La** while it plays: the page says that it is waiting for the box.
+- [ ] Let the story end: the box says the invite, beeps, and the red button pulses fast.
+- [ ] Say something and press red: the fast pulse stops.
+- [ ] Reload **Recordings**: Zozo's message is there, with its review countdown.
+- [ ] Wait for the review delay and up to 5 minutes more: phone A gets the text "New message from Zozo! ...".
+- [ ] Look at phone B: it got no text.
+- [ ] Call 6, phone A, and press 1: she hears the message.
 
 **Nothing is recorded by surprise**
-- [ ] Set quiet hours to start 2 minutes from now, wait until the lights go off, and ask for a recording: nothing plays. After reloading, **Recordings** says the request was dropped because of quiet hours. Set the real quiet hours back.
-- [ ] Start a story, ask for a recording, and pull the plug while the page says it is waiting. Plug it back in: no invite and no recording. **Recordings** says the box couldn't start it. If you don't want to pull the plug (see step 13), run `sudo systemctl kill -s SIGKILL app-zozobox` instead; the box starts again by itself after 5 s.
+
+The second half restarts only this box. Don't pull the plug: other apps run on this Pi (step 13).
+
+- [ ] Set quiet hours to start 2 minutes from now, and wait: the lights go off.
+- [ ] Press **Record a message for Grandma-La**: the box stays silent.
+- [ ] Reload **Recordings**: it says that the request was dropped because of quiet hours.
+- [ ] Set the real quiet hours back: the lights come on again.
+- [ ] Start a story, and press **Record a message for Grandma-La** while it plays: the page says that it is waiting.
+- [ ] Before the story ends, run `sudo systemctl kill -s SIGKILL app-zozobox` on the Pi. This ends the box's programs as suddenly as a power cut: the story stops at once.
+- [ ] Wait two minutes: the lights come back, with no invite and no recording.
+- [ ] Reload **Recordings**: it says that the box couldn't start the recording you asked for.
 
 **Removed caller**
-- [ ] Clear Test phone's name and number and save. Press red a few times: only messages of people still on the list play.
-- [ ] If Grandma-La's is now the only message, press red while it plays: it stops, and doesn't start again.
-- [ ] Call 7, phone B: the same sentence as in call 1, and the number is back under the unknown callers.
+- [ ] Clear Test phone's name and number and save: the list no longer has them.
+- [ ] Press red, letting each message end, until Grandma-La's has played twice: Test phone's never plays.
+- [ ] Only if nobody else has a message: press red to start Grandma-La's, and tap red while it plays: it stops, and doesn't start again.
+- [ ] Call 7, phone B: you hear the same sentence as in call 1.
+- [ ] After a minute, open **Recent unknown callers**: phone B's number is back.
 
 **Finish**
-- [ ] Set the review delay back.
+- [ ] Set the review delay back to the old value: Settings shows it.
 - [ ] Owner: everything above is ticked, so the PIN code can go. Signed off on: ____
 
 ### 9.1 Replacement and withdrawal under interrupted sync

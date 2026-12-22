@@ -233,8 +233,9 @@ Weather, letter words and the fixed phrases never use the lists.
 
 | Place | What | How long |
 |---|---|---|
-| Box: `zozobox.db` | The list (settings), each list that was sent to the cloud (upload queue), the caller of each message, rejected calls (event log, at most 200 a day) | Not deleted automatically |
-| Box: `sync_state.json` (mode `600`) | The list last sent | Until the next change |
+| Box: `zozobox.db` | The list (settings), each list that was sent to the cloud (upload queue), the caller of each message, rejected calls (event log, at most 200 a day), the text of each voiced name | Not deleted automatically |
+| Box: `media/phrases/` | The voiced names, no numbers | Kept, also after a caller is removed |
+| Box: `sync_state.json` (mode `600`) | The list last queued for the cloud | Until the next change |
 | Cloudflare D1 | The list, the caller of each message, calls let in, rejected calls | List: until the next change. Messages: kept. Calls let in: about a day. Rejected calls: 90 days. Wrong-PIN counts (only with `REQUIRE_PIN` on): kept |
 | Cloudflare R2: `control/config.json` | The list | Until the next change |
 | Cloudflare R2: `phrases/`, `content/index/` | The voiced names, no numbers | Kept |
@@ -417,6 +418,8 @@ The new worker stays: the migrations are not undone, and it still accepts the ol
 
 This applies once, to a box and worker from before the caller list. **Merging deploys the Pi within 10 minutes, so back up the box, migrate and deploy the worker before the merge.** The box is stopped from the backup until the merge, so that the backup is complete. Pick a quiet time when nobody is calling.
 
+**If a command in steps 2 to 5 fails, or you stop there for any reason, start the box again** with `sudo systemctl start app-zozobox` on the Pi. The old box works with the old and the new worker, and with the migrations applied. When you go on, **repeat steps 1 and 2 first**: the box has been running, so the old backup is out of date.
+
 1. **On the computer you deploy the worker from**, check out the branch of the pull request (not `main`) and check that no recording is waiting:
    ```bash
    git fetch origin && git checkout --detach origin/feat/voicemail-box
@@ -432,17 +435,18 @@ This applies once, to a box and worker from before the caller list. **Merging de
    sudo systemctl stop app-zozobox &&
      cp -a ~/.local/share/zozobox "$backup" && echo "backup complete: $backup"
    ```
-   **If it does not print `backup complete`, stop here.** Write down the folder name. Rolling back needs it.
+   **If it does not print `backup complete`, stop here** and start the box again. Write down the folder name. Rolling back needs it.
 3. **Apply both migrations**, in `cloud/worker` on the computer:
    ```bash
    npm run migrate:remote
    npx wrangler d1 migrations list zozobox --remote
    ```
-   The first command applies `0004_voicemail.sql` and `0005_call_caller.sql`. The second must say that nothing is left to apply. The old worker keeps working.
+   The first command applies `0004_voicemail.sql` and `0005_call_caller.sql`. The second must say that nothing is left to apply. The old worker keeps working. **If either command fails, or something is left, do not deploy the worker**: it needs both migrations. Start the box again and find the cause. Running `migrate:remote` once more is safe: it applies only what is missing.
 4. **Deploy the worker:**
    ```bash
    npm run deploy
    ```
+   **If it fails**, the old worker keeps answering calls. Start the box again and find the cause.
 5. **Check the line.** On the Pi, all four should print `200`:
    ```bash
    (set -a; . ~/.config/zozobox/env
@@ -452,7 +456,7 @@ This applies once, to a box and worker from before the caller list. **Merging de
    ```
    Then call from any phone except the one in `REPLY_CONTACT_NUMBER`: you hear "This line is only for family and friends. Contact the child's caretakers for access." If Grandma-La is around, have her call too: the line greets her by name and doesn't ask for a PIN.
 
-   **If something is wrong, do not merge.** Roll the worker back (below) and start the box with `sudo systemctl start app-zozobox`.
+   **If something is wrong, do not merge.** Roll the worker back (below) and start the box again.
 6. **Merge the pull request.** Then on the Pi:
    ```bash
    git-deploy sync daily-panel

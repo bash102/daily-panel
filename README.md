@@ -28,7 +28,7 @@ The behavior spec is [SPEC.md](SPEC.md). The build plan and module contracts are
 | `zozobox/sync/` | The Pi side of cloud sync (see [docs/SYNC.md](docs/SYNC.md)). |
 | `zozobox/dashboard/` | The parent dashboard (FastAPI). |
 | `zozobox/assets.py`, `import_clip.py` | Generated click and beep chimes, and the `zozobox-import-clip` command. |
-| `cloud/worker/` | The Cloudflare Worker: Twilio IVR, PIN, review timer, SMS, R2 and the sync API ([README](cloud/worker/README.md)). |
+| `cloud/worker/` | The Cloudflare Worker: the phone line (Twilio) with its caller list and an optional PIN, review timer, SMS, R2 and the sync API ([README](cloud/worker/README.md)). |
 | `deploy/` | `pi.toml` (the pi-ops manifest), `host-setup.sh` (one-time root setup), the `box.toml` and `env` templates, `asound.conf`, the udev rules and the sudoers template. |
 | `tests/` | pytest (fakes for all hardware and cloud). `tests/integration/` runs a whole simulated day. |
 
