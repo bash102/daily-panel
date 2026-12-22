@@ -159,13 +159,13 @@ def test_simulated_day(tmp_path, worker):
         assert sum(k.startswith("prints/") for k in keys) == 4
         assert zozo.media in keys
         assert any(k.startswith("mood/") for k in keys)
-        assert f"control/zozo/{zozo.id}.json" in keys
-        assert cloud.zozo[zozo.id].media_key == zozo.media
+        assert f"control/child_user/{zozo.id}.json" in keys
+        assert cloud.child[zozo.id].media_key == zozo.media
         assert cloud.config is not None and "quiet_hours" in cloud.config
 
         # -- grandma calls in; the worker archives her message -----------------
         with worker.lock:
-            cloud.add_grandma("RE0123456789abcdef", GRANDMA_WAV, clock.t, 6.0)
+            cloud.add_caller("RE0123456789abcdef", GRANDMA_WAV, clock.t, 6.0)
             cloud.publish(zozo.id, clock.t.isoformat().replace("+00:00", "Z"))
         rep = sync.run_once()
         assert rep.imported == ["RE0123456789abcdef"], rep.errors

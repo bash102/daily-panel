@@ -327,7 +327,7 @@ def build_grandma(eng: "Engine", btn: Btn) -> Experience:
     steps.append(PlayStep(phrase="say_hi_grandma", tag="say_hi"))
     steps.append(PlayStep(eng.settings.beep, output=Output.SPEAKER, label="beep", tag="beep"))
     cap = max(1.0, min(float(store.settings.rec_cap_s), 300.0))
-    rel = new_media_rel(eng, "recordings/zozo")
+    rel = new_media_rel(eng, "recordings/child_user")
     steps.append(RecordStep(store.media_path(rel), cap, _grandma_saved, save_on_cancel=True,
                             name="grandma-reply", tag="record"))
     return Experience("grandma", steps, button=btn, role=Role.GRANDMA,

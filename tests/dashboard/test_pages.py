@@ -2,6 +2,7 @@ from datetime import timedelta
 
 import pytest
 
+from zozobox.dashboard.queries import withhold_status
 from zozobox.store import RecStatus, Slot
 
 
@@ -179,7 +180,7 @@ def test_withhold_zozo_enqueues_control_record(dash, client, items):
     assert dash.store.recordings.live(Slot.CHILD_USER) is None
     ctl = [i for i in dash.store.outbox.pending() if i.remote_key.startswith("control/")]
     assert len(ctl) == 1
-    assert ctl[0].remote_key == f"control/zozo/{rid}-withhold.json"
+    assert ctl[0].remote_key == f"control/child_user/{rid}-withhold.json"
     assert ctl[0].record == {"action": "withhold", "rec_id": rid}
     assert ctl[0].content_type == "application/json" and not ctl[0].is_file
     assert dash.store.events.query("dashboard_withhold")[0].payload == {
@@ -193,7 +194,7 @@ def test_withhold_after_review_window_still_sends_control(dash, client, items):
     rid = items["zozo"].id
     client.post(f"/recordings/{rid}/withhold")
     keys = [i.remote_key for i in dash.store.outbox.pending()]
-    assert f"control/zozo/{rid}-withhold.json" in keys
+    assert f"control/child_user/{rid}-withhold.json" in keys
 
 
 def test_withhold_superseded_zozo_message(dash, client, items):
@@ -204,7 +205,7 @@ def test_withhold_superseded_zozo_message(dash, client, items):
     assert dash.store.recordings.get(old.id).status is RecStatus.SUPERSEDED
     client.post(f"/recordings/{old.id}/withhold")
     assert dash.store.recordings.get(old.id).status is RecStatus.WITHHELD
-    assert any(i.remote_key == f"control/zozo/{old.id}-withhold.json"
+    assert any(i.remote_key == f"control/child_user/{old.id}-withhold.json"
                for i in dash.store.outbox.pending())
 
 
@@ -503,7 +504,7 @@ def test_purge_live_zozo_queues_withhold_first(dash, client, items):
     r = client.post("/archive/purge", {"target": "recording", "item_id": rid, "confirm": "PURGE"})
     assert r.status_code == 303 and "purged" in r.headers["location"]
     assert dash.store.recordings.find(rid) is None
-    assert _ctl_keys(dash) == [f"control/zozo/{rid}-withhold.json"]
+    assert _ctl_keys(dash) == [f"control/child_user/{rid}-withhold.json"]
     assert dash.store.events.query("dashboard_withhold")[0].payload["rec_id"] == rid
 
 
@@ -512,14 +513,14 @@ def test_purge_superseded_zozo_also_queues_withhold(dash, client, items):
     dash.clock.advance(minutes=5)
     dash.store.recordings.put(Slot.CHILD_USER, dash.media("recordings/zozo/2026/03/10/n.wav", b"RIFF"))
     client.post("/archive/purge", {"target": "recording", "item_id": old.id, "confirm": "PURGE"})
-    assert f"control/zozo/{old.id}-withhold.json" in _ctl_keys(dash)
+    assert f"control/child_user/{old.id}-withhold.json" in _ctl_keys(dash)
 
 
 def test_purge_already_withheld_zozo_does_not_duplicate(dash, client, items):
     rid = items["zozo"].id
     client.post(f"/recordings/{rid}/withhold")
     client.post("/archive/purge", {"target": "recording", "item_id": rid, "confirm": "PURGE"})
-    assert _ctl_keys(dash) == [f"control/zozo/{rid}-withhold.json"]
+    assert _ctl_keys(dash) == [f"control/child_user/{rid}-withhold.json"]
     assert dash.store.recordings.find(rid) is None
 
 
@@ -738,3 +739,11 @@ def test_extend_review_flash_says_whether_the_deadline_moved(dash, client):
     settings.approval_required_until = today + timedelta(days=90)
     r = client.post("/approvals/extend", page="/approvals")
     assert "msg=review_unchanged" in r.headers["location"]
+
+
+def test_old_withhold_shows_as_pending(dash, items):
+    rid = items["zozo"].id
+    dash.store.recordings.withhold(rid)
+    dash.store.outbox.enqueue(f"control/zozo/{rid}-withhold.json",
+                              record={"action": "withhold", "rec_id": rid})
+    assert withhold_status(dash.store) == {rid: False}

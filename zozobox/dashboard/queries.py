@@ -28,6 +28,7 @@ from ..store import (
     Slot,
     Store,
 )
+from ..sync.client import WITHHOLD_PREFIXES
 
 log = logging.getLogger(__name__)
 
@@ -260,13 +261,12 @@ def withhold_status(store: Store) -> dict[str, bool]:
     `superseded` (a parent withhold makes it `withheld`), so it is left out
     here and never shows as a parent's pending withhold."""
     rows = store.db.query(
-        "SELECT o.remote_key, o.status FROM outbox o JOIN recordings r "
-        "ON o.remote_key = 'control/zozo/' || r.id || '-withhold.json' "
-        "WHERE o.remote_key GLOB 'control/zozo/*-withhold.json' AND r.status = ? ORDER BY o.id",
-        (RecStatus.WITHHELD.value,),
+        "SELECT r.id, o.status FROM outbox o JOIN recordings r "
+        "ON o.remote_key IN (? || r.id || '-withhold.json', ? || r.id || '-withhold.json') "
+        "WHERE r.status = ? ORDER BY o.id",
+        (*WITHHOLD_PREFIXES, RecStatus.WITHHELD.value),
     )
-    return {r["remote_key"][len("control/zozo/"):-len("-withhold.json")]: r["status"] == "done"
-            for r in rows}
+    return {r["id"]: r["status"] == "done" for r in rows}
 
 
 # -- home ---------------------------------------------------------------------

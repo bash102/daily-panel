@@ -10,7 +10,7 @@ from zozobox.sync import (
     SyncClient,
     enqueue_withhold,
     load_status,
-    zozo_withhold_key,
+    child_withhold_key,
 )
 from zozobox.sync.api import CloudError
 from zozobox.sync.state import STATE_FILE, load_state
@@ -22,7 +22,7 @@ TOKEN = "box-token-for-tests"
 
 def save_zozo_take(store, name="a", created_at=None, data=b"RIFFzozo"):
     """What the engine does when Zozo's reply is saved."""
-    rel = f"recordings/zozo/2026/11/25/{name}.wav"
+    rel = f"recordings/child_user/2026/11/25/{name}.wav"
     path = store.write_media(rel, data)
     rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at)
     store.outbox.enqueue(rel, path=path, content_type="audio/wav")
@@ -183,8 +183,8 @@ def test_announces_a_new_zozo_reply_after_its_audio(client, cloud, store, clock)
     rep = client.run_once()
     assert rep.announced == [rec.id]
     puts = cloud.puts()
-    assert puts.index(rec.media) < puts.index(f"control/zozo/{rec.id}.json")
-    cmd = cloud.json_object(f"control/zozo/{rec.id}.json")
+    assert puts.index(rec.media) < puts.index(f"control/child_user/{rec.id}.json")
+    cmd = cloud.json_object(f"control/child_user/{rec.id}.json")
     assert cmd == {
         "action": "new",
         "rec_id": rec.id,
@@ -192,10 +192,10 @@ def test_announces_a_new_zozo_reply_after_its_audio(client, cloud, store, clock)
         "recorded_at": "2026-11-25T14:59:30.123Z",
         "duration_s": 4.0,
     }
-    assert cloud.zozo[rec.id].status == "pending"
+    assert cloud.child[rec.id].status == "pending"
     # announced once only
     assert client.run_once().announced == []
-    assert cloud.puts("control/zozo/") == [f"control/zozo/{rec.id}.json"]
+    assert cloud.puts("control/child_user/") == [f"control/child_user/{rec.id}.json"]
 
 
 def test_superseded_and_withheld_replies_are_not_announced(client, cloud, store, clock):
@@ -212,10 +212,10 @@ def test_superseded_and_withheld_replies_are_not_announced(client, cloud, store,
     enqueue_withhold(store, third.id)  # what the dashboard does
     rep = client.run_once()
     assert rep.announced == []
-    assert cloud.puts("control/zozo/") == [
-        f"control/zozo/{new.id}.json", zozo_withhold_key(third.id), zozo_withhold_key(new.id)]
-    assert cloud.zozo[new.id].status == "withheld"
-    assert cloud.zozo[third.id].status == "withheld"
+    assert cloud.puts("control/child_user/") == [
+        f"control/child_user/{new.id}.json", child_withhold_key(third.id), child_withhold_key(new.id)]
+    assert cloud.child[new.id].status == "withheld"
+    assert cloud.child[third.id].status == "withheld"
 
 
 def test_dashboard_withhold_after_announce(client, cloud, store):
@@ -224,8 +224,8 @@ def test_dashboard_withhold_after_announce(client, cloud, store):
     store.recordings.withhold(rec.id)
     enqueue_withhold(store, rec.id)
     client.run_once()
-    assert cloud.zozo[rec.id].status == "withheld"
-    assert cloud.json_object(zozo_withhold_key(rec.id)) == {"action": "withhold", "rec_id": rec.id}
+    assert cloud.child[rec.id].status == "withheld"
+    assert cloud.json_object(child_withhold_key(rec.id)) == {"action": "withhold", "rec_id": rec.id}
 
 
 def test_reply_withheld_while_offline_is_never_announced(client, cloud, store, clock):
@@ -246,15 +246,15 @@ def test_reply_withheld_while_offline_is_never_announced(client, cloud, store, c
     cloud.offline = False
     clock.advance(minutes=5)
     rep = client.run_once()
-    assert rep.online and zozo_withhold_key(rec.id) in cloud.puts()
-    assert f"control/zozo/{rec.id}.json" not in cloud.puts()
-    assert cloud.zozo[rec.id].status == "withheld"
-    assert cloud.zozo[rec.id].media_key is None  # never registered as "new"
+    assert rep.online and child_withhold_key(rec.id) in cloud.puts()
+    assert f"control/child_user/{rec.id}.json" not in cloud.puts()
+    assert cloud.child[rec.id].status == "withheld"
+    assert cloud.child[rec.id].media_key is None  # never registered as "new"
     # drain everything that is still backing off: the "new" command never goes up
     for _ in range(12):
         clock.advance(minutes=10)
         client.run_once()
-    assert f"control/zozo/{rec.id}.json" not in cloud.puts()
+    assert f"control/child_user/{rec.id}.json" not in cloud.puts()
     assert store.outbox.stats().pending == 0
 
 
@@ -268,13 +268,13 @@ def test_withhold_goes_first_and_ignores_its_backoff(client, cloud, store, clock
         clock.advance(minutes=10)
         store.outbox.enqueue(f"content/index/{i}.json", record={"i": i})
         client.run_once()
-    w = [i for i in store.outbox.pending() if i.remote_key == zozo_withhold_key(rec.id)][0]
+    w = [i for i in store.outbox.pending() if i.remote_key == child_withhold_key(rec.id)][0]
     assert w.next_attempt_at > clock()  # backed off ...
     cloud.offline = False
     cloud.requests.clear()
     client.run_once()  # ... but sent on the first pass back, before anything else
-    assert cloud.puts()[0] == zozo_withhold_key(rec.id)
-    assert cloud.zozo[rec.id].status == "withheld"
+    assert cloud.puts()[0] == child_withhold_key(rec.id)
+    assert cloud.child[rec.id].status == "withheld"
 
 
 def test_new_command_for_purged_reply_is_dropped(client, cloud, store):
@@ -284,8 +284,8 @@ def test_new_command_for_purged_reply_is_dropped(client, cloud, store):
     store.recordings.purge(rec.id, confirm=True)
     cloud.offline = False
     rep = client.run_once()
-    assert f"control/zozo/{rec.id}.json" not in cloud.puts()
-    assert f"control/zozo/{rec.id}.json" in rep.dropped_withheld
+    assert f"control/child_user/{rec.id}.json" not in cloud.puts()
+    assert f"control/child_user/{rec.id}.json" in rep.dropped_withheld
 
 
 def test_marks_published_replies(client, cloud, store):
@@ -304,14 +304,14 @@ def test_marks_published_replies(client, cloud, store):
 def test_imports_grandma_messages_into_the_live_slot(make_client, cloud, store):
     calls = []
     client = make_client(normalizer=fake_normalizer(calls))
-    cloud.add_grandma("RE1", b"one", "2026-11-24T12:00:00.000Z", 5.0)
-    cloud.add_grandma("RE2", b"two", "2026-11-25T12:00:00.000Z", 7.5)
+    cloud.add_caller("RE1", b"one", "2026-11-24T12:00:00.000Z", 5.0)
+    cloud.add_caller("RE2", b"two", "2026-11-25T12:00:00.000Z", 7.5)
     rep = client.run_once()
     assert rep.imported == ["RE1", "RE2"]
     assert len(calls) == 2
     live = store.recordings.live(Slot.ALLOWED_CALLERS)
     assert live.id == "RE2"
-    assert live.media == "recordings/grandma/2026/11/25/RE2.wav"
+    assert live.media == "recordings/allowed_callers/2026/11/25/RE2.wav"
     assert live.created_at == datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
     assert live.duration_s == 7.5
     assert live.meta["source"] == "cloud"
@@ -320,21 +320,21 @@ def test_imports_grandma_messages_into_the_live_slot(make_client, cloud, store):
     assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     # second pass: nothing new, asks with the watermark
     assert client.run_once().imported == []
-    last = [r for r in cloud.requests if r.path == "/api/grandma/messages"][-1]
+    last = [r for r in cloud.requests if r.path == "/api/allowed_callers/messages"][-1]
     assert last.query["since"] == "2026-11-25T12:00:00.000Z"
     ev = store.events.query(types=["recording"])
     assert [(e.payload["rec_id"], e.payload["source"], e.media) for e in ev] == [
-        ("RE1", "cloud", "recordings/grandma/2026/11/24/RE1.wav"),
-        ("RE2", "cloud", "recordings/grandma/2026/11/25/RE2.wav"),
+        ("RE1", "cloud", "recordings/allowed_callers/2026/11/24/RE1.wav"),
+        ("RE2", "cloud", "recordings/allowed_callers/2026/11/25/RE2.wav"),
     ]
 
 
 def test_new_grandma_message_supersedes_the_heard_one(client, cloud, store):
-    cloud.add_grandma("RE1", b"one", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
     client.run_once()
     store.recordings.mark_heard("RE1")
     assert not store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
-    cloud.add_grandma("RE2", b"two", "2026-11-25T13:00:00.000Z")
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z")
     client.run_once()
     assert store.recordings.live(Slot.ALLOWED_CALLERS).id == "RE2"
     assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
@@ -342,24 +342,24 @@ def test_new_grandma_message_supersedes_the_heard_one(client, cloud, store):
 
 def test_grandma_paging(make_client, cloud, store):
     for i in range(5):
-        cloud.add_grandma(f"RE{i}", b"x", f"2026-11-25T1{i}:00:00.000Z")
-    rep = make_client(grandma_page=2).run_once()
+        cloud.add_caller(f"RE{i}", b"x", f"2026-11-25T1{i}:00:00.000Z")
+    rep = make_client(caller_page=2).run_once()
     assert rep.imported == [f"RE{i}" for i in range(5)]
 
 
 def test_grandma_download_failure_keeps_watermark(client, cloud, store):
-    cloud.add_grandma("RE1", b"one", "2026-11-25T12:00:00.000Z")
-    cloud.add_grandma("RE2", b"two", "2026-11-25T13:00:00.000Z")
-    del cloud.objects["recordings/grandma/2026/11/25/RE2.wav"]
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z")
+    del cloud.objects["recordings/allowed_callers/2026/11/25/RE2.wav"]
     rep = client.run_once()
     assert rep.imported == ["RE1"] and not rep.ok
-    assert load_state(store.data_dir / STATE_FILE).grandma_since == "2026-11-25T12:00:00.000Z"
-    cloud.objects["recordings/grandma/2026/11/25/RE2.wav"] = (b"two", "audio/wav")
+    assert load_state(store.data_dir / STATE_FILE).caller_since == "2026-11-25T12:00:00.000Z"
+    cloud.objects["recordings/allowed_callers/2026/11/25/RE2.wav"] = (b"two", "audio/wav")
     assert client.run_once().imported == ["RE2"]
 
 
 def test_rejects_grandma_keys_outside_the_grandma_prefix(client, cloud, store):
-    cloud.add_grandma("RE1", b"x", "2026-11-25T12:00:00.000Z", key="prints/evil.wav")
+    cloud.add_caller("RE1", b"x", "2026-11-25T12:00:00.000Z", key="prints/evil.wav")
     rep = client.run_once()
     assert rep.imported == [] and not rep.ok
     assert store.recordings.live(Slot.ALLOWED_CALLERS) is None
@@ -369,20 +369,20 @@ def test_normalizer_failure_keeps_original_audio(make_client, cloud, store):
     def broken(src, dst):
         raise RuntimeError("ffmpeg exploded")
 
-    cloud.add_grandma("RE1", b"raw", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE1", b"raw", "2026-11-25T12:00:00.000Z")
     rep = make_client(normalizer=broken).run_once()
     assert rep.imported == ["RE1"]
     assert store.media_path(store.recordings.get("RE1").media).read_bytes() == b"raw"
 
 
 def test_no_normalizer_stores_raw(make_client, cloud, store):
-    cloud.add_grandma("RE1", b"raw", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE1", b"raw", "2026-11-25T12:00:00.000Z")
     make_client(normalizer=None).run_once()
     assert store.media_path(store.recordings.get("RE1").media).read_bytes() == b"raw"
 
 
 def test_grandma_messages_already_in_the_store_are_skipped(client, cloud, store):
-    cloud.add_grandma("RE1", b"x", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE1", b"x", "2026-11-25T12:00:00.000Z")
     client.run_once()
     (store.data_dir / STATE_FILE).unlink()  # lost state: re-lists everything
     c2 = SyncClient(store, cloud.base_url, TOKEN, transport=cloud, normalizer=None)
@@ -390,8 +390,8 @@ def test_grandma_messages_already_in_the_store_are_skipped(client, cloud, store)
 
 
 def test_purged_grandma_message_never_comes_back(client, cloud, store):
-    cloud.add_grandma("RE1", b"one", "2026-11-25T12:00:00.000Z")
-    cloud.add_grandma("RE2", b"two", "2026-11-25T13:00:00.000Z")
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z")
     assert client.run_once().imported == ["RE1", "RE2"]
     store.recordings.purge("RE2", confirm=True)
     rep = client.run_once()
@@ -401,8 +401,8 @@ def test_purged_grandma_message_never_comes_back(client, cloud, store):
 
 
 def test_purged_grandma_messages_stay_gone_after_state_loss(client, cloud, store):
-    cloud.add_grandma("RE1", b"one", "2026-11-25T12:00:00.000Z")
-    cloud.add_grandma("RE2", b"two", "2026-11-25T13:00:00.000Z")
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z")
     client.run_once()
     store.recordings.purge("RE1", confirm=True)
     store.recordings.purge("RE2", confirm=True)
@@ -410,47 +410,47 @@ def test_purged_grandma_messages_stay_gone_after_state_loss(client, cloud, store
     c2 = SyncClient(store, cloud.base_url, TOKEN, transport=cloud, normalizer=None)
     assert c2.run_once().imported == []
     assert store.recordings.find("RE1") is None and store.recordings.find("RE2") is None
-    cloud.add_grandma("RE3", b"three", "2026-11-25T14:00:00.000Z")
+    cloud.add_caller("RE3", b"three", "2026-11-25T14:00:00.000Z")
     assert c2.run_once().imported == ["RE3"]
 
 
 def test_permanently_missing_grandma_message_is_skipped_after_retries(client, cloud, store):
-    cloud.add_grandma("RE1", b"one", "2026-11-25T12:00:00.000Z")
-    cloud.add_grandma("RE2", b"two", "2026-11-25T13:00:00.000Z")
-    cloud.add_grandma("RE3", b"three", "2026-11-25T14:00:00.000Z")
-    del cloud.objects["recordings/grandma/2026/11/25/RE2.wav"]  # 404 forever
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z")
+    cloud.add_caller("RE3", b"three", "2026-11-25T14:00:00.000Z")
+    del cloud.objects["recordings/allowed_callers/2026/11/25/RE2.wav"]  # 404 forever
     assert client.run_once().imported == ["RE1"]
     assert client.run_once().imported == []
     rep = client.run_once()  # third try: give up on RE2, carry on
-    assert rep.grandma_skipped == ["RE2"] and rep.imported == ["RE3"]
+    assert rep.caller_skipped == ["RE2"] and rep.imported == ["RE3"]
     assert any("skipped RE2" in e for e in rep.errors)
     assert store.recordings.live(Slot.ALLOWED_CALLERS).id == "RE3"
     rep = client.run_once()
-    assert rep.ok and rep.imported == [] and rep.grandma_skipped == []
+    assert rep.ok and rep.imported == [] and rep.caller_skipped == []
     st = load_state(store.data_dir / STATE_FILE)
-    assert st.grandma_skipped == ["RE2"] and st.grandma_failures == {}
-    cloud.add_grandma("RE4", b"four", "2026-11-25T15:00:00.000Z")
+    assert st.caller_skipped == ["RE2"] and st.caller_failures == {}
+    cloud.add_caller("RE4", b"four", "2026-11-25T15:00:00.000Z")
     assert client.run_once().imported == ["RE4"]
 
 
 def test_bad_grandma_key_is_skipped_after_retries(client, cloud, store):
-    cloud.add_grandma("RE1", b"x", "2026-11-25T12:00:00.000Z", key="prints/evil.wav")
-    cloud.add_grandma("RE2", b"ok", "2026-11-25T13:00:00.000Z")
+    cloud.add_caller("RE1", b"x", "2026-11-25T12:00:00.000Z", key="prints/evil.wav")
+    cloud.add_caller("RE2", b"ok", "2026-11-25T13:00:00.000Z")
     client.run_once()
     client.run_once()
     rep = client.run_once()
-    assert rep.grandma_skipped == ["RE1"] and rep.imported == ["RE2"]
+    assert rep.caller_skipped == ["RE1"] and rep.imported == ["RE2"]
 
 
 def test_empty_grandma_download_is_skipped_after_retries(client, cloud, store):
-    cloud.add_grandma("RE1", b"", "2026-11-25T12:00:00.000Z")
-    cloud.add_grandma("RE2", b"ok", "2026-11-25T13:00:00.000Z")
+    cloud.add_caller("RE1", b"", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE2", b"ok", "2026-11-25T13:00:00.000Z")
     reps = [client.run_once() for _ in range(3)]
-    assert reps[-1].grandma_skipped == ["RE1"] and reps[-1].imported == ["RE2"]
+    assert reps[-1].caller_skipped == ["RE1"] and reps[-1].imported == ["RE2"]
 
 
 def test_grandma_server_errors_are_retried_forever(client, cloud, store):
-    cloud.add_grandma("RE1", b"one", "2026-11-25T12:00:00.000Z")
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
     real = client.api.get_object
 
     def flaky(key):
@@ -459,7 +459,7 @@ def test_grandma_server_errors_are_retried_forever(client, cloud, store):
     client.api.get_object = flaky
     for _ in range(10):
         rep = client.run_once()
-        assert rep.grandma_skipped == [] and rep.imported == []
+        assert rep.caller_skipped == [] and rep.imported == []
     client.api.get_object = real
     assert client.run_once().imported == ["RE1"]
 
@@ -568,7 +568,7 @@ def test_real_ffmpeg_normalization_of_a_twilio_style_wav(make_client, cloud, sto
         w.setframerate(8000)
         w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 8000 * 2 * math.pi * 440)))
                                for i in range(8000)))
-    cloud.add_grandma("RE1", buf.getvalue(), "2026-11-25T12:00:00.000Z", 1.0)
+    cloud.add_caller("RE1", buf.getvalue(), "2026-11-25T12:00:00.000Z", 1.0)
     rep = make_client(normalizer="auto").run_once()
     assert rep.imported == ["RE1"]
     with wave.open(str(store.media_path(store.recordings.get("RE1").media))) as w:
@@ -590,8 +590,8 @@ def test_replaced_offline_announcement_is_never_sent(client, cloud, store, clock
     cloud.offline = False
     for _ in range(2):
         assert client.run_once().ok
-    assert old.id not in cloud.zozo
-    assert cloud.zozo[new.id].status == ("withheld" if withdraw else "pending")
+    assert old.id not in cloud.child
+    assert cloud.child[new.id].status == ("withheld" if withdraw else "pending")
     assert old.media in cloud.objects  # keep the archive
     assert store.outbox.stats().pending == 0
 
@@ -603,7 +603,7 @@ def test_already_published_history_survives_replacement(client, cloud, store, cl
     clock.advance(minutes=2)
     save_zozo_take(store, "new")
     client.run_once()
-    assert cloud.zozo[old.id].status == "published"
+    assert cloud.child[old.id].status == "published"
 
 
 def test_unconfirmed_withhold_stays_queued(client, cloud, store, monkeypatch):
@@ -618,5 +618,62 @@ def test_unconfirmed_withhold_stays_queued(client, cloud, store, monkeypatch):
         assert rep.failed and store.outbox.stats().pending == 1
         assert any("withhold" in e for e in rep.errors)  # visible on the Sync card
     assert client.run_once().ok
-    assert cloud.zozo[rec.id].status == "withheld"
+    assert cloud.child[rec.id].status == "withheld"
     assert store.outbox.stats().pending == 0
+
+
+# -- what a box wrote before the rename ----------------------------------------------
+
+def test_old_sync_state_is_kept(make_client, cloud, store):
+    (store.data_dir / STATE_FILE).write_text(json.dumps({
+        "grandma_since": "2026-11-25T12:00:00.000Z",
+        "grandma_imported": ["RE1"],
+        "grandma_skipped": ["RE0"],
+        "grandma_failures": {"RE9": 2},
+    }))
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
+    client = make_client()
+    assert client.state.caller_since == "2026-11-25T12:00:00.000Z"
+    assert client.state.caller_imported == ["RE1"]
+    assert client.state.caller_skipped == ["RE0"]
+    assert client.state.caller_failures == {"RE9": 2}
+    rep = client.run_once()
+    assert rep.ok and rep.imported == []
+    asked = [r for r in cloud.requests if r.path == "/api/allowed_callers/messages"]
+    assert asked[0].query["since"] == "2026-11-25T12:00:00.000Z"
+    saved = (store.data_dir / STATE_FILE).read_text()
+    assert "caller_since" in saved and "grandma" not in saved
+
+
+def test_new_sync_state_keys_win_over_old(store):
+    path = store.data_dir / STATE_FILE
+    path.write_text(json.dumps({"grandma_since": "old", "caller_since": "new",
+                                "grandma_imported": ["RE1"], "caller_imported": []}))
+    state = load_state(path)
+    assert state.caller_since == "new" and state.caller_imported == []
+
+
+def test_imports_old_and_new_keys(client, cloud):
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z",
+                     key="recordings/grandma/2026/11/25/RE1.wav")
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z",
+                     key="recordings/allowed_callers/2026/11/25/RE2.wav")
+    assert client.run_once().imported == ["RE1", "RE2"]
+
+
+def test_announces_recording_with_old_media_path(client, cloud, store):
+    rel = "recordings/zozo/2026/11/25/a.wav"
+    path = store.write_media(rel, b"RIFF")
+    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0)
+    store.outbox.enqueue(rel, path=path, content_type="audio/wav")
+    rep = client.run_once()
+    assert rep.ok and rep.announced == [rec.id]
+    assert cloud.json_object(f"control/child_user/{rec.id}.json")["media_key"] == rel
+
+
+def test_old_queued_withhold_sent_first(client, cloud, store):
+    store.outbox.enqueue("content/index/a.json", record={})
+    store.outbox.enqueue("control/zozo/x-withhold.json",
+                         record={"action": "withhold", "rec_id": "x"})
+    assert client.run_once().ok
+    assert cloud.puts()[0] == "control/zozo/x-withhold.json"

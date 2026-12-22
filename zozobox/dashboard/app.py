@@ -28,6 +28,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from ..store import RecStatus, Slot, Store, StoreError
 from ..store.settings import APPROVAL_PERIOD_DAYS, SPECS, SettingsError
+from ..sync.client import enqueue_withhold
 from . import queries as Q
 from .auth import (
     AUTH_FILE_NAME,
@@ -735,17 +736,13 @@ def create_app(
 
 def withhold_recording(store: Store, rec_id: str):
     """Parent delete of a voice message. Zozo's message is withheld locally
-    AND a control record requests that the cloud stop publication on sync: control/zozo/<rec_id>-withhold.json (docs/SYNC.md).
+    AND a control record requests that the cloud stop publication on sync: control/child_user/<rec_id>-withhold.json (docs/SYNC.md).
     Grandma's messages are withheld locally only. Raises StoreError if unknown."""
     rec = store.recordings.get(rec_id)
     with store.db.tx():
         rec = store.recordings.withhold(rec_id)
         if rec.slot is Slot.CHILD_USER:
-            store.outbox.enqueue(
-                f"control/zozo/{rec_id}-withhold.json",
-                record={"action": "withhold", "rec_id": rec_id},
-                content_type="application/json",
-            )
+            enqueue_withhold(store, rec_id)
         store.events.append(WITHHOLD_EVENT, {"rec_id": rec_id, "slot": rec.slot.value})
     log.info("dashboard: withheld %s %s", rec.slot.value, rec_id)
     return rec
