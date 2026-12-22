@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -13,7 +14,6 @@ ANA = Caller("a1", "Ana", "+12025550102")
 def test_empty_slots(store):
     assert store.recordings.live(Slot.CHILD_USER) is None
     assert store.recordings.live("allowed_callers") is None
-    assert not store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
 
 
 def test_overwrite_supersedes_and_keeps_old(store, clock):
@@ -50,15 +50,23 @@ def test_late_sync_of_older_message_does_not_replace_live(store, clock):
     assert store.recordings.get(old.id).status is RecStatus.SUPERSEDED
 
 
+def test_has_sound_needs_the_audio_file(store):
+    rec = store.recordings.put(Slot.ALLOWED_CALLERS, "rec/g.wav")
+    assert not store.has_sound(rec)
+    store.write_media(rec.media, b"x")
+    assert store.has_sound(rec)
+    assert not store.has_sound(replace(rec, media="rec"))  # a folder
+    assert not store.has_sound(replace(rec, media="../g.wav"))  # never a crash
+
+
 def test_heard_and_published(store, clock):
     g = store.recordings.put(Slot.ALLOWED_CALLERS, "g.opus")
-    assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
+    assert g.heard_at is None
     store.recordings.mark_heard(g.id)
     t = store.recordings.get(g.id).heard_at
     clock.advance(minutes=1)
     store.recordings.mark_heard(g.id)
     assert store.recordings.get(g.id).heard_at == t
-    assert not store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     z = store.recordings.put(Slot.CHILD_USER, "z.opus")
     assert store.recordings.mark_published(z.id).published_at == clock()
 

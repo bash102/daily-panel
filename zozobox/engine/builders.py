@@ -316,11 +316,7 @@ def playable_messages(eng: "Engine") -> "list[tuple[Recording, Caller]]":
     store = eng.store
     out = []
     for rec, caller in store.recordings.caller_messages(effective(store.settings.phone_line)):
-        try:
-            ok = store.media_path(rec.media).is_file()
-        except Exception:
-            ok = False
-        if ok:
+        if store.has_sound(rec):
             out.append((rec, caller))
         else:
             log.debug("caller message %s has no audio file", rec.id)  # asked every few seconds

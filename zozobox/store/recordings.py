@@ -257,11 +257,6 @@ class RecordingSlots:
             rec_id, "published_at=COALESCE(published_at, ?)", (ts_str(at or self._clock()),)
         )
 
-    def has_unheard(self, slot: Slot | str) -> bool:
-        """Whether the newest live recording in `slot` is still unheard."""
-        rec = self.live(slot)
-        return rec is not None and rec.heard_at is None
-
     def review_ends_at(self, rec: Recording, review_delay_s: float) -> datetime:
         """Nominal end of the review window (recording time + delay). The cloud
         is authoritative and also pauses the window during quiet hours."""

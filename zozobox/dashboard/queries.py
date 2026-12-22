@@ -239,7 +239,7 @@ def describe_messages(store: Store, recs: list[Recording]) -> dict[str, CallerMe
         if rec.status is RecStatus.WITHHELD:
             state = "withheld"
         elif rec.id in current:
-            state = "plays" if _has_sound(store, rec) else "no_sound"
+            state = "plays" if store.has_sound(rec) else "no_sound"
         elif rec.status is RecStatus.LIVE and caller is None and not old:
             state = "removed"
         else:
@@ -248,14 +248,6 @@ def describe_messages(store: Store, recs: list[Recording]) -> dict[str, CallerMe
             rec.meta.get("caller_name") or ("Grandma-La" if old else "Someone not on the list"))
         out[rec.id] = CallerMessage(rec, name, state)
     return out
-
-
-def _has_sound(store: Store, rec: Recording) -> bool:
-    """The box and its red light skip a message whose file is missing."""
-    try:
-        return store.media_path(rec.media).is_file()
-    except Exception:
-        return False
 
 
 def reply_name(store: Store) -> str | None:

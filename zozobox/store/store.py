@@ -25,7 +25,7 @@ from .daily import DailyState
 from .db import Database, StoreError, to_utc
 from .events import Event, EventLog
 from .outbox import Outbox
-from .recordings import RecordingSlots
+from .recordings import Recording, RecordingSlots
 from .requests import BoxRequests
 from .settings import Settings
 
@@ -158,6 +158,14 @@ class Store:
 
     def media_exists(self, rel: str) -> bool:
         return self.media_path(rel).exists()
+
+    def has_sound(self, rec: Recording) -> bool:
+        """Whether its audio file is there. The box and its red light skip a
+        message without one, and the dashboard says so."""
+        try:
+            return self.media_path(rec.media).is_file()
+        except Exception:
+            return False
 
     def rel_media(self, path: str | Path) -> str:
         """Media-relative form of an absolute path inside the media dir."""

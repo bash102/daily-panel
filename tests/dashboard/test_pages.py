@@ -237,7 +237,7 @@ def test_withhold_caller_message_is_local_only(dash, client, items):
     r = client.post(f"/recordings/{gid}/withhold")
     assert r.status_code == 303 and "withheld_caller" in r.headers["location"]
     assert dash.store.recordings.get(gid).status is RecStatus.WITHHELD
-    assert not dash.store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
+    assert dash.store.recordings.live(Slot.ALLOWED_CALLERS) is None
     after = {i.remote_key for i in dash.store.outbox.pending()}
     assert after == before
 

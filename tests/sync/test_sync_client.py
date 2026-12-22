@@ -430,7 +430,7 @@ def test_imports_grandma_messages_into_the_live_slot(make_client, cloud, store):
     assert live.meta["source"] == "cloud"
     assert store.media_path(live.media).read_bytes() == b"NORM:two"
     assert store.recordings.get("RE1").status is RecStatus.SUPERSEDED
-    assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
+    assert live.heard_at is None
     # second pass: nothing new, asks from two hours before the watermark
     assert client.run_once().imported == []
     last = [r for r in cloud.requests if r.path == "/api/allowed_callers/messages"][-1]
@@ -446,11 +446,10 @@ def test_new_grandma_message_supersedes_the_heard_one(client, cloud, store):
     cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z")
     client.run_once()
     store.recordings.mark_heard("RE1")
-    assert not store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z")
     client.run_once()
-    assert store.recordings.live(Slot.ALLOWED_CALLERS).id == "RE2"
-    assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
+    live = store.recordings.live(Slot.ALLOWED_CALLERS)
+    assert live.id == "RE2" and live.heard_at is None
 
 
 def test_each_caller_keeps_a_live_message(client, cloud, store):
