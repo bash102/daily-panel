@@ -1,0 +1,114 @@
+import json
+import logging
+
+import pytest
+
+from zozobox.phone_line import (DEFAULT_ID, Caller, PhoneLine, dump_phone_line, effective,
+                                new_caller_id, normalize_number, parse_phone_line)
+from zozobox.store import SettingsError
+
+
+def caller(i, number=None, name="Aunt Jo"):
+    return {"id": f"c{i}", "name": name, "number": number or f"+1555123{i:04d}"}
+
+
+def line(*callers, reply_contact=None):
+    return {"callers": list(callers), "reply_contact": reply_contact}
+
+
+@pytest.mark.parametrize("text", ["(555) 123-4567", "1 555 123 4567", "+15551234567",
+                                  "555.123.4567"])
+def test_normalize_us_spellings(text):
+    assert normalize_number(text) == "+15551234567"
+
+
+def test_normalize_keeps_international():
+    assert normalize_number("+442071838750") == "+442071838750"
+
+
+@pytest.mark.parametrize("text", ["", "12345", "+0123456789", "call me", "555-123-4567 ext 2",
+                                  "+1234567890123456",
+                                  # Twilio's stand-ins for hidden callers
+                                  "+266696687", "+7378742833", "+2562533", "+8656696",
+                                  "+86282452253"])
+def test_normalize_rejects(text):
+    with pytest.raises(ValueError):
+        normalize_number(text)
+
+
+def test_parse_cleans_and_dumps_the_worker_shape():
+    p = parse_phone_line(line({"id": "a_1", "name": "  Aunt   Jo ", "number": "(555) 123-4567"},
+                              reply_contact="a_1"))
+    jo = Caller("a_1", "Aunt Jo", "+15551234567")
+    assert p == PhoneLine((jo,), "a_1")
+    assert p.caller("a_1") == jo and p.caller("nobody") is None
+    assert dump_phone_line(p) == line(
+        {"id": "a_1", "name": "Aunt Jo", "number": "+15551234567"}, reply_contact="a_1")
+
+
+def test_parse_accepts_limits():
+    p = parse_phone_line(line(*(caller(i) for i in range(20))))
+    assert len(p.callers) == 20 and p.reply_contact is None
+    assert parse_phone_line(line(caller(1, name="x" * 30))).callers[0].name == "x" * 30
+
+
+@pytest.mark.parametrize("value, message", [
+    (line(*(caller(i) for i in range(21))), "at most 20"),
+    (line(caller(1, "+15551234567"), caller(2, "(555) 123-4567")), "caller 2: .*same number"),
+    (line(caller(1), {**caller(2), "id": "c1"}), "caller 2: "),
+    (line({**caller(1), "id": DEFAULT_ID}), "caller 1: "),
+    (line({**caller(1), "id": "no spaces"}), "caller 1: "),
+    (line({**caller(1), "id": "x" * 65}), "caller 1: "),
+    (line(caller(1, name="")), "caller 1 name"),
+    (line(caller(1, name="x" * 31)), "caller 1 name"),
+    (line(caller(1, name="<b>")), "caller 1 name"),
+    (line(caller(1), caller(2, "call me")), "caller 2: "),
+    (line(caller(1), reply_contact="c2"), "reply contact"),
+    (line("Aunt Jo"), "caller 1"),
+    ({"callers": "Aunt Jo"}, "list"),
+    ([], "phone_line"),
+])
+def test_parse_rejects(store, value, message):
+    with pytest.raises(SettingsError, match=message):
+        store.settings.set("phone_line", value)
+
+
+def test_errors_never_quote_a_number():
+    with pytest.raises(SettingsError) as e:
+        parse_phone_line(line(caller(1, "+15551234567"), caller(2, "+15551234567")))
+    assert "5551234567" not in str(e.value)
+    with pytest.raises(ValueError) as e:
+        normalize_number("+86282452253")
+    assert "86282452253" not in str(e.value)
+
+
+def test_setting_round_trips(store):
+    assert store.settings.phone_line == PhoneLine((), None)
+    p = PhoneLine((Caller(new_caller_id(), "Aunt Jo", "+15551234567"),), None)
+    store.settings.phone_line = p
+    assert store.settings.phone_line == p
+    assert store.settings.as_dict()["phone_line"] == dump_phone_line(p)
+
+
+def test_effective_falls_back_to_grandma_la(store):
+    assert effective(store.settings.phone_line) == PhoneLine(
+        (Caller(DEFAULT_ID, "Grandma-La", ""),), DEFAULT_ID)
+    p = parse_phone_line(line(caller(1)))
+    assert effective(p) is p
+
+
+@pytest.mark.parametrize("key, stored", [
+    ("phone_line", line(caller(1, "+15551234567"), reply_contact="Secretname")),
+    ("caregivers", ["Secretname, +15551234567"]),
+    ("comfort_things", [{"name": "Secretname +15551234567" * 3}]),
+    ("places", ["Secretname +15551234567" * 3]),
+])
+def test_bad_stored_personal_value_is_not_logged(store, caplog, key, stored):
+    with store.db.tx() as c:
+        c.execute("INSERT INTO settings(key, value, updated_at) VALUES (?,?,?)",
+                  (key, json.dumps(stored), "2026-03-10T00:00:00Z"))
+    with caplog.at_level(logging.DEBUG, logger="zozobox"):
+        value = store.settings.get(key)
+    assert value == (PhoneLine((), None) if key == "phone_line" else ())
+    assert key in caplog.text
+    assert "Secretname" not in caplog.text and "5551234567" not in caplog.text

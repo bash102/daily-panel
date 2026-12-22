@@ -17,6 +17,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ..phone_line import PhoneLine, dump_phone_line, parse_phone_line
 from .db import Database, ts_str
 
 log = logging.getLogger(__name__)
@@ -255,6 +256,7 @@ class _Spec:
     default: Any
     parse: Callable[[Any], Any]  # python or JSON form -> typed (validates)
     dump: Callable[[Any], Any]  # typed -> JSON-able
+    private: bool = False  # family names or numbers: never log the stored value
 
 
 SPECS: dict[str, _Spec] = {
@@ -278,13 +280,17 @@ SPECS: dict[str, _Spec] = {
         None, _parse_date, lambda d: None if d is None else d.isoformat()
     ),
     "child_name": _Spec(DEFAULT_CHILD_NAME, _parse_child_name, _ident),
-    "caregivers": _Spec((), _parse_list(MAX_CAREGIVERS, _parse_caregiver, _ident), list),
+    "caregivers": _Spec(
+        (), _parse_list(MAX_CAREGIVERS, _parse_caregiver, _ident), list, private=True
+    ),
     "comfort_things": _Spec(
         (),
         _parse_list(MAX_COMFORT_THINGS, _parse_comfort_thing, lambda t: t.name),
         lambda ts: [{"name": t.name, "what": t.what} for t in ts],
+        private=True,
     ),
-    "places": _Spec((), _parse_list(MAX_PLACES, _parse_place, _ident), list),
+    "places": _Spec((), _parse_list(MAX_PLACES, _parse_place, _ident), list, private=True),
+    "phone_line": _Spec(PhoneLine((), None), parse_phone_line, dump_phone_line, private=True),
 }
 
 
@@ -302,7 +308,10 @@ class Settings:
         try:
             return spec.parse(json.loads(row["value"]))
         except (SettingsError, ValueError, TypeError):
-            log.warning("settings: bad stored %s=%r, using default", key, row["value"])
+            if spec.private:
+                log.warning("settings: bad stored %s, using default", key)
+            else:
+                log.warning("settings: bad stored %s=%r, using default", key, row["value"])
             return spec.default
 
     def set(self, key: str, value: Any) -> Any:
@@ -382,6 +391,9 @@ class Settings:
     )
     places: tuple[str, ...] = property(  # type: ignore[assignment]
         lambda self: self.get("places"), lambda self, v: self.set("places", v)
+    )
+    phone_line: PhoneLine = property(  # type: ignore[assignment]
+        lambda self: self.get("phone_line"), lambda self, v: self.set("phone_line", v)
     )
 
     @property
