@@ -49,7 +49,7 @@ describe("publishing", () => {
 
   it("follows the configured timezone and delay", async () => {
     await w.deps.repo.setConfig(
-      { quiet_hours: { start: "19:00", end: "07:00" }, timezone: "Europe/Berlin", review_delay_s: 600, child_name: "Ada" },
+      { quiet_hours: { start: "19:00", end: "07:00" }, timezone: "Europe/Berlin", review_delay_s: 600, child_name: "Ada", phone_line: null },
       "2026-11-25T00:00:00.000Z",
     );
     // 15:00Z = 16:00 Berlin; +10 min

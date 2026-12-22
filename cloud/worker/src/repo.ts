@@ -1,6 +1,8 @@
 /** D1 data access. All SQL lives here; everything else talks to Repo. */
 
-import type { SqlDb } from "./types";
+import { parsePhoneLine } from "./control";
+import type { PhoneLine } from "./phoneLine";
+import type { Logger, SqlDb } from "./types";
 import { DEFAULT_CONFIG, type BoxConfig } from "./time";
 
 export type ChildStatus = "pending" | "published" | "withheld" | "superseded";
@@ -28,6 +30,10 @@ export interface CallerMessageRow {
   duration_s: number | null;
   call_sid: string | null;
   created_at: string;
+  /** Who left it, as listed at the time; null on rows from before the caller list. */
+  caller_id: string | null;
+  caller: string | null; // E.164
+  caller_name: string | null;
 }
 
 export type IngestStatus = "pending" | "stored" | "done" | "failed" | "rejected";
@@ -42,6 +48,9 @@ export interface IngestRow {
   attempts: number;
   last_error: string | null;
   updated_at: string;
+  caller_id: string | null;
+  caller: string | null; // E.164
+  caller_name: string | null;
 }
 
 export interface CallerLock {
@@ -69,31 +78,62 @@ export interface NewChildMessage {
 export type RegisterResult = "registered" | "superseded" | "exists" | "withheld";
 
 export class Repo {
-  constructor(private readonly db: SqlDb) {}
+  constructor(
+    private readonly db: SqlDb,
+    private readonly log: Logger = console,
+  ) {}
 
   // -- config -----------------------------------------------------------------
   async getConfig(): Promise<BoxConfig> {
     const r = await this.db
-      .prepare("SELECT quiet_start, quiet_end, timezone, review_delay_s, child_name FROM config WHERE id = 1")
-      .first<{ quiet_start: string; quiet_end: string; timezone: string; review_delay_s: number; child_name: string | null }>();
+      .prepare("SELECT quiet_start, quiet_end, timezone, review_delay_s, child_name, phone_line FROM config WHERE id = 1")
+      .first<{
+        quiet_start: string;
+        quiet_end: string;
+        timezone: string;
+        review_delay_s: number;
+        child_name: string | null;
+        phone_line: string | null;
+      }>();
     if (!r) return { ...DEFAULT_CONFIG, quiet_hours: { ...DEFAULT_CONFIG.quiet_hours } };
     return {
       quiet_hours: { start: r.quiet_start, end: r.quiet_end },
       timezone: r.timezone,
       review_delay_s: Number(r.review_delay_s),
       child_name: r.child_name ?? DEFAULT_CONFIG.child_name,
+      phone_line: this.storedPhoneLine(r.phone_line),
     };
+  }
+
+  private storedPhoneLine(text: string | null): PhoneLine | null {
+    if (text === null) return null;
+    try {
+      return parsePhoneLine(JSON.parse(text));
+    } catch {
+      // Not the error itself: JSON.parse quotes the text, which holds phone numbers.
+      this.log.warn("config: bad stored phone_line, using none");
+      return null;
+    }
   }
 
   async setConfig(cfg: BoxConfig, now: string): Promise<void> {
     await this.db
       .prepare(
-        "INSERT INTO config(id, quiet_start, quiet_end, timezone, review_delay_s, child_name, updated_at) " +
-          "VALUES (1, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET quiet_start = excluded.quiet_start, " +
+        "INSERT INTO config(id, quiet_start, quiet_end, timezone, review_delay_s, child_name, phone_line, updated_at) " +
+          "VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET quiet_start = excluded.quiet_start, " +
           "quiet_end = excluded.quiet_end, timezone = excluded.timezone, " +
-          "review_delay_s = excluded.review_delay_s, child_name = excluded.child_name, updated_at = excluded.updated_at",
+          "review_delay_s = excluded.review_delay_s, child_name = excluded.child_name, " +
+          "phone_line = excluded.phone_line, updated_at = excluded.updated_at",
       )
-      .bind(cfg.quiet_hours.start, cfg.quiet_hours.end, cfg.timezone, cfg.review_delay_s, cfg.child_name, now)
+      .bind(
+        cfg.quiet_hours.start,
+        cfg.quiet_hours.end,
+        cfg.timezone,
+        cfg.review_delay_s,
+        cfg.child_name,
+        cfg.phone_line && JSON.stringify(cfg.phone_line),
+        now,
+      )
       .run();
   }
 
@@ -239,10 +279,10 @@ export class Repo {
   async insertCallerMessage(g: Omit<CallerMessageRow, "created_at">, now: string): Promise<void> {
     await this.db
       .prepare(
-        "INSERT OR IGNORE INTO caller_messages(id, key, recorded_at, duration_s, call_sid, created_at) " +
-          "VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO caller_messages(id, key, recorded_at, duration_s, call_sid, created_at, " +
+          "caller_id, caller, caller_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .bind(g.id, g.key, g.recorded_at, g.duration_s, g.call_sid, now)
+      .bind(g.id, g.key, g.recorded_at, g.duration_s, g.call_sid, now, g.caller_id, g.caller, g.caller_name)
       .run();
   }
 

@@ -217,7 +217,16 @@ export async function ingestRecording(d: Deps, row: IngestRow): Promise<void> {
         customMetadata: { recording_sid: sid, recorded_at: iso(recordedAt) },
       });
       await d.repo.insertCallerMessage(
-        { id: sid, key, recorded_at: iso(recordedAt), duration_s: row.duration_s, call_sid: row.call_sid },
+        {
+          id: sid,
+          key,
+          recorded_at: iso(recordedAt),
+          duration_s: row.duration_s,
+          call_sid: row.call_sid,
+          caller_id: row.caller_id,
+          caller: row.caller,
+          caller_name: row.caller_name,
+        },
         iso(d.now()),
       );
       await d.repo.updateIngest(sid, "stored", iso(d.now()));

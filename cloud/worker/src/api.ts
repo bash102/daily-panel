@@ -95,7 +95,15 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
     const keyFor = (key: string) =>
       oldPath && key.startsWith(CALLER_PREFIX) ? OLD_CALLER_PREFIX + key.slice(CALLER_PREFIX.length) : key;
     return json(
-      rows.map((r) => ({ id: r.id, key: keyFor(r.key), recorded_at: r.recorded_at, duration_s: r.duration_s })),
+      rows.map((r) => ({
+        id: r.id,
+        key: keyFor(r.key),
+        recorded_at: r.recorded_at,
+        duration_s: r.duration_s,
+        caller_id: r.caller_id,
+        caller: r.caller,
+        caller_name: r.caller_name,
+      })),
     );
   }
 

@@ -50,7 +50,7 @@ export interface DepsInput {
 export function makeDeps(i: DepsInput): Deps {
   const now = i.now ?? (() => new Date());
   const log = i.log ?? console;
-  const repo = new Repo(i.db);
+  const repo = new Repo(i.db, log);
   const twilio =
     i.twilio ?? new TwilioRest(i.twilioAccountSid, i.settings.twilioAuthToken, i.settings.fromNumber, i.fetchFn);
   const notifyParent = async (body: string) => {

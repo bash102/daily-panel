@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { effectiveLine, findCaller, replyContact, type PhoneLine } from "../src/phoneLine";
+import { DEFAULT_CONFIG } from "../src/time";
+
+const JO = { id: "a_1", name: "Aunt Jo", number: "+15551234567" };
+const BO = { id: "b_2", name: "Uncle Bo", number: "+442071838750" };
+const LINE: PhoneLine = { callers: [JO, BO], reply_contact: "b_2" };
+const SECRET = "+15550002222";
+
+describe("effectiveLine", () => {
+  it("uses the saved list, and only that", () => {
+    expect(effectiveLine({ ...DEFAULT_CONFIG, phone_line: LINE }, SECRET)).toEqual(LINE);
+  });
+
+  it("falls back to the secret's number when there is no list or an empty one", () => {
+    for (const phone_line of [null, { callers: [], reply_contact: null }]) {
+      expect(effectiveLine({ ...DEFAULT_CONFIG, phone_line }, SECRET)).toEqual({
+        callers: [{ id: "default", name: "Grandma-La", number: SECRET }],
+        reply_contact: "default",
+      });
+    }
+  });
+
+  it("has no callers when the secret is empty too", () => {
+    expect(effectiveLine(DEFAULT_CONFIG, "")).toEqual({ callers: [], reply_contact: null });
+  });
+});
+
+describe("findCaller", () => {
+  it("matches with and without +1", () => {
+    for (const from of ["+15551234567", "15551234567", "5551234567"]) expect(findCaller(LINE, from), from).toEqual(JO);
+    expect(findCaller(LINE, "+442071838750")).toEqual(BO);
+  });
+
+  it("matches nobody for hidden and unlisted numbers", () => {
+    for (const from of ["", "anonymous", "+266696687", "+15559999999"]) {
+      expect(findCaller(LINE, from), from).toBeNull();
+      expect(findCaller(effectiveLine(DEFAULT_CONFIG, ""), from), from).toBeNull();
+    }
+  });
+});
+
+describe("replyContact", () => {
+  it("is the chosen caller, or null when none is chosen", () => {
+    expect(replyContact(LINE)).toEqual(BO);
+    expect(replyContact({ ...LINE, reply_contact: null })).toBeNull();
+  });
+});

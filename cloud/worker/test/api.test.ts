@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleRequest } from "../src/app";
 import { canGet, canPut, isSafeKey, parseControlKey } from "../src/keys";
 import { makeWorld, type World } from "./fakes";
 import { apiRequest } from "./helpers";
 
 let w: World;
+const NO_CALLER = { caller_id: null, caller: null, caller_name: null };
 const call = (req: Request) => handleRequest(w.deps, req);
 const putJson = (key: string, body: unknown, token?: string | null) =>
   call(apiRequest("PUT", `/api/objects/${key}`, JSON.stringify(body), { token, contentType: "application/json" }));
@@ -124,11 +125,12 @@ describe("control commands", () => {
   };
 
   it("config is validated, stored in R2 and applied", async () => {
-    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "Europe/Berlin", review_delay_s: 1800, child_name: "Zoë" };
-    const r = await putJson("control/config.json", cfg);
+    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "Europe/Berlin", review_delay_s: 1800, child_name: "Zoë", phone_line: null };
+    const { phone_line: _, ...sent } = cfg; // an older box sends no phone_line
+    const r = await putJson("control/config.json", sent);
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ ok: true, applied: true, result: "config" });
-    expect(JSON.parse(w.r2.text("control/config.json")!)).toEqual(cfg);
+    expect(JSON.parse(w.r2.text("control/config.json")!)).toEqual(sent);
     expect(await w.deps.repo.getConfig()).toEqual(cfg);
     const g = await call(apiRequest("GET", "/api/config"));
     expect(await g.json()).toEqual(cfg);
@@ -151,6 +153,75 @@ describe("control commands", () => {
       expect((await putJson("control/config.json", { ...cfg, child_name: sent })).status).toBe(200);
       expect((await w.deps.repo.getConfig()).child_name).toBe(kept);
     }
+  });
+
+  describe("phone_line", () => {
+    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800, child_name: "Zozo" };
+    const caller = (i: number, extra: object = {}) => ({ id: `c_${i}`, name: `Caller ${i}`, number: `+1555123${1000 + i}`, ...extra });
+    const callers = (n: number) => Array.from({ length: n }, (_, i) => caller(i));
+    const put = (phone_line: unknown) => putJson("control/config.json", { ...cfg, phone_line });
+    const served = async () => ((await (await call(apiRequest("GET", "/api/config"))).json()) as { phone_line: unknown }).phone_line;
+
+    it("is returned exactly as sent", async () => {
+      for (const line of [
+        { callers: [caller(1, { name: "Ava's mom" }), caller(2, { number: "+442071838750" })], reply_contact: "c_2" },
+        { callers: callers(20), reply_contact: null },
+        { callers: [caller(1, { id: "x".repeat(64), name: "🦆".repeat(30) })], reply_contact: null },
+        { callers: [], reply_contact: null },
+      ]) {
+        expect((await put(line)).status).toBe(200);
+        expect(await served()).toEqual(line);
+      }
+    });
+
+    it("is cleared by a box that sends none", async () => {
+      await put({ callers: [caller(1)], reply_contact: "c_1" });
+      expect((await putJson("control/config.json", cfg)).status).toBe(200);
+      expect(await served()).toBeNull();
+    });
+
+    it("a bad one fails the whole upload with 422 and changes nothing", async () => {
+      const good = { callers: [caller(1)], reply_contact: "c_1" };
+      await put(good);
+      const stored = w.r2.text("control/config.json");
+      const one = (extra: object) => ({ callers: [caller(1, extra)], reply_contact: null });
+      const bad: [string, unknown][] = [
+        ["null", null],
+        ["a list", []],
+        ["no callers", { reply_contact: null }],
+        ["21 callers", { callers: callers(21), reply_contact: null }],
+        ["caller not an object", { callers: ["+15551234567"], reply_contact: null }],
+        ...["5551234567", "+0551234567", "+155512", "+1234567890123456", "+1 555 123 4567", "+15551234567\n", "", null, 15551234567].map(
+          (number): [string, unknown] => [`number ${number}`, one({ number })],
+        ),
+        ...["", "a-b", "x".repeat(65), null].map((id): [string, unknown] => [`id ${id}`, one({ id })]),
+        ...["", " ", "x".repeat(31), "A\nB", undefined].map((name): [string, unknown] => [`name ${name}`, one({ name })]),
+        ["duplicate numbers", { callers: [caller(1), caller(2, { number: caller(1).number })], reply_contact: null }],
+        ["duplicate ids", { callers: [caller(1), caller(2, { id: "c_1" })], reply_contact: null }],
+        ["unlisted reply_contact", { callers: [caller(1)], reply_contact: "c_2" }],
+        ["no reply_contact", { callers: [caller(1)] }],
+      ];
+      for (const [what, line] of bad) {
+        const res = await putJson("control/config.json", { ...cfg, timezone: "Europe/Berlin", phone_line: line });
+        expect(res.status, what).toBe(422);
+        expect(await res.text(), what).not.toMatch(/\d{5}/); // the box may log it
+      }
+      expect(await w.deps.repo.getConfig()).toEqual({ ...cfg, phone_line: good });
+      expect(w.r2.text("control/config.json")).toBe(stored);
+    });
+
+    it("a stored one that no longer parses is null, logged without the number", async () => {
+      const warn = vi.spyOn(w.deps.log, "warn");
+      await put({ callers: [caller(1)], reply_contact: null });
+      for (const text of ['{"callers": [{"number": "+15551234567"}]}', "+15551234567 {not json"]) {
+        warn.mockClear();
+        w.db.raw.prepare("UPDATE config SET phone_line = ?").run(text);
+        expect(await w.deps.repo.getConfig()).toEqual({ ...cfg, phone_line: null });
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(warn.mock.calls)).toContain("phone_line");
+        expect(JSON.stringify(warn.mock.calls)).not.toContain("555");
+      }
+    });
   });
 
   it("bad config is refused with 422 and not stored", async () => {
@@ -224,7 +295,7 @@ describe("caller messages", () => {
       ["RE3", "2026-11-25T13:00:00.000Z"],
     ] as const) {
       await w.deps.repo.insertCallerMessage(
-        { id, key: `recordings/allowed_callers/x/${id}.wav`, recorded_at: t, duration_s: 10, call_sid: "CA" },
+        { id, key: `recordings/allowed_callers/x/${id}.wav`, recorded_at: t, duration_s: 10, call_sid: "CA", ...NO_CALLER },
         t,
       );
     }
@@ -234,7 +305,15 @@ describe("caller messages", () => {
     const r = await call(apiRequest("GET", "/api/allowed_callers/messages"));
     const list = (await r.json()) as { id: string }[];
     expect(list.map((m) => m.id)).toEqual(["RE1", "RE2", "RE3"]);
-    expect(list[0]).toEqual({ id: "RE1", key: "recordings/allowed_callers/x/RE1.wav", recorded_at: "2026-11-24T12:00:00.000Z", duration_s: 10 });
+    expect(list[0]).toEqual({ id: "RE1", key: "recordings/allowed_callers/x/RE1.wav", recorded_at: "2026-11-24T12:00:00.000Z", duration_s: 10, ...NO_CALLER });
+  });
+
+  it("says who left each message", async () => {
+    const who = { caller_id: "a_1", caller: "+15551234567", caller_name: "Aunt Jo" };
+    const row = { id: "RE4", key: "recordings/allowed_callers/x/RE4.wav", recorded_at: "2026-11-26T12:00:00.000Z", duration_s: 10, ...who };
+    await w.deps.repo.insertCallerMessage({ ...row, call_sid: "CA" }, row.recorded_at);
+    const r = await call(apiRequest("GET", "/api/allowed_callers/messages?since=2026-11-26T00:00:00Z"));
+    expect(await r.json()).toEqual([row]);
   });
 
   it("filters by since (inclusive), in any ISO offset", async () => {
@@ -248,9 +327,10 @@ describe("old names from a box that has not upgraded", () => {
   const at = "2026-11-25T12:00:00.000Z";
 
   const listed = async (path: string) => (await call(apiRequest("GET", path))).json();
+  const WHO = { caller_id: "a_1", caller: "+15551234567", caller_name: "Aunt Jo" };
   const store = async (id: string, key: string, text: string) => {
     await w.r2.put(key, text, { httpMetadata: { contentType: "audio/wav" } });
-    await w.deps.repo.insertCallerMessage({ id, key, recorded_at: at, duration_s: 10, call_sid: "CA" }, at);
+    await w.deps.repo.insertCallerMessage({ id, key, recorded_at: at, duration_s: 10, call_sid: "CA", ...WHO }, at);
   };
 
   it("old and new child message paths return the same rows", async () => {
@@ -265,7 +345,7 @@ describe("old names from a box that has not upgraded", () => {
 
   it("a new caller message is listed on the old path with an old key that downloads", async () => {
     await store("RE1", "recordings/allowed_callers/x/RE1.wav", "new bytes");
-    const row = { id: "RE1", recorded_at: at, duration_s: 10 };
+    const row = { id: "RE1", recorded_at: at, duration_s: 10, ...WHO };
     expect(await listed("/api/grandma/messages")).toEqual([{ ...row, key: "recordings/grandma/x/RE1.wav" }]);
     expect(await listed("/api/allowed_callers/messages")).toEqual([
       { ...row, key: "recordings/allowed_callers/x/RE1.wav" },
