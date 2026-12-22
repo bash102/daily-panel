@@ -70,7 +70,7 @@ class FakeLedBackend:
         self.duty: dict[int, int] = {}
         self.writes = 0
         self.fail_next = 0  # simulate I2C errors
-        self.fail_after = 0  # the nth transfer from now fails, once
+        self.fail_after = 0
         self.closed = False
         self.sleeping = False
         self.setups = 0
