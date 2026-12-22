@@ -1,4 +1,6 @@
-"""Caller messages on the red button, and the child's recorded reply (SPEC 2.2)."""
+"""Caller messages on the red button, and the message a parent asks the child for (SPEC 2.2)."""
+
+import threading
 
 import pytest
 
@@ -7,7 +9,7 @@ from zozobox.buttons import ButtonArbiter
 from zozobox.config import ButtonConfig, Role
 from zozobox.engine import RecordStep
 from zozobox.leds import LedState
-from zozobox.phone_line import announce_key
+from zozobox.phone_line import announce_key, dump_phone_line, invite_key, PhoneLine
 from zozobox.store import RecStatus, Slot
 
 RED = Role.MESSAGES
@@ -517,3 +519,230 @@ def test_parent_chord_during_recording_saves_and_stops(make_box):
     assert box.store.recordings.live(Slot.CHILD_USER).duration_s == 7.0
     assert len(box.chords) == 1
     assert box.audio.stop_all_calls == 1
+
+
+# ------------------------------------------------- a parent asks for a message ---
+
+INVITE = invite_key("Grandma-La")  # the reply contact until callers are listed
+
+
+def status(box):
+    return box.store.requests.latest("record_message").status
+
+
+def saved(box):
+    return box.store.recordings.live(Slot.CHILD_USER)
+
+
+def test_request_plays_invite_beep_and_records(make_box):
+    box = make_box(takes=[FakeTake(duration_s=4.0)])
+    box.request_message()
+    assert box.playing() == [INVITE] and box.eng.current.name == "record_message"
+    assert box.led(RED) is LedState.PULSE_SLOW
+    assert box.audio_in.calls == []
+    box.step_through()
+    assert box.sounds() == [INVITE, "beep"] and box.clicks() == 0
+    assert any(i.remote_key == saved(box).media for i in box.store.outbox.pending())
+    assert status(box) == "started"
+    box.poll_state()
+    assert not box.eng.busy  # once per request
+
+
+def test_invite_names_the_reply_contact(box):
+    box.set_callers("Ana", "Ben")
+    line = box.store.settings.phone_line
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, "ben"))
+    box.request_message()
+    assert box.playing() == [invite_key("Ben")]
+
+
+def test_without_an_invite_clip_it_starts_at_the_beep(make_box):
+    box = make_box(missing_phrases=[INVITE])
+    box.request_message()
+    assert box.playing() == ["beep"]
+    box.step_through()
+    assert saved(box) is not None
+
+
+def test_busy_request_waits_until_idle(box):
+    box.add_story(1)
+    box.press(Role.STORY)
+    box.request_message()
+    assert box.playing() == ["chunk_0"] and status(box) == "pending"
+    box.finish_audio()
+    box.poll_state()
+    assert box.playing() == [INVITE] and status(box) == "started"
+
+
+def test_request_too_old_while_busy_never_records(box):
+    box.add_story(1)
+    box.press(Role.STORY)
+    box.request_message()
+    box.clock.advance(299)
+    box.tick()
+    assert status(box) == "pending"  # exactly 300 s old
+    box.poll_state()
+    assert status(box) == "dropped_stale"
+    box.finish_audio()
+    box.poll_state()
+    assert not box.eng.busy and box.audio_in.calls == []
+
+
+def test_request_from_the_future_is_stale(box):
+    box.store.requests.add("record_message")
+    box.clock.advance(-301)
+    box.eng._next_state_poll = box.clock.mono()  # the engine's own clock never goes back
+    box.tick()
+    assert status(box) == "dropped_stale" and not box.eng.busy
+
+
+@pytest.mark.parametrize("age,quiet,contact,busy,expected", [
+    (301, True, False, True, "dropped_stale"),
+    (0, True, False, True, "dropped_quiet"),
+    (0, False, False, True, "dropped_no_contact"),
+    (0, False, True, True, "pending"),
+    (0, False, True, False, "started"),
+])
+def test_order_of_the_checks(box, age, quiet, contact, busy, expected):
+    box.add_story(1)
+    if busy:
+        box.press(Role.STORY)
+    if not contact:
+        box.set_callers("Ana")
+    if quiet:
+        box.store.settings.set_quiet_hours("09:00", "12:00")
+    box.store.requests.add("record_message")
+    box.clock.advance(age)
+    box.poll_state()
+    assert status(box) == expected
+    assert box.playing() == {"started": [INVITE]}.get(expected, ["chunk_0"] if busy else [])
+    assert box.audio_in.calls == []
+
+
+def test_started_is_stored_before_the_invite_plays(box):
+    seen = []
+    real = box.audio.play
+
+    def play(path, output=Output.BOTH):
+        seen.append(status(box))
+        return real(path, output)
+
+    box.audio.play = play
+    box.request_message()
+    assert seen == ["started"]
+
+
+def test_no_recording_when_the_request_cannot_be_marked(box):
+    def broken(*a, **k):
+        raise RuntimeError("disk full")
+
+    box.store.requests.finish = broken
+    box.request_message()
+    assert not box.eng.busy and box.sounds() == []
+
+
+def test_engine_start_does_not_repeat_a_started_request(box):
+    from zozobox.engine import Engine
+
+    def restart():
+        box.eng.close()
+        box.eng = Engine(box.cfg, box.store, box.audio, box.audio_in, box.printer, box.leds,
+                         box.phrases, box.classifier, box.soundboard, clock=box.clock.mono,
+                         settings=box.settings)
+
+    box.store.requests.add("record_message")
+    restart()
+    assert not box.eng.busy  # not before the engine runs
+    box.poll_state()
+    assert box.playing() == [INVITE]
+    restart()
+    box.poll_state()
+    assert not box.eng.busy and box.audio_in.calls == []
+
+
+def test_red_during_the_invite_cancels_without_recording(box):
+    box.add_caller_message()
+    box.request_message()
+    box.press(RED)
+    box.hold(RED)
+    box.release(RED)
+    assert not box.eng.busy and box.playing() == [] and box.clicks() == 1
+    box.poll_state()
+    assert not box.eng.busy and status(box) == "started"
+    assert box.audio_in.calls == [] and box.sounds() == [INVITE]
+
+
+def test_red_during_the_beep_changes_nothing(box):
+    box.record_reply()
+    box.tap(RED)
+    assert box.playing() == ["beep"]
+    box.step_through()
+    assert saved(box) is not None
+
+
+def test_red_while_recording_only_saves(make_box):
+    box = make_box(takes=[FakeTake(duration_s=6.0, wait_for_stop=True)])
+    box.add_caller_message()
+    box.record_reply()
+    box.step_through(until=recording(box))
+    box.press(RED)
+    assert saved(box).duration_s == 6.0  # at once
+    box.hold(RED)
+    box.release(RED)
+    assert not box.eng.busy and box.sounds() == [INVITE, "beep"]
+
+
+def test_other_button_during_the_invite_takes_over(box):
+    box.add_story()
+    box.request_message()
+    box.press(Role.STORY)
+    assert box.playing() == ["chunk_0"]
+    box.step_through()
+    assert box.audio_in.calls == []
+
+
+def test_request_waits_for_a_red_press_whose_message_ended(quiet_names):
+    box = quiet_names
+    box.store.settings.phone_line = dump_phone_line(
+        PhoneLine(box.store.settings.phone_line.callers, "ana"))
+    waiting(box)
+    box.finish_audio()
+    box.request_message()
+    assert not box.eng.busy and status(box) == "pending"
+    box.release(RED)
+    assert box.playing() == ["b"]
+
+
+def test_a_chord_given_up_does_not_block_requests(quiet_names):
+    """The arbiter never says how such a red press ended."""
+    box = quiet_names
+    box.store.settings.phone_line = dump_phone_line(
+        PhoneLine(box.store.settings.phone_line.callers, "ana"))
+    waiting(box)
+    box.finish_audio()
+    box.request_message()
+    box.clock.advance(6)
+    box.tick()
+    assert box.playing() == [invite_key("Ana")]
+
+
+def test_request_waits_while_the_chord_is_handled(make_box):
+    done = threading.Event()
+    t = threading.Thread(target=done.wait, args=(5,))
+    t.start()
+    box = make_box(on_parent_chord=lambda ev: t)
+    box.chord()
+    box.request_message()
+    assert not box.eng.busy and status(box) == "pending"
+    done.set()
+    t.join(5)
+    box.poll_state()
+    assert box.playing() == [INVITE]
+
+
+def test_request_waits_for_a_recorder_that_has_not_stopped(box):
+    with box.audio.speaker_muted():
+        box.request_message()
+        assert not box.eng.busy and status(box) == "pending"
+    box.poll_state()
+    assert box.playing() == [INVITE]

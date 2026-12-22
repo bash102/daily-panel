@@ -16,7 +16,6 @@ from PIL import Image, ImageDraw
 from zozobox.audio import FakeAudioIn, FakeAudioOut, FakeTake, Output
 from zozobox.buttons import Hold, ParentChord, Press, Release
 from zozobox.config import BoxConfig, LedConfig, Role
-from zozobox.engine.experience import Experience
 from zozobox.engine.sources import phrase_base
 from zozobox.engine import (
     Engine,
@@ -25,7 +24,6 @@ from zozobox.engine import (
     FakePhraseBook,
     FakeSoundboard,
     PauseStep,
-    builders,
 )
 from zozobox.leds import FakeLedBackend, LedController
 from zozobox.phone_line import Caller, PhoneLine, dump_phone_line
@@ -109,10 +107,17 @@ class Box:
         self.release(role)
 
     def record_reply(self) -> None:
-        """Start the child's recording (no button starts it on its own)."""
-        self.eng._begin(Experience(
-            "record_message", builders.reply_steps(self.eng), button=self.btn[Role.MESSAGES],
-            role=Role.MESSAGES, on_same_press=builders.stop_reply))
+        """A parent asks for a message; play up to the beep."""
+        self.request_message()
+        self.finish_audio()
+
+    def request_message(self) -> None:
+        self.store.requests.add("record_message")
+        self.poll_state()
+
+    def poll_state(self) -> None:
+        self.clock.advance(self.settings.state_poll_s)
+        self.tick()
 
     def chord(self) -> None:
         self.eng.handle(ParentChord(self.clock.mono()))

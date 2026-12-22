@@ -308,15 +308,17 @@ class App:
         return 0
 
     # ------------------------------------------------------- parent chord ---
-    def on_parent_chord(self, ev: ParentChord) -> None:
-        """Called on the engine thread: do the slow part in a thread."""
+    def on_parent_chord(self, ev: ParentChord) -> threading.Thread:
+        """Called on the engine thread: do the slow part in a thread. Returns
+        that thread; the engine starts nothing on its own while it runs."""
         with self._chord_lock:
             if self._chord_running:
-                return
+                return self.chord_threads[-1]
             self._chord_running = True
         t = threading.Thread(target=self._parent_shutdown, name="parent-chord", daemon=True)
         self.chord_threads.append(t)
         t.start()
+        return t
 
     def _status_chime(self) -> None:
         beep = self.engine.settings.beep if self.engine else None

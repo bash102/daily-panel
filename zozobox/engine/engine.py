@@ -11,7 +11,8 @@ A deterministic, tick-driven state machine:
 At most one experience runs at a time. A press of another button cancels it
 (no print) and starts that button's experience; a press of the same button is
 the role's skip rule. While a caller's message plays, that press waits: its
-release skips to the next message, a hold stops. Nothing in here may crash the
+release skips to the next message, a hold stops. Only the message a parent
+asks for on the dashboard starts without a press. Nothing in here may crash the
 box: every failure is logged, the experience in progress ends, and the engine
 carries on.
 """
@@ -33,7 +34,7 @@ from ..audio import AudioIn, AudioOut, Output
 from ..buttons import Hold, ParentChord, Press, Release
 from ..config import BoxConfig, Btn, Role
 from ..leds import LedState
-from ..store import Kind
+from ..store import RECORD_MESSAGE, Kind, RequestStatus
 from ..store.events import EventType
 from . import builders
 from .experience import Experience
@@ -81,7 +82,7 @@ class Engine:
         rng: random.Random | None = None,
         *,
         settings: EngineSettings | None = None,
-        on_parent_chord: Callable[[ParentChord], None] | None = None,
+        on_parent_chord: Callable[[ParentChord], threading.Thread | None] | None = None,
     ):
         self.cfg = cfg
         self.roles: dict[Btn, Role] = dict(cfg.roles)
@@ -103,6 +104,8 @@ class Engine:
         self._lock = threading.RLock()
         self._recent_clips: collections.deque[Path] = collections.deque(maxlen=max(self.settings.recent_clips, 1))
         self._red_waiting = False  # a red press during a message: skip or hold?
+        self._red_waiting_until = -math.inf  # the arbiter has told by then, if it ever does
+        self._chord_thread: threading.Thread | None = None  # the app handling the chord
         self._last_sleepy = -math.inf
         self._volume: float | None = None
         self._base: dict[Btn, LedState] = {b: LedState.OFF for b in self.roles}
@@ -316,6 +319,8 @@ class Engine:
             self._log_press(btn, role, "skip")
             if cur.name == "messages":
                 self._red_waiting = True
+                b = self.cfg.buttons  # a chord sends neither, and may be given up
+                self._red_waiting_until = self.clock() + b.hold_s + b.chord_hold_s
                 self._click()
                 return
             if cur.on_same_press is not None:
@@ -395,7 +400,7 @@ class Engine:
         self._refresh_leds()
         if self.on_parent_chord is not None:
             try:
-                self.on_parent_chord(ev)
+                self._chord_thread = self.on_parent_chord(ev)
             except Exception:
                 log.exception("on_parent_chord callback failed")
 
@@ -526,8 +531,46 @@ class Engine:
             except Exception:
                 log.exception("set_volume failed")
 
+    def _idle(self) -> bool:
+        """Nothing plays or records, no red press waits and no parent chord is
+        being handled. A print finishing in the background does not count."""
+        return not (
+            self.current is not None
+            or (self._red_waiting and self.clock() < self._red_waiting_until)
+            or (self._chord_thread is not None and self._chord_thread.is_alive())
+            # A recorder that outlived its step still holds the mic and the mute.
+            or getattr(self.audio_out, "speaker_is_muted", False)
+        )
+
+    def _check_request(self) -> None:
+        """Start the message a parent asked for, or say why not."""
+        req = self.store.requests.pending(RECORD_MESSAGE)
+        if req is None:
+            return
+        exp = None
+        if req.stale(self.store.now()):
+            status = RequestStatus.DROPPED_STALE
+        elif self._quiet:
+            status = RequestStatus.DROPPED_QUIET
+        else:
+            btn = next((b for b, r in self.roles.items() if r is Role.MESSAGES), None)
+            exp = builders.build_record_message(self, btn)
+            if exp is None:
+                status = RequestStatus.DROPPED_NO_CONTACT
+            elif self._idle():
+                status = RequestStatus.STARTED
+            else:
+                return
+        # Stored first: if this fails nothing is recorded, and a restart does
+        # not record twice.
+        self.store.requests.finish(req.id, status)
+        log.info("request %d: %s", req.id, status.value)
+        if exp is not None:
+            self._begin(exp)
+
     def _periodic(self, force: bool = False) -> None:
         now = self.clock()
+        poll_requests = not force and now >= self._next_state_poll  # not while constructing
         if force or now >= self._next_state_poll:
             self._next_state_poll = now + self.settings.state_poll_s
             self._check_volume()
@@ -542,6 +585,8 @@ class Engine:
                 force = True
         if force or now >= self._next_led_refresh:
             self._refresh_leds()
+        if poll_requests:
+            self._check_request()
 
     def _refresh_leds(self) -> None:
         """Recompute the resting state of every button (SPEC 4), then overlay

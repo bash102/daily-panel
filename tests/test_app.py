@@ -172,7 +172,7 @@ def test_parent_chord_in_fake_mode_does_not_power_off(tmp_path):
     a = App(cfg_for(tmp_path), fake=True, start_threads=False, run_command=runs,
             sleep=lambda s: None).build()
     try:
-        a.on_parent_chord(ParentChord(0.0))
+        assert a.on_parent_chord(ParentChord(0.0)) is a.chord_threads[-1]  # the engine waits for it
         a.chord_threads[-1].join(5)
         assert runs.calls == [] and a.shutdown_runs == [list(DEFAULT_SHUTDOWN)]
     finally:

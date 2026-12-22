@@ -28,9 +28,9 @@ from zozobox.buttons import FakeButtonBackend, Press
 from zozobox.config import Role
 from zozobox.content import Clients, FakeClaude, FakeMedia, FakeWeather, run_bootstrap, run_nightly
 from zozobox.content.soundboard import STARTER_CLIPS
-from zozobox.engine import FakeMoodClassifier, MoodResult, builders
-from zozobox.engine.experience import Experience
+from zozobox.engine import FakeMoodClassifier, MoodResult
 from zozobox.leds import FakeLedBackend, LedState
+from zozobox.phone_line import invite_key
 from zozobox.printer import FakePrinter, LockedPrinter, SupervisedPrinter, lock_path
 from zozobox.store import Kind, Slot, Store
 from zozobox.sync import SyncClient
@@ -127,9 +127,12 @@ def test_simulated_day(tmp_path, worker):
         press(Role.MESSAGES)
         assert len(audio.plays) == n + 1 and store.recordings.live(Slot.CHILD_USER) is None
 
-        # Zozo records a message.
-        eng._begin(Experience("record_message", builders.reply_steps(eng), button=btn[Role.MESSAGES],
-                              role=Role.MESSAGES, on_same_press=builders.stop_reply))
+        # A parent asks for a message, and Zozo records it.
+        store.requests.add("record_message")
+        clock.advance(1)
+        eng.tick()
+        assert audio.playing[-1].path == store.media_path(
+            store.content.phrase(invite_key("Grandma-La")).media["audio"])
         step_through(eng, audio, clock)
         zozo = store.recordings.live(Slot.CHILD_USER)
         assert zozo is not None and zozo.duration_s == 4.0

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from ..audio import Output
 from ..config import Btn, Role, LETTER_CARD_WORDS
-from ..phone_line import announce_key, effective
+from ..phone_line import announce_key, effective, invite_key
 from ..printer import render_coloring_page, render_letter_card, render_mood_card, render_weather_card
 from ..store import Kind, PRINT_ROTATION, Slot
 from ..store.events import EventType
@@ -352,19 +352,32 @@ def build_messages(eng: "Engine", btn: Btn) -> Experience | None:
     return exp
 
 
-def reply_steps(eng: "Engine") -> list[Step]:
-    """Beep, then record the child's message, saved also when interrupted."""
+def build_record_message(eng: "Engine", btn: Btn | None) -> Experience | None:
+    """Invite, beep, then record the child's message for the reply contact,
+    saved also when interrupted. None without a reply contact."""
     store = eng.store
+    line = effective(store.settings.phone_line)
+    contact = line.caller(line.reply_contact)
+    if contact is None:
+        return None
     cap = max(1.0, min(float(store.settings.rec_cap_s), 300.0))
     rel = new_media_rel(eng, "recordings/child_user")
-    return [PlayStep(eng.settings.beep, output=Output.SPEAKER, label="beep"),
-            RecordStep(store.media_path(rel), cap, _reply_saved, save_on_cancel=True,
-                       name="caller-reply")]
+    invite = PlayStep(phrase=invite_key(contact.name))
+    steps = [invite,
+             PlayStep(eng.settings.beep, output=Output.SPEAKER, label="beep"),
+             RecordStep(store.media_path(rel), cap, _reply_saved, save_on_cancel=True,
+                        name="caller-reply")]
 
+    def same_press(eng: "Engine", exp: Experience) -> None:
+        """Red says no during the invite, and "done" during the recording."""
+        if exp.step is invite:
+            del exp.steps[exp.index + 1:]
+            exp.skip_current(eng)
+        elif isinstance(exp.step, RecordStep):
+            exp.step.stop_and_wait(eng)  # saved; the experience ends on the next drive
 
-def stop_reply(eng: "Engine", exp: Experience) -> None:
-    if isinstance(exp.step, RecordStep):
-        exp.step.stop_and_wait(eng)  # saved; the experience ends on the next drive
+    return Experience("record_message", steps, button=btn, role=Role.MESSAGES,
+                      on_same_press=same_press)
 
 
 def _reply_saved(eng: "Engine", step: RecordStep, rec, error) -> None:

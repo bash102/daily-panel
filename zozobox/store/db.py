@@ -129,6 +129,17 @@ MIGRATIONS: list[list[str]] = [
     ],
     # v2 -> v3: who left the message; null on rows from before the caller list.
     ["ALTER TABLE recordings ADD COLUMN caller_id TEXT"],
+    # v3 -> v4: what a parent asks the box to do, at most one pending per kind.
+    [
+        """CREATE TABLE box_requests (
+            id INTEGER PRIMARY KEY,
+            kind TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL,
+            finished_at TEXT
+        )""",
+        "CREATE UNIQUE INDEX box_requests_pending ON box_requests(kind) WHERE status='pending'",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -1,7 +1,7 @@
 """The box's local store (PLAN M4): one SQLite DB plus a media directory.
 
     store = Store(data_dir)            # <data_dir>/zozobox.db, <data_dir>/media/
-    store.settings / .content / .daily / .events / .outbox / .recordings
+    store.settings / .content / .daily / .events / .outbox / .recordings / .requests
 
 `clock` returns the current time as an aware datetime (naive = UTC; a float
 is taken as a Unix timestamp). Everything time-dependent goes through it, so
@@ -26,6 +26,7 @@ from .db import Database, StoreError, to_utc
 from .events import Event, EventLog
 from .outbox import Outbox
 from .recordings import RecordingSlots
+from .requests import BoxRequests
 from .settings import Settings
 
 log = logging.getLogger(__name__)
@@ -133,6 +134,7 @@ class Store:
         self.recordings = RecordingSlots(
             self.db, self.clock, on_purge=lambda r: self._remove_media(r.media)
         )
+        self.requests = BoxRequests(self.db, self.clock)
 
     # -- time -----------------------------------------------------------------
     def now(self) -> datetime:
