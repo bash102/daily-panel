@@ -123,7 +123,7 @@ def test_one_take_of_a_sound_is_in_use_and_the_parent_can_go_back(dash, client, 
     press("approve", duck)
     press("approve", old)
     new = take()
-    assert in_use() == {duck, old}  # a waiting take changes nothing
+    assert in_use() == {duck, old}
     press("approve", new)
     assert in_use() == {duck, new}
     press("approve", old)
