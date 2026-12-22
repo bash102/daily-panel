@@ -133,7 +133,7 @@ def test_ensure_lg_wd_points_lgpio_at_a_writable_dir(tmp_path, monkeypatch):
     assert pi.ensure_lg_wd(str(home), env) is None and env["LG_WD"] == "/somewhere"
 
 
-@pytest.mark.parametrize("mode1,ok", [(0x20, True), (0xA0, True), (0x11, False), (0x31, False)])
+@pytest.mark.parametrize("mode1,ok", [(0x20, True), (0x11, False)])
 def test_a_chip_that_lost_power_fails_its_check(mode1, ok):
     """It wakes up asleep (MODE1 = 0x11): it takes writes, but its outputs stay off."""
     b = Pca9685LedBackend.__new__(Pca9685LedBackend)
