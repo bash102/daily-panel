@@ -99,7 +99,9 @@ def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str
                 with contextlib.suppress(Exception):
                     store.media_path(rel).unlink(missing_ok=True)
                 raise
-            for old in items:
+            for old in _items(store, slug):
+                if old.id == item.id:
+                    continue
                 # An unapproved older take is replaced outright; an approved one
                 # stays in use until the new take is servable itself.
                 if old.approval.value == "pending" or item.servable:

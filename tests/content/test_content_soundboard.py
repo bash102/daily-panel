@@ -78,6 +78,22 @@ def test_a_rejected_clip_is_not_made_again(store, clients, clock, media):
     assert bootstrap_soundboard(p)["cow"] == "generated"
 
 
+def test_a_take_approved_while_another_is_made_stays_in_use(store, clients, clock, monkeypatch):
+    p = Pipeline(store, clients, clock)
+    bootstrap_soundboard(p)
+    waiting = next(i for i in items(store) if i.meta["key"] == "cow")
+    tts = p._tts
+
+    def approve_meanwhile(rel, *args):
+        tts(rel, *args)
+        if "/cow-" in rel:
+            store.content.approve(waiting.id)
+
+    monkeypatch.setattr(p, "_tts", approve_meanwhile)
+    bootstrap_soundboard(p, force=True)
+    assert store.content.get(waiting.id).servable
+
+
 def test_a_purged_take_is_made_again_after_an_older_one_was_rejected(store, clients, clock):
     p = Pipeline(store, clients, clock)
 
