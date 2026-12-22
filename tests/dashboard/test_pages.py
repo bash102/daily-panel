@@ -1084,6 +1084,20 @@ def _phone_error(client, dash, data, *messages):
     return r.text
 
 
+def test_refused_settings_form_is_marked_as_unsaved(client):
+    """What it shows was typed but not saved; the script warns before it is lost."""
+    def marked(page):
+        return re.findall(r'<form [^>]*action="([^"]+)"[^>]* data-unsaved>', page)
+
+    assert marked(client.get("/settings").text) == []
+    assert marked(client.post("/settings", _form(location_lat="abc")).text) == ["/settings"]
+    r = _post_phone(client, _phone(("", "Ben", "12"), reply=""))
+    assert r.status_code == 400 and marked(r.text) == [PHONE]
+    # Refused without showing what was typed: there is nothing left to lose.
+    r = _post_phone(client, _phone(("", "Ben", "5551234567"), reply=""), seen="old")
+    assert r.status_code == 400 and marked(r.text) == []
+
+
 def test_phone_line_add_callers(dash, client):
     r = _post_phone(client, _phone(EMPTY, ("", " Ava's mom ", "(555) 123-4567"),
                                   ("", "Grandma-La", "555.234.5678"), reply="3"))
@@ -1521,7 +1535,8 @@ def test_record_button_needs_someone_to_hear_it(dash, client):
 @pytest.mark.parametrize("status,shown", [
     (RequestStatus.STARTED, "The box started at 10:01. If Zozo left a message, it's on this page."),
     (RequestStatus.DROPPED_STALE, "The box couldn't start the recording you asked for at 10:00. "
-                                  "It may have been busy or restarted. You can ask again."),
+                                  "It may have been busy or restarted, or the parent buttons were held. "
+                                  "You can ask again."),
     (RequestStatus.DROPPED_QUIET, "The request from 10:00 was dropped because of quiet hours."),
     (RequestStatus.DROPPED_NO_CONTACT, "The request from 10:00 was dropped because nobody was "
                                        "chosen to hear Zozo's messages."),

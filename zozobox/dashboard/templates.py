@@ -41,7 +41,7 @@ font-size:.8rem;margin:0 4px 2px 0}
 .flash.bad{border-color:var(--bad)}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-.scroll{overflow-x:auto}
+.scroll{overflow-x:auto}.scroll .chip{white-space:nowrap}
 button,.btn{font:inherit;border:1px solid var(--line);background:var(--chip);color:var(--fg);
 border-radius:8px;padding:6px 12px;cursor:pointer;text-decoration:none;display:inline-block}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -78,7 +78,20 @@ JS = r"""
       if(!isNaN(t))e.textContent=fmt((t-Date.now())/1000);}}
   tick();setInterval(tick,30000);
   document.addEventListener("submit",function(ev){var f=ev.target;
-    var msg=f.getAttribute("data-confirm");if(msg&&!window.confirm(msg))ev.preventDefault();});
+    var msg=f.getAttribute("data-confirm");
+    if(!msg&&isSettings(f)&&[].some.call(document.forms,function(o){
+      return o!==f&&isSettings(o)&&unsaved(o);}))
+      msg="Your other changes on this page aren't saved and will be lost. Continue?";
+    if(msg&&!window.confirm(msg))ev.preventDefault();});
+  function isSettings(f){return f.getAttribute("action").indexOf("/settings")===0;}
+  // Compares with what the server sent, so it also sees what a button filled in.
+  function unsaved(f){
+    return f.hasAttribute("data-unsaved")||[].some.call(f.elements,function(e){
+      if(e.type==="password")return false; // the browser may have filled it in
+      if(e.options)return [].some.call(e.options,function(o){
+        return o.selected!==o.defaultSelected;});
+      return e.defaultValue!==undefined&&
+        (e.value!==e.defaultValue||e.checked!==e.defaultChecked);});}
   var locate=document.getElementById("use-location");
   if(locate)locate.addEventListener("click",function(){
     var msg=document.getElementById("use-location-msg");
@@ -378,7 +391,7 @@ RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% bloc
 {% elif asked.status.value == 'pending' %}<p class="warn">The box didn't pick up the request from {{ at }}. You can ask again.</p>
 {% elif asked.status.value == 'dropped_quiet' %}<p class="warn">The request from {{ at }} was dropped because of quiet hours.</p>
 {% elif asked.status.value == 'dropped_no_contact' %}<p class="warn">The request from {{ at }} was dropped because nobody was chosen to hear {{ child_name }}'s messages.</p>
-{% else %}<p class="warn">The box couldn't start the recording you asked for at {{ at }}. It may have been busy or restarted. You can ask again.</p>{% endif %}{% endif %}
+{% else %}<p class="warn">The box couldn't start the recording you asked for at {{ at }}. It may have been busy or restarted, or the parent buttons were held. You can ask again.</p>{% endif %}{% endif %}
 {% if reply is none %}<p>Nobody is chosen to hear {{ child_name }}'s messages. <a href="/settings">Choose someone in Settings</a></p>
 {% elif not waiting %}<form method="post" action="/recordings/request">""" + CSRF + r"""<button class="primary">Record a message{% if reply %} for {{ reply }}{% endif %}</button></form>
 {% if quiet %}<p class="small muted">It's quiet hours, so the box won't record now.</p>{% endif %}{% endif %}
@@ -437,7 +450,7 @@ REPRINT = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <h1>Settings</h1>
 {% if errors %}<div class="flash bad"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
-<form method="post" action="/settings" class="card">""" + CSRF + r"""
+<form method="post" action="/settings" class="card"{{ ' data-unsaved' if unsaved == 'settings' }}>""" + CSRF + r"""
 <h2>Quiet hours</h2><div class="row">
 <div><label for="qs">Start</label><input id="qs" type="time" name="quiet_start" value="{{ f.quiet_start }}" required></div>
 <div><label for="qe">End</label><input id="qe" type="time" name="quiet_end" value="{{ f.quiet_end }}" required></div></div>
@@ -467,7 +480,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <label for="rd">Review delay for {{ child_name }}'s messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
 <label for="au">Automatic approval starts on (blank turns off manual review)</label><input id="au" type="date" name="approval_required_until" value="{{ f.approval_required_until }}">
 <p><button class="primary">Save settings</button></p></form>
-<form method="post" action="/settings/phone-line" class="card">""" + CSRF + r"""
+<form method="post" action="/settings/phone-line" class="card"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
 <input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">
 <h2>Phone line</h2>
 {% if no_callers %}<p class="warn">Once you save a list, only these numbers can call. Include Grandma-La.</p>

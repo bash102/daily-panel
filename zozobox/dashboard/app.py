@@ -728,12 +728,15 @@ def create_app(
         return {"rows": rows, "reply": reply, "seen": phone_line_fingerprint(line)}
 
     def render_settings(request: Request, form: dict[str, Any], errors: list[str],
-                        status: int = 200, phone: dict[str, Any] | None = None):
+                        status: int = 200, phone: dict[str, Any] | None = None,
+                        unsaved: str = ""):
+        """`unsaved` names the form that shows refused input: "settings" or "phone"."""
         zl = zones()
         if form.get("timezone") and form["timezone"] not in zl:
             zl = [form["timezone"], *zl]
         return render(request, "settings.html", status, active="/settings", title="Settings",
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
+                      unsaved=unsaved,
                       no_callers=not store.settings.phone_line.callers,
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
                       unknown_days=Q.UNKNOWN_CALLER_DAYS)
@@ -759,7 +762,7 @@ def create_app(
                 errors.append(str(e))
         shown = settings_form()
         shown.update({k: v for k, v in form.items() if k in shown})
-        return render_settings(request, shown, errors, 400)
+        return render_settings(request, shown, errors, 400, unsaved="settings")
 
     @app.post("/settings/phone-line")
     async def phone_line_submit(request: Request, _s: Session = Depends(authed_csrf)):
@@ -790,7 +793,8 @@ def create_app(
         if errors:
             return render_settings(request, settings_form(),
                                    [f"Phone line: {e}" for e in errors], 400,
-                                   phone={"rows": rows, "reply": reply, "seen": seen})
+                                   phone={"rows": rows, "reply": reply, "seen": seen},
+                                   unsaved="phone")
         # An empty list already stood for Grandma-La, so her name isn't new.
         known = {c.name for c in effective(saved).callers}
         new_names = any(c.name not in known for c in line.callers)
