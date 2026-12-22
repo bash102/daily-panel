@@ -201,6 +201,9 @@ def validate(cfg: AppConfig) -> None:
     if len(set(b.leds.channels.values())) != len(b.leds.channels) or \
             any(not 0 <= c <= 15 for c in b.leds.channels.values()):
         raise ConfigError("[leds].channels: four distinct PCA9685 channels 0-15")
+    for key in ("new_pulse_s", "slow_pulse_s", "fast_pulse_s"):
+        if not getattr(b.leds, key) > 0:
+            raise ConfigError(f"[leds].{key} must be above 0 seconds")
     if set(b.roles) != set(Btn) or set(b.roles.values()) != set(Role):
         raise ConfigError("[roles]: each button needs exactly one role, and each role one button")
     if b.buttons.chord[0] == b.buttons.chord[1]:

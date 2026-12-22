@@ -147,7 +147,7 @@ Twilio:
 1. Buy a US local voice-capable number in the Twilio console (about $1.15/month).
 2. Under Phone Numbers, open the number. Set **A call comes in** to Webhook, `POST https://<worker host>/twilio/voice`. Leave the SMS webhook empty.
 3. The texts (to the reply contact when the child's reply is published, and to the parent on a PIN lockout, if `REQUIRE_PIN` is on) are sent from this number. For US numbers, complete Twilio's A2P 10DLC registration, or texts may be filtered.
-4. Test: call the number from the phone in `REPLY_CONTACT_NUMBER`, press 2 and leave a message. Within a sync pass (30 s) the red button's LED should be bright. [BRINGUP.md](BRINGUP.md), step 9, has the full test. Then save the caller list (step 8, "Phone line").
+4. Test: call the number from the phone in `REPLY_CONTACT_NUMBER`, press 2 and leave a message. Within a sync pass (30 s) the red button's LED should pulse gently. [BRINGUP.md](BRINGUP.md), step 9, has the full test. Then save the caller list (step 8, "Phone line").
 
 ## 6. Install with git-deploy
 

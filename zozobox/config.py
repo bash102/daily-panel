@@ -63,6 +63,8 @@ class LedConfig:
         default_factory=lambda: {Btn.RED: 1.0, Btn.GREEN: 1.0, Btn.BLUE: 1.0, Btn.YELLOW: 1.0}
     )
     gamma: float = 2.2
+    # Seconds per pulse: something new, playing, recording.
+    new_pulse_s: float = 4.0
     slow_pulse_s: float = 2.0
     fast_pulse_s: float = 0.5
     frame_hz: float = 50.0

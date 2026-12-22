@@ -111,7 +111,7 @@ Every take's audio is kept under `media/mood/…` and queued in the outbox. Mood
 
 **LEDs** (recomputed after each experience start/end, each recording start/end, on quiet or day change, and every `led_refresh_s` so synced messages and content show up):
 
-| Button | Bright | Otherwise |
+| Button | `PULSE_NEW` | Otherwise |
 |---|---|---|
 | Print | any printable rotation item not printed today | dim |
 | Messages | a playable message of a listed caller is unheard | dim |
@@ -177,7 +177,7 @@ class MoodClassifier(Protocol):
 ## Decisions and deviations
 
 - The engine clock is a float (monotonic seconds). The store keeps its own datetime clock. Tests drive both from one fake clock.
-- The rotation advances after a printer failure, since the item's sequence did complete. The item stays unprinted, so its LED stays bright and it prints on its next turn in the loop.
+- The rotation advances after a printer failure, since the item's sequence did complete. The item stays unprinted, so its LED keeps pulsing and it prints on its next turn in the loop.
 - A switch-away while the print job is already running lets the print finish and be recorded (or its failure logged). The experience still counts as abandoned (rotation not advanced). Because the item is in flight, the next Print press replays that item's audio only, even before the job finishes; if that job then fails, the item stays unprinted and prints on its next turn.
 - A print job that hangs past `print_timeout_s` counts as a printer failure for the experience. The item stays in flight until the job returns, so it never prints twice.
 - A Print item whose audio all failed (audio device gone) still prints: the card does not depend on the speaker. Only the story requires something audible before it is marked heard.

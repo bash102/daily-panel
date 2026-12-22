@@ -629,7 +629,7 @@ class Engine:
                 if quiet:
                     base[btn] = LedState.OFF
                 else:
-                    base[btn] = LedState.BRIGHT if self._has_new(role) else LedState.DIM
+                    base[btn] = LedState.PULSE_NEW if self._has_new(role) else LedState.DIM
             self._base = base
         except Exception:
             log.exception("LED state computation failed")

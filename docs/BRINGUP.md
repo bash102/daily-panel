@@ -130,7 +130,7 @@ The 12 V arcade buttons have a built-in resistor of about 460 Ω. At 12 V that g
 
 ## 2. LEDs and the invert check
 
-- [ ] Run `bench leds --hold 2`. Each LED steps through off, dim, bright, slow pulse and fast pulse in turn.
+- [ ] Run `bench leds --hold 4`. Each LED steps through off, dim, bright, gentle pulse, slow pulse and fast pulse in turn.
 - [ ] **Invert check.** "off" must be fully dark, "dim" a faint glow and "bright" full brightness. If off is bright and bright is dark, set `[leds] invert = false`. If off still glows faintly, the outputs are not open-drain: check `open_drain = true` and the wiring (SPEC 1.1). **An LED that stays lit after the bench tool exits** (which sets every channel to 0) is not on a PWM pin, usually its cathode is on the column's GND pin. With the built-in resistor bridged nothing limits its current: power off and move it to the PWM pin. **An LED that is steadily on during `bench leds`** is on another channel: see the bring-up log of 2026-12-20 for finding it.
 - [ ] **Flicker.** The pulse states show no visible flicker. Also check with a phone camera; if needed, raise `pwm_hz`, up to 1500.
 - [ ] **Balance.** The four colours look equally bright when dim. If not, use `[leds].trim` (for example `{ blue = 0.7 }`), and `dim_level` if dim is too bright or too faint.
@@ -245,7 +245,7 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 - [ ] `sudo systemctl start app-zozobox`, then `journalctl -u app-zozobox -g "engine ready"`. The output should say `leds=ok, buttons=ok, audio=ok, printer=ok, mood_classifier=ok`. Anything `failed` is named, with its reason.
 - [ ] Refresh **Home → Box processes** twice a minute apart. Confirm engine and sync are running with stable restart counts and the expected nightly schedule. Check **Sync** for a fresh successful pass. A green `/healthz` only proves the web app responds. Investigate missing reports, retries or growing counts in `journalctl -u app-zozobox --since "10 minutes ago"`.
 - [ ] Every accepted press clicks on the box speaker.
-- [ ] Print goes through the rotation letter → weather → mood → coloring, and each prints once. A fifth press replays the audio with no card. The Print LED is bright until all four have printed.
+- [ ] Print goes through the rotation letter → weather → mood → coloring, and each prints once. A fifth press replays the audio with no card. The Print LED pulses gently until all four have printed.
 - [ ] **Mood:** answer "happy", and you hear "You feel happy!" and get the happy face. Stay silent, and you get four faces. Unplug the network and answer: you get four faces, and within the hour the supervisor's mood reprocess job labels the take (`journalctl -u app-zozobox -g '^mood:'`).
 - [ ] Story plays. Pressing again skips a chunk. Once the story is heard, the Story LED goes dim.
 - [ ] Soundboard plays a different clip each press.
@@ -278,7 +278,7 @@ Every message in this part should last about 10 seconds, or the red button check
 - [ ] Approve it, if it is waiting: it leaves **Approvals**.
 - [ ] Call 3, phone B: the line says "Hi Test phone!" and asks for a message, without a PIN or a menu.
 - [ ] Say "First message", count to ten and press `#`: the line thanks you.
-- [ ] Wait a minute and look at the red button: it is bright.
+- [ ] Wait a minute and look at the red button: it pulses gently.
 - [ ] Call 4, phone B: say "Second message", count to ten and press `#`. After a minute, open **Recordings**. Under **Messages for Zozo** there is one message from Test phone, and playing it there gives "Second message". (**History** also lists the one it replaced.)
 - [ ] Call 5, phone A: the line says "Hi Grandma-La! Welcome." and offers the menu, without a PIN.
 - [ ] Press 2, say "Grandma-La's message", count to ten and press `#`: after a minute it is on **Recordings** too.

@@ -88,11 +88,13 @@ Each item is a multi-step audio sequence that ends in a print.
 ## 4. LEDs
 | State | Meaning |
 |---|---|
-| Bright steady | Something new: a caller's message not heard yet, unheard story, a Print item not yet printed today. |
+| Gentle pulse, the slowest | Something new: a caller's message not heard yet, unheard story, a Print item not yet printed today. |
 | Dim steady | Available. Soundboard is always dim. |
 | Slow pulse | Playing |
 | Fast pulse | Recording |
 | Off | Quiet hours |
+
+Pulse times: `LedConfig` in `zozobox/config.py`.
 
 ## 5. Audio
 - Speech plays on both the handset earpiece and the box speaker. Chimes play on the box speaker only.

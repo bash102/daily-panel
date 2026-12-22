@@ -108,7 +108,7 @@ def test_printer_failure_not_marked_and_says_sleepy(box):
     errs = [e.payload["kind"] for e in box.events("error")]
     assert "print_failed" in errs
     assert box.store.daily.print_item == "weather"  # the sequence itself finished
-    assert box.led(Role.PRINT) is LedState.BRIGHT
+    assert box.led(Role.PRINT) is LedState.PULSE_NEW
 
 
 def test_press_skips_items_without_content(box):
@@ -169,7 +169,7 @@ def test_day_rollover_resets_rotation_and_leds(box):
     box.press(Role.PRINT)
     box.step_through()
     assert box.store.daily.print_item == "weather"
-    assert box.led(Role.PRINT) is LedState.BRIGHT  # mood is always printable
+    assert box.led(Role.PRINT) is LedState.PULSE_NEW  # mood is always printable
     box.clock.set_local(2026, 3, 11, 7, 30)  # next box day, after quiet hours
     box.add_letter("C", ("cat",), tag="b")
     box.tick()
