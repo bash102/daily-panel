@@ -7,8 +7,9 @@ store/settings.py imports this module, so it imports the store's rules late.
 from __future__ import annotations
 
 import re
+import unicodedata
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 MAX_CALLERS = 20
@@ -25,7 +26,7 @@ _HIDDEN = frozenset({"+266696687", "+7378742833", "+2562533", "+8656696", "+8628
 class Caller:
     id: str
     name: str
-    number: str  # E.164; "" only for the fallback caller
+    number: str = field(repr=False)  # E.164; "" only for the fallback caller
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,12 @@ def new_caller_id() -> str:
 def normalize_number(s: str) -> str:
     """E.164, reading a number without "+" as a US one. The error never quotes
     the number: it may reach a log."""
-    n = re.sub(r"[\s().-]", "", s)
+    # Contacts apps add invisible direction marks, and hyphens that do not break.
+    s = "".join(c for c in s if unicodedata.category(c) != "Cf")
+    s = re.sub(r"[\s.\u2011\u2013-]", "", s)
+    if "+" in s and "(0)" in s:  # a 0 dialled only inside the country
+        raise ValueError("not a phone number we can use")
+    n = re.sub(r"[()]", "", s)
     if not n.startswith("+"):
         if len(n) == 10:
             n = "+1" + n

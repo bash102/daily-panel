@@ -17,7 +17,11 @@ def line(*callers, reply_contact=None):
 
 
 @pytest.mark.parametrize("text", ["(555) 123-4567", "1 555 123 4567", "+15551234567",
-                                  "555.123.4567"])
+                                  "555.123.4567",
+                                  # pasted from a contacts app: direction marks,
+                                  # non-breaking spaces and hyphens, en dashes
+                                  "\u202a+1 (555) 123-4567\u202c", "\u200e5551234567",
+                                  "+1\u00a0(555)\u202f123\u20114567", "555\u2013123\u20134567"])
 def test_normalize_us_spellings(text):
     assert normalize_number(text) == "+15551234567"
 
@@ -32,7 +36,15 @@ def test_normalize_keeps_international():
                                   "+1555123456", "+155512345678", "1 555 123 456", "(055) 123-4567",
                                   # Twilio's stand-ins for hidden callers
                                   "+266696687", "+7378742833", "+2562533", "+8656696",
-                                  "+86282452253"])
+                                  "+86282452253",
+                                  # the 0 is only dialled inside the country
+                                  "+44 (0) 20 7183 8750", "+44(0)2071838750", "(+44) (0) 20 7183 8750",
+                                  "+44\u00a0(\u200e0)\u00a020 7183 8750",
+                                  # digits, but not ASCII ones
+                                  "+1555123456\u0667", "\uff15551234567",
+                                  # dialling prefixes instead of "+"
+                                  "00442071838750", "0015551234567", "0044207183",
+                                  "011442071838750"])
 def test_normalize_rejects(text):
     with pytest.raises(ValueError):
         normalize_number(text)
@@ -83,6 +95,11 @@ def test_errors_never_quote_a_number():
     with pytest.raises(ValueError) as e:
         normalize_number("+86282452253")
     assert "86282452253" not in str(e.value)
+
+
+def test_repr_leaves_out_the_number():
+    p = PhoneLine((Caller("c1", "Aunt Jo", "+15551234567"),), None)
+    assert "Aunt Jo" in repr(p) and "5551234567" not in repr(p)
 
 
 def test_setting_round_trips(store):
