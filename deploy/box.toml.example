@@ -39,7 +39,7 @@ invert = true
 # pwm_hz = 1000
 # max_brightness = 1.0
 # dim_level = 0.06
-# new_pulse_s = 4.0   # seconds per pulse of a button with something new (playing: 2.0)
+# new_pulse_s = 4.0   # seconds per pulse of a button with something new
 # trim = { red = 1.0, green = 1.0, blue = 1.0, yellow = 1.0 }   # per-colour balance
 
 [audio]
