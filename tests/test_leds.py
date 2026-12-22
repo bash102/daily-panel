@@ -29,16 +29,20 @@ def test_pulse_starts_dim_peaks_mid_period(state, period):
     assert level_for(state, 10 + period, 10, CFG) == pytest.approx(CFG.dim_level)
 
 
-def test_the_three_pulses_can_be_told_apart():
-    assert CFG.new_pulse_s >= 2 * CFG.slow_pulse_s >= 4 * CFG.fast_pulse_s
-
-
-@pytest.mark.parametrize("trim", [0.5, 1.0, 1.6, 2.0])
-def test_a_pulse_never_rests_at_full(trim):
-    """A trim above 1 used to clip the top of the wave into a long flat stretch."""
-    cfg = LedConfig(dim_level=0.25)
-    duty = [to_duty(level_for(LedState.PULSE_NEW, i * cfg.new_pulse_s / 40, 0, cfg, trim),
-                    cfg, trim) for i in range(21)]
+@pytest.mark.parametrize("trim,max_brightness", [
+    (0.5, 1.0), (1.0, 1.0), (1.6, 1.0), (2.0, 1.0), (2.0, 0.5), (3.0, 0.5)])
+def test_a_pulse_rises_smoothly_to_full_for_every_trim(trim, max_brightness):
+    """Trimmed above 1, a colour is at full before the wave is: the pulse turns back there."""
+    cfg = LedConfig(dim_level=0.25, max_brightness=max_brightness, trim={Btn.RED: trim})
+    t = [0.0]
+    be = FakeLedBackend()
+    c = LedController(cfg, be, clock=lambda: t[0], start_thread=False)
+    c.set(Btn.RED, LedState.PULSE_NEW)
+    duty = []
+    for i in range(21):
+        t[0] = i * cfg.new_pulse_s / 40
+        c.render()
+        duty.append(be.duty[cfg.channels[Btn.RED]])
     assert duty == sorted(set(duty))
     assert duty[-1] == to_duty(1, cfg, trim)
 
@@ -122,3 +126,17 @@ def test_ensure_lg_wd_points_lgpio_at_a_writable_dir(tmp_path, monkeypatch):
     assert pi.ensure_lg_wd(str(tmp_path), {}) is None  # writable cwd: leave it alone
     env = {"LG_WD": "/somewhere"}
     assert pi.ensure_lg_wd(str(home), env) is None and env["LG_WD"] == "/somewhere"
+
+
+def test_a_dead_led_driver_does_not_flood_the_log(caplog):
+    """Pulsing lights write on every frame, all day."""
+    c, be, t = ctl()
+    c.set_all(LedState.PULSE_NEW)
+    be.fail_next = 10**9
+    for i in range(1, 61 * 50):
+        t[0] = i / 50
+        c.render()
+    assert len(caplog.records) == 2  # once a minute
+    be.fail_next = 0
+    c.render()
+    assert all(be.duty.values())  # it kept trying

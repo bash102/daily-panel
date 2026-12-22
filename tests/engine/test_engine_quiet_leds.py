@@ -35,7 +35,7 @@ def test_empty_box_is_dim_but_print_has_mood(box):
     }
 
 
-def test_red_is_bright_while_any_listed_caller_has_an_unheard_message(box):
+def test_red_pulses_while_any_listed_caller_has_an_unheard_message(box):
     box.set_callers("Ana", "Ben")
     box.add_caller_message("a", "ana")
     box.clock.advance(60)

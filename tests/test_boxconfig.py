@@ -84,6 +84,9 @@ def test_env_data_dir_wins():
 @pytest.mark.parametrize("data,msg", [
     ({"leds": {"invrt": True}}, "unknown key 'invrt'"),
     ({"bogus": 1}, "unknown top-level"),
+    ({"leds": {"new_pulse_s": 0}}, "new_pulse_s must be above 0"),
+    ({"leds": {"slow_pulse_s": -1}}, "slow_pulse_s must be above 0"),
+    ({"leds": {"fast_pulse_s": 0}}, "fast_pulse_s must be above 0"),
     ({"buttons": {"pins": {"red": "x"}}}, "integer"),
     ({"buttons": {"pins": {"purple": 4}}}, "not one of"),
     ({"buttons": {"pins": {"red": 21}}}, "share a GPIO"),  # green defaults to 21

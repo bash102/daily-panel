@@ -4,7 +4,7 @@ nightly content (bootstrap + nightly) -> parent approves -> Zozo presses
 through the Print rotation, Story and the Soundboard, and records a message ->
 prints archived -> the sync client drains the outbox to a fake worker over real
 localhost HTTP (docs/SYNC.md) -> caller calls in a
-message -> it is imported -> the Grandma LED is bright.
+message -> it is imported -> the red LED pulses.
 
 Production paths on the way: prints go through LockedPrinter +
 SupervisedPrinter (the cross-process lock the dashboard shares), the speaker
@@ -184,7 +184,7 @@ def test_simulated_day(tmp_path, worker):
         g = store.recordings.live(Slot.ALLOWED_CALLERS)
         assert g is not None and store.media_path(g.media).read_bytes().startswith(b"NORM:")
 
-        # The engine notices on its periodic LED refresh: caller is bright.
+        # The engine notices on its periodic LED refresh: red pulses.
         clock.advance(eng.settings.led_refresh_s + 1)
         eng.tick()
         assert led(Role.MESSAGES) is LedState.PULSE_NEW
