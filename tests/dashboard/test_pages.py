@@ -3,6 +3,7 @@ import logging
 import re
 import sys
 from datetime import timedelta
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +13,7 @@ from dash_helpers import Client
 from zozobox.content import ClaudeError
 from zozobox.dashboard import create_app
 from zozobox.dashboard.queries import withhold_status
+from zozobox.dashboard.templates import CSS, JS
 from zozobox.store import RecStatus, Slot
 from zozobox.store.settings import ComfortThing
 
@@ -591,6 +593,24 @@ def test_suggest_places_needs_login_and_csrf(dash, client):
     assert dash.store.settings.as_dict() == before
 
 
+def test_suggest_places_tries_again_after_the_client_could_not_be_built(dash):
+    dash.authed_client()  # sets the password
+    results = [RuntimeError("no key"), dash.claude]
+
+    def factory():
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    c = Client(create_app(dash.store, dash.printer, config=dash.config, clock=dash.clock.epoch,
+                          claude_factory=factory))
+    assert c.login().status_code == 303
+    _assert_suggest(c, dash.store, "Springfield", 502, NO_IDEAS)
+    _assert_suggest(c, dash.store, "Springfield", 200,
+                    {"places": ["the duck pond", "the red train"]})
+
+
 def _default_client(dash):
     """A logged-in client of a dashboard that builds its own Claude client."""
     dash.authed_client()  # sets the password
@@ -619,6 +639,18 @@ def test_default_claude_client_gives_up_quickly(dash, monkeypatch):
     monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=anthropic_client))
     _assert_suggest(_default_client(dash), dash.store, "Springfield", 502, NO_IDEAS)
     assert built == [{"timeout": 60, "max_retries": 1}]
+
+
+# -- static files ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name,body", [("style.css", CSS), ("app.js", JS)])
+def test_static_urls_change_with_the_file(client, name, body):
+    url = f"/static/{name}?v={sha256(body.encode()).hexdigest()[:12]}"
+    assert f'="{url}"' in client.get("/settings").text
+    r = client.get(url)
+    assert r.status_code == 200 and r.text == body
+    assert r.headers["cache-control"] == "public, max-age=86400"
 
 
 # -- media -----------------------------------------------------------------------------------

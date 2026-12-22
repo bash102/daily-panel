@@ -4,6 +4,8 @@ with the package without package-data configuration. Autoescaping is on.
 
 from __future__ import annotations
 
+from hashlib import sha256
+
 from ..store.settings import APPROVAL_PERIOD_DAYS
 
 CSS = r"""
@@ -95,29 +97,43 @@ JS = r"""
     var box=document.getElementById("places");
     function done(text){suggest.disabled=false;msg.textContent=text;}
     function fail(){done("Couldn't get ideas right now. Try again later.");}
-    suggest.disabled=true;msg.textContent="";
+    function full(){done("The list is full. Remove a line to add another.");}
+    function lines(){return box.value.split("\n").map(function(l){return l.trim().toLowerCase();})
+      .filter(Boolean);}
+    if(lines().length>=8){full();return;}
+    suggest.disabled=true;msg.textContent="Looking for ideas...";
     fetch("/settings/suggest-places",{method:"POST",body:new URLSearchParams({
       csrf_token:suggest.form.elements.csrf_token.value,
       town:document.getElementById("ln").value
-    })}).then(function(r){return r.json();}).then(function(d){
+    })}).then(function(r){
+      if(r.redirected||r.status===401||r.status===403){
+        done("Please reload the page and log in again. Copy anything you typed first.");return;}
+      return r.json().then(show);
+    }).catch(fail);
+    function show(d){
       if(!d.places){if(d.error)done(d.error);else fail();return;}
-      var have=box.value.split("\n").map(function(l){return l.trim().toLowerCase();})
-        .filter(Boolean);
+      var have=lines();
       var add=d.places.filter(function(p){return have.indexOf(p.toLowerCase())<0;})
         .slice(0,Math.max(0,8-have.length));
-      if(add.length)box.value=(have.length?box.value.replace(/\n*$/,"\n"):"")+add.join("\n");
+      if(!add.length){if(have.length>=8)full();else done("No new ideas to add.");return;}
+      box.value=(have.length?box.value.replace(/\n*$/,"\n"):"")+add.join("\n");
       done("Check the list, then press Save.");
-    }).catch(fail);
+    }
   });
 })();
 """
+
+def _static_url(name: str, body: str) -> str:
+    """A quoted URL that changes with the file, because browsers keep it for a day."""
+    return f'"/static/{name}?v={sha256(body.encode()).hexdigest()[:12]}"'
+
 
 BASE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}{{ title or "Zozo box" }}{% endblock %} · Zozo box</title>
-<link rel="stylesheet" href="/static/style.css">
-<script src="/static/app.js" defer></script>
+<link rel="stylesheet" href=""" + _static_url("style.css", CSS) + r""">
+<script src=""" + _static_url("app.js", JS) + r""" defer></script>
 </head><body>
 {% if authed %}
 <header><nav>
