@@ -135,7 +135,7 @@ def test_ensure_lg_wd_points_lgpio_at_a_writable_dir(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("mode1,ok", [(0x20, True), (0x11, False)])
 def test_a_chip_that_lost_power_fails_its_check(mode1, ok):
-    """It wakes up asleep (MODE1 = 0x11): it takes writes, but its outputs stay off."""
+    """It wakes up asleep (MODE1 = 0x11) and takes writes without acting on them."""
     b = Pca9685LedBackend.__new__(Pca9685LedBackend)
     b._pca = SimpleNamespace(mode1_reg=mode1)
     if ok:

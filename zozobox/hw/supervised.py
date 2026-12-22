@@ -145,7 +145,7 @@ class RetryingLedBackend(_Retrying):
             try:
                 call(inner)
             except OSError:
-                call(inner)  # one bus glitch is not a lost driver
+                call(inner)
         except OSError as e:
             self.inner = None
             self.last_error = f"lost: {type(e).__name__}: {e}"

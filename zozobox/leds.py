@@ -71,7 +71,7 @@ class FakeLedBackend:
         self.writes = 0
         self.fail_next = 0  # simulate I2C errors
         self.closed = False
-        self.asleep = False  # simulate a chip that lost power
+        self.asleep = False
 
     def check(self):
         if self.asleep:

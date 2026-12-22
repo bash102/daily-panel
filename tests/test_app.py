@@ -340,14 +340,14 @@ def test_leds_come_back_after_the_driver_lost_power(led_box, caplog):
     a.leds.set_all(LedState.PULSE_NEW)
     chip.t = 100.0
     chip.up, chip.made[0].fail_next = False, 10**9
-    for _ in range(60 * 10):  # a minute, at 10 frames a second
+    for _ in range(60 * 10):
         chip.t += 0.1
         a.leds.render()
         if round(chip.t * 10) % 10 == 0:
             a.maintain()
     assert a.health["leds"].startswith("failed")
     assert _kinds(a) == (["hw_init_failed"], 0)
-    assert len([r for r in caplog.records if "leds" in r.getMessage()]) == 2  # lost, retrying
+    assert len([r for r in caplog.records if "leds" in r.getMessage()]) == 2
     chip.up = True
     chip.t += 30
     a.maintain()
@@ -362,12 +362,11 @@ def test_a_power_blip_between_writes_is_noticed(led_box):
     a.leds.render()
     chip.t = 100.0
     a.maintain()
-    assert len(chip.made) == 1  # a healthy chip is left alone
+    assert len(chip.made) == 1
     chip.made[0].asleep = True
     a.maintain()
     assert a.health["leds"] == "ok" and _kinds(a) == ([], 1)
     assert chip.made[1].duty == chip.made[0].duty
-    # Again before the next try is due: down until then, with the reason.
     chip.made[1].asleep = True
     a.maintain()
     assert a.health["leds"] == "failed: lost: OSError: asleep (retrying)"
