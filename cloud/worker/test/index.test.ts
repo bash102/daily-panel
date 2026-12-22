@@ -9,9 +9,9 @@ function env(extra: Record<string, unknown> = {}) {
     TWILIO_ACCOUNT_SID: "AC" + "0".repeat(32),
     TWILIO_AUTH_TOKEN: "tok",
     TWILIO_FROM_NUMBER: "+15550001111",
-    GRANDMA_NUMBER: "+15550002222",
+    REPLY_CONTACT_NUMBER: "+15550002222",
     PARENT_NUMBER: "+15550003333",
-    GRANDMA_PIN: "1234",
+    CALLER_PIN: "1234",
     BOX_TOKEN: "box",
     MEDIA_SIGNING_KEY: "media",
     PUBLIC_BASE_URL: "https://box.example.test",
@@ -29,6 +29,16 @@ describe("worker entry", () => {
     expect(depsFromEnv(env({ GLOBAL_PIN_FAILURE_LIMIT: "" })).pin.opts.globalLimit).toBe(10);
     expect(depsFromEnv(env({ GLOBAL_PIN_FAILURE_LIMIT: "x" })).pin.opts.globalLimit).toBe(10);
     expect(depsFromEnv(env({ TWILIO_VOICE: "alice" })).settings.voice).toBe("alice");
+  });
+
+  it("old secret names still work, and a non-empty new one wins", () => {
+    const old = { GRANDMA_NUMBER: "+15550004444", GRANDMA_PIN: "5678" };
+    for (const unset of [undefined, ""]) {
+      const d = depsFromEnv(env({ ...old, REPLY_CONTACT_NUMBER: unset, CALLER_PIN: unset }));
+      expect(d.settings).toMatchObject({ replyContactNumber: "+15550004444", callerPin: "5678" });
+      expect(d.pin.isExempt("+15550004444")).toBe(true);
+    }
+    expect(depsFromEnv(env(old)).settings).toMatchObject({ replyContactNumber: "+15550002222", callerPin: "1234" });
   });
 
   it("serves the API and 404s elsewhere", async () => {

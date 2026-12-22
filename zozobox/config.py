@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+LETTER_CARD_WORDS = 2  # words on a letter card, each under its own drawing
+
 
 class Btn(str, Enum):
     RED = "red"
@@ -19,7 +21,7 @@ class Btn(str, Enum):
 
 class Role(str, Enum):
     PRINT = "print"
-    GRANDMA = "grandma"
+    MESSAGES = "messages"
     SOUNDBOARD = "soundboard"
     STORY = "story"
 
@@ -72,7 +74,7 @@ class BoxConfig:
     roles: dict[Btn, Role] = field(
         default_factory=lambda: {
             Btn.GREEN: Role.PRINT,
-            Btn.RED: Role.GRANDMA,
+            Btn.RED: Role.MESSAGES,
             Btn.YELLOW: Role.SOUNDBOARD,
             Btn.BLUE: Role.STORY,
         }

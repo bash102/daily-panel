@@ -4,7 +4,7 @@
     python -m zozobox.dashboard --data-dir ~/.local/share/zozobox --host 127.0.0.1 --port 8791
 
 It runs as its own process with its own Store connection. It never talks to
-the cloud: changes that the cloud must know about (withholding Zozo's
+the cloud: changes that the cloud must know about (withholding the child's
 message) go into the store outbox as control records (docs/SYNC.md), and the
 sync client delivers them.
 """
@@ -27,7 +27,8 @@ from typing import Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 
 from ..store import RecStatus, Slot, Store, StoreError
-from ..store.settings import APPROVAL_PERIOD_DAYS, SPECS, SettingsError
+from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
+from ..sync.client import enqueue_withhold
 from . import queries as Q
 from .auth import (
     AUTH_FILE_NAME,
@@ -60,11 +61,12 @@ NAV = [
 ]
 
 # Flash messages are chosen by code so nothing user-supplied is reflected.
+# "{child}" stands for the child's name.
 FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
     "rejected": ("Rejected. It won't be served.", False),
-    "withheld_zozo": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
-    "withheld_grandma": ("Withheld. Zozo won't hear this message.", False),
+    "withheld_child": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
+    "withheld_caller": ("Withheld. {child} won't hear this message.", False),
     "withheld": ("Withheld.", False),
     "purged": ("Purged permanently from the box.", False),
     "purge_confirm": (f"Not purged: type {CONFIRM_WORD} to confirm.", True),
@@ -322,14 +324,16 @@ def create_app(
     def render(request: Request, name: str, status: int = 200, **ctx: Any) -> HTMLResponse:
         s = load_session(request)
         code = request.query_params.get("msg")
+        child_name = Q.safe(lambda: store.settings.child_name, DEFAULT_CHILD_NAME, "settings")
         if "flash" not in ctx and code in FLASH:
-            ctx["flash"], ctx["flash_bad"] = FLASH[code]
+            text, ctx["flash_bad"] = FLASH[code]
+            ctx["flash"] = text.format(child=child_name)
         nav_pending = 0
         if s.auth:
             nav_pending = Q.safe(lambda: len(Q.pending_approvals(store)), 0, "approvals")
         html = env.get_template(name).render(
             csrf=s.csrf, authed=s.auth, nav=NAV, active=ctx.pop("active", None),
-            nav_pending=nav_pending, **ctx,
+            nav_pending=nav_pending, child_name=child_name, **ctx,
         )
         return HTMLResponse(html, status_code=status)
 
@@ -568,7 +572,7 @@ def create_app(
                 return redirect("/archive", "not_found", kind="recordings")
             if confirm.strip() != CONFIRM_WORD:
                 return redirect("/archive", "purge_confirm", kind="recordings")
-            if rec.slot is Slot.ZOZO and rec.status is not RecStatus.WITHHELD:
+            if rec.slot is Slot.CHILD_USER and rec.status is not RecStatus.WITHHELD:
                 # The cloud may already have it (pending or published): tell it
                 # to withhold before the box forgets the message. If that
                 # can't be queued, don't purge (the parent can retry).
@@ -587,12 +591,13 @@ def create_app(
     # -- recordings -------------------------------------------------------------------
     @app.get("/recordings")
     def recordings(request: Request, _s: Session = Depends(authed)):
-        zozo = Q.safe(lambda: Q.review_info(store, store.recordings.live(Slot.ZOZO)), None,
-                      "zozo message")
-        grandma = Q.safe(lambda: store.recordings.live(Slot.GRANDMA), None, "grandma message")
+        child = Q.safe(lambda: Q.review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
+                       "child message")
+        caller = Q.safe(lambda: store.recordings.live(Slot.ALLOWED_CALLERS), None,
+                        "caller message")
         history = Q.safe(lambda: store.recordings.history(limit=200), [], "recording history")
         return render(request, "recordings.html", active="/recordings", title="Recordings",
-                      zozo=zozo, grandma=grandma, history=history,
+                      child=child, caller=caller, history=history,
                       withholds=Q.safe(lambda: Q.withhold_status(store), None, "withholds"))
 
     @app.post("/recordings/{rec_id}/withhold")
@@ -604,7 +609,7 @@ def create_app(
         except StoreError:
             return redirect("/recordings", "not_found")
         return redirect("/recordings",
-                        "withheld_zozo" if rec.slot is Slot.ZOZO else "withheld_grandma")
+                        "withheld_child" if rec.slot is Slot.CHILD_USER else "withheld_caller")
 
     # -- mood / stats -----------------------------------------------------------------
     def _days(v: str, default: int) -> int:
@@ -664,6 +669,7 @@ def create_app(
             "spend_cap_usd": f"{s.spend_cap_usd:g}",
             "review_delay_min": f"{s.review_delay_s / 60:g}",
             "approval_required_until": until.isoformat() if until else "",
+            "child_name": s.child_name,
         }
 
     def render_settings(request: Request, form: dict[str, Any], errors: list[str],
@@ -733,18 +739,14 @@ def create_app(
 
 
 def withhold_recording(store: Store, rec_id: str):
-    """Parent delete of a voice message. Zozo's message is withheld locally
-    AND a control record requests that the cloud stop publication on sync: control/zozo/<rec_id>-withhold.json (docs/SYNC.md).
-    Grandma's messages are withheld locally only. Raises StoreError if unknown."""
+    """Parent delete of a voice message. The child's message is withheld locally
+    AND a control record requests that the cloud stop publication on sync: control/child_user/<rec_id>-withhold.json (docs/SYNC.md).
+    Caller messages are withheld locally only. Raises StoreError if unknown."""
     rec = store.recordings.get(rec_id)
     with store.db.tx():
         rec = store.recordings.withhold(rec_id)
-        if rec.slot is Slot.ZOZO:
-            store.outbox.enqueue(
-                f"control/zozo/{rec_id}-withhold.json",
-                record={"action": "withhold", "rec_id": rec_id},
-                content_type="application/json",
-            )
+        if rec.slot is Slot.CHILD_USER:
+            enqueue_withhold(store, rec_id)
         store.events.append(WITHHOLD_EVENT, {"rec_id": rec_id, "slot": rec.slot.value})
     log.info("dashboard: withheld %s %s", rec.slot.value, rec_id)
     return rec
@@ -803,7 +805,7 @@ SETTINGS_LABELS = {
     "quiet_hours": "Quiet hours", "timezone": "Time zone", "day_start": "Day start",
     "location": "Weather location", "rec_cap_s": "Recording cap", "volume": "Volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
-    "approval_required_until": "Approval required until",
+    "approval_required_until": "Approval required until", "child_name": "Child's name",
 }
 
 
@@ -834,6 +836,7 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         "timezone": g("timezone"),
         "day_start": g("day_start"),
         "approval_required_until": g("approval_required_until") or None,
+        "child_name": g("child_name"),
     }
     for key, field, label in (("rec_cap_s", "rec_cap_s", "Recording cap"),
                               ("volume", "volume", "Volume"),

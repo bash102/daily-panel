@@ -17,6 +17,8 @@ from typing import Iterable, Sequence
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
+from ..config import LETTER_CARD_WORDS
+
 from .drawings import MOODS, draw_face, draw_weather, normalize_icon
 
 log = logging.getLogger(__name__)
@@ -210,8 +212,11 @@ def _fmt_temp(c: float) -> str:
     return f"{int(round(c))}°C"
 
 
-def render_letter_card(letter: str, words: Sequence[str], drawing: Image.Image | None) -> Image.Image:
-    """Hollow "Bb" glyphs to color, up to three vocabulary words, optional drawing."""
+def render_letter_card(letter: str, words: Sequence[str],
+                       drawings: Sequence[Image.Image | None] = ()) -> Image.Image:
+    """Hollow "Bb" glyphs to color, then up to LETTER_CARD_WORDS words, each under
+    its own full-width drawing. `drawings[i]` belongs to the i-th non-blank word;
+    a word without one is printed on its own."""
     if not isinstance(letter, str) or len(letter.strip()) != 1 or not letter.strip().isalpha():
         raise ValueError(f"letter must be a single alphabetic character, got {letter!r}")
     ch = letter.strip()
@@ -219,12 +224,14 @@ def render_letter_card(letter: str, words: Sequence[str], drawing: Image.Image |
     outline = 9
     size = fit_size(glyph, 430, INNER - 2 * outline, outline)
     blocks: list[Image.Image | None] = [text_block(glyph, size, outline=outline)]
-    shown = [w.strip() for w in words if w and w.strip()][:3]
+    shown = [w.strip() for w in words if w and w.strip()][:LETTER_CARD_WORDS]
     if shown:
-        wsize = min(fit_size(w.capitalize(), 84) for w in shown)
-        blocks.append(text_block("\n".join(w.capitalize() for w in shown), wsize))
-    if drawing is not None:
-        blocks.append(line_art(drawing, max_h=900))
+        wsize = min(fit_size(w.capitalize(), 120) for w in shown)
+        for i, w in enumerate(shown):
+            art = drawings[i] if i < len(drawings) else None
+            if art is not None:
+                blocks.append(line_art(art, max_h=INNER))  # a square drawing fills the width
+            blocks.append(text_block(w.capitalize(), wsize))
     return stack(blocks)
 
 

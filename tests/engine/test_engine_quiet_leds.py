@@ -13,13 +13,13 @@ def states(box):
 
 def test_resting_states(box):
     box.add_all_content()
-    box.add_grandma()
+    box.add_caller_message()
     box.tick()
     box.clock.advance(box.settings.led_refresh_s)
     box.tick()
     assert states(box) == {
         Role.PRINT: LedState.BRIGHT,
-        Role.GRANDMA: LedState.BRIGHT,
+        Role.MESSAGES: LedState.BRIGHT,
         Role.SOUNDBOARD: LedState.DIM,
         Role.STORY: LedState.BRIGHT,
     }
@@ -29,7 +29,7 @@ def test_empty_box_is_dim_but_print_has_mood(box):
     # mood needs no content, so Print is "new" until it has printed
     assert states(box) == {
         Role.PRINT: LedState.BRIGHT,
-        Role.GRANDMA: LedState.DIM,
+        Role.MESSAGES: LedState.DIM,
         Role.SOUNDBOARD: LedState.DIM,
         Role.STORY: LedState.DIM,
     }
@@ -64,7 +64,7 @@ def test_quiet_press_plays_sleepy_at_most_every_5_min(box):
     assert box.clicks() == 0
     assert box.led(Role.STORY) is LedState.OFF
     box.step_through()
-    for role in (Role.STORY, Role.PRINT, Role.GRANDMA, Role.SOUNDBOARD):
+    for role in (Role.STORY, Role.PRINT, Role.MESSAGES, Role.SOUNDBOARD):
         box.clock.advance(30)
         box.press(role)
         box.step_through()
@@ -96,11 +96,11 @@ def test_running_experience_finishes_when_quiet_starts(box):
 
 def test_quiet_press_during_grandma_recording_saves_it(make_box):
     box = make_box(takes=[FakeTake(duration_s=4.0, wait_for_stop=True)])
-    box.press(Role.GRANDMA)
+    box.press(Role.MESSAGES)
     box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
     box.store.settings.set_quiet_hours("09:00", "12:00")
     box.press(Role.SOUNDBOARD)
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
     assert box.sounds()[-1] == "sleepy"
 
 

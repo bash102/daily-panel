@@ -9,6 +9,7 @@ import time
 from zozobox.audio import FakeAudioIn, FakeTake, Output, Playback
 from zozobox.audio.base import muted
 from zozobox.config import Role
+from zozobox.engine.sources import phrase_base
 from zozobox.engine import ClassifyStep, PrintStep, RecordStep
 from zozobox.leds import LedState
 from zozobox.printer import PrinterError
@@ -104,7 +105,7 @@ def test_quiet_press_during_mood_recording_waits_for_unmute(make_box):
     seen = watch_mute(box)
     box.store.settings.set_quiet_hours("09:00", "11:00")  # it is 10:00
     box.press(Role.STORY)
-    assert seen and seen[0][0] == "sleepy" and seen[0][2] is False
+    assert seen and phrase_base(seen[0][0]) == "sleepy" and seen[0][2] is False
 
 
 def test_click_lost_to_stuck_recorder_is_replayed(make_box):
@@ -292,7 +293,7 @@ def test_close_waits_for_running_print_job(box):
     assert len(box.events("print")) == 1
 
 
-def test_close_waits_for_late_grandma_save(make_box):
+def test_close_waits_for_late_reply_save(make_box):
     box = make_box()
     box.eng.settings.record_join_s = 0.02
     release = threading.Event()
@@ -303,12 +304,12 @@ def test_close_waits_for_late_grandma_save(make_box):
         return real(path, max_s, threading.Event())
 
     box.audio_in.record = slow
-    box.press(Role.GRANDMA)
+    box.press(Role.MESSAGES)
     box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
     box.press(Role.STORY)
     threading.Timer(0.1, release.set).start()
     box.eng.close()
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
 
 
 # ------------------------------------------------------------------ story ---
@@ -343,11 +344,11 @@ def test_story_skipped_chunks_still_count_as_heard(box):
 # ------------------------------------------------- press at step boundary ---
 
 
-def test_grandma_press_right_after_message_ended_marks_heard(box):
-    box.add_grandma()
-    box.press(Role.GRANDMA)
+def test_messages_press_right_after_message_ended_marks_heard(box):
+    box.add_caller_message()
+    box.press(Role.MESSAGES)
     assert box.playing() == ["g1"]
     box.audio.plays[-1].proc.finish()  # message ended, not polled yet
-    box.press(Role.GRANDMA)
-    assert not box.store.recordings.has_unheard(Slot.GRANDMA)
+    box.press(Role.MESSAGES)
+    assert not box.store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     assert box.playing() == ["beep"]

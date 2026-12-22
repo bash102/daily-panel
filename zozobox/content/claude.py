@@ -218,19 +218,21 @@ def default_fake_response(call: ClaudeCall) -> dict[str, Any]:
     if "review" in p:
         return {"verdict": "pass", "reasons": []}
     if p.startswith("story"):
+        m = re.search(r"^- (.+) \(aged ", call.text(), re.M)
+        child = m.group(1) if m else "Zozo"
         return {
-            "title": "Zozo and the Sharing Picnic",
+            "title": f"{child} and the Sharing Picnic",
             "theme": "sharing at a picnic",
             "value": "sharing",
             "chunks": [
-                "One sunny morning, Zozo packed a little basket. In went two red apples, "
+                f"One sunny morning, {child} packed a little basket. In went two red apples, "
                 "a soft blanket, and a teddy bear named Bobo. Off to the park!",
-                "At the park, Zozo met a friend named Mia. Mia had no snack. Zozo looked "
-                "at the two red apples. Hmm. Then Zozo smiled and said, here you go!",
+                f"At the park, {child} met a friend named Mia. Mia had no snack. {child} looked "
+                f"at the two red apples. Hmm. Then {child} smiled and said, here you go!",
                 "Mia gave a big happy smile. Crunch, crunch, crunch! The two friends ate "
                 "their apples on the soft blanket and watched the ducks say quack quack.",
-                "When it was time to go home, Mia gave Zozo a big hug. Sharing feels warm "
-                "and cozy, said Zozo. The end. Sweet dreams, little friend.",
+                f"When it was time to go home, Mia gave {child} a big hug. Sharing feels warm "
+                f"and cozy, said {child}. The end. Sweet dreams, little friend.",
             ],
         }
     if p.startswith("letter"):

@@ -123,7 +123,7 @@ The 12 V arcade buttons have a built-in resistor of about 460 Ω. At 12 V that g
 - [ ] **Buttons:** NO to GPIO red 17, green 21, blue 22, yellow 20 (pins 11, 40, 15, 38), COM to GND. No pull resistors.
 - [ ] **PCA9685:** VCC to 3.3 V (pin 1), GND common, SDA pin 3, SCL pin 5, V+ to 5 V, OE left open.
 - [ ] **LEDs:** anodes to 5 V, cathodes to PWM 0/1/2/3. Built-in button resistors bridged (or sized as in 1.3).
-- [ ] **I2C check:** `sudo i2cdetect -y 1` shows `40` (and usually `70`, the All Call address). If not, check VCC, SDA/SCL, the A0-A5 jumpers (all open) and that I2C is enabled.
+- [ ] **I2C check:** `sudo i2cdetect -y 1` shows `40` (and usually `70`, the All Call address). If not, check VCC, SDA/SCL, the A0-A5 jumpers (all open) and that I2C is enabled. Two wiring faults seen at bring-up: a wire one pin off (the board's pull-up showed on GPIO 4, pin 7, which reads high even with the Pi's pull-down applied: `pinctrl set 4 ip pd; pinctrl get 4`), and SDA and SCL swapped (the board then answers only when SDA is driven on GPIO 3).
 - [ ] **USB:** the handset and the QL-800 are plugged in; the printer has its own power adapter.
 - [ ] **Speaker:** the Pi's 3.5 mm jack goes to the external amp (its gain knob taped, step 5). The plug must be clean and strain-relieved (see the bring-up log).
 - [ ] **Handset cord:** at most 30 cm, with strain relief.
@@ -131,7 +131,7 @@ The 12 V arcade buttons have a built-in resistor of about 460 Ω. At 12 V that g
 ## 2. LEDs and the invert check
 
 - [ ] Run `bench leds --hold 2`. Each LED steps through off, dim, bright, slow pulse and fast pulse in turn.
-- [ ] **Invert check.** "off" must be fully dark, "dim" a faint glow and "bright" full brightness. If off is bright and bright is dark, set `[leds] invert = false`. If off still glows faintly, the outputs are not open-drain: check `open_drain = true` and the wiring (SPEC 1.1).
+- [ ] **Invert check.** "off" must be fully dark, "dim" a faint glow and "bright" full brightness. If off is bright and bright is dark, set `[leds] invert = false`. If off still glows faintly, the outputs are not open-drain: check `open_drain = true` and the wiring (SPEC 1.1). **An LED that stays lit after the bench tool exits** (which sets every channel to 0) is not on a PWM pin, usually its cathode is on the column's GND pin. With the built-in resistor bridged nothing limits its current: power off and move it to the PWM pin. **An LED that is steadily on during `bench leds`** is on another channel: see the bring-up log of 2026-12-20 for finding it.
 - [ ] **Flicker.** The pulse states show no visible flicker. Also check with a phone camera; if needed, raise `pwm_hz`, up to 1500.
 - [ ] **Balance.** The four colours look equally bright when dim. If not, use `[leds].trim` (for example `{ blue = 0.7 }`), and `dim_level` if dim is too bright or too faint.
 
@@ -277,7 +277,7 @@ Coordinate with the SMS recipient. Use distinct, harmless adult test phrases. Al
 ## 11. First-month approvals
 
 - [ ] Right after bootstrap, approve all the fixed phrases and the evergreen items on the dashboard. Until then the box plays no speech, only clicks and beeps.
-- [ ] Every morning for the first month, review and approve the night's story, letter, weather and coloring page. Anything not approved is not served; the evergreen fallback is used instead.
+- [ ] Every morning for the first month, review and approve the night's story, letter and coloring page. Anything not approved is not served; the evergreen fallback is used instead. Weather needs no approval (it still passes the safety review).
 - [ ] Check the dashboard's safety-flag and spend panels once a week. The cap is $30/month.
 
 ## 12. Quiet hours
@@ -336,3 +336,15 @@ What was found and changed on the real Pi. Owner-side values that are not in the
 - **Voice:** the first bootstrap (exit 0, 905 s, $0.38, box MemoryPeak 336 MiB under the 450M cap) used coral with "a little slowly ... calm", which sounded slow and flat, with praise falling where it should lift; "Night night" was also mispronounced. Auditions went on the dashboard's Approvals page as pending takes (approve one per phrase; the newest approved take wins): 10 voices (coral, nova, marin, alloy, ash, ballad, cedar, sage, shimmer, verse), then three preschool-teacher styles for marin and ash. **Chosen: marin, mostly "sing-song" with a little "extra-expressive"** (`openai_media.DEFAULT_VOICE*`). The sleeping line has its own soft lullaby style (`evergreen.PHRASE_VOICE_INSTRUCTIONS`) and is spelled "Night-night!". "Grandma-La" beat "Grandmala". After a voice change, re-record everything with `python -m zozobox.content bootstrap --force --force-evergreen-audio --force-soundboard` (about $0.13; every phrase then waits for approval again). The intent was to pause nightly generation during auditions. The recorded setting `ZOZOBOX_NIGHTLY_AT=12:00` schedules noon. Use `off` with the updated supervisor to pause it.
 - **Pending:** handset and speaker dBA calibration, PCA9685, LEDs and buttons (not wired yet), printer, and the rest of this checklist.
 
+## Bring-up log: raspberryfly, 2026-12-19 and 2026-12-20 (LEDs and buttons)
+
+- **I2C:** `i2cdetect` was empty at first. Two wiring faults, found one after the other: the PCA9685's wires were one pin off (its pull-up showed on GPIO 4, pin 7), and after moving them SDA and SCL were swapped. To find the swap, the bus was bit-banged by hand with `pinctrl` (`lgpio` refused to claim GPIO 2/3 while they were in I2C mode): the board acknowledged `0x40` and `0x70` only with SDA on GPIO 3. After swapping the wires, `i2cdetect -y 1` shows `40` and `70`.
+- **Green LED lit with the board off:** its cathode was not on a PWM pin. Moved to the PWM pin of its column.
+- **LED channels:** the cathodes are on channels **6-9**, not 0-3. They were found by blinking a group of channels, each a different number of times (channel 6 once, 7 twice, ...), and counting the blinks on each button. In `box.toml`: `channels = { red = 9, green = 6, blue = 8, yellow = 7 }`.
+- **Invert, flicker:** `bench leds --hold 2`: order red, green, blue, yellow; off fully dark (so `invert = true` with open-drain is right); no visible flicker at 1000 Hz.
+- **Dim level:** the default `dim_level = 0.06` is invisible on these buttons: with gamma 2.2 it is 8/4096 duty (0.2%). Now `dim_level = 0.25` (194/4096, 4.7%).
+- **Balance:** by eye at dim, with all four held at dim by `bench` (no arguments) so that a BRIGHT button does not skew the comparison, over five rounds: `trim = { red = 0.85, green = 0.5, blue = 2.0, yellow = 1.6 }` (dim duty: green 42, red 135, yellow 545, blue 891 of 4096). Green is much brighter than the rest at equal duty, blue much dimmer. A trim above 1 does not raise "bright" past full, and green's 0.5 caps its "bright" at about 22% duty, so the colours are balanced at dim, not at bright. Blue's light gathers at the rim of the cap (where the LED sits under the dome); a diffuser under the dome would spread it, trim cannot.
+- **Buttons:** pressed red, green, blue, yellow; each arrived on the right pin (17, 21, 22, 20). Each press showed 4-8 pressed/released pairs within the same second on the raw input (bounce), which the 20 ms software debounce absorbs. Still to do: the lockout, two-at-once and parent-chord checks (step 3).
+- **LEDs dead after every cold boot:** `leds: init failed (RuntimeError: Blinka found installed platform dependencies with unsupported versions ...)`. Blinka accepts Debian's `python3-libgpiod` (which reports 2.2.0) only if a `dpkg-query` finishes within 3 s, and caches a failure for the life of the process. On boot it did not, so the LEDs stayed off until a service restart. The fix is to require `gpiod>=2.2.2,<3` in the `pi` extra (PR #15). Until that is deployed, run `sudo systemctl restart app-zozobox` after a power-on.
+- **Handset:** plugged in after boot, the engine's `amixer -c Phone` volume and mic commands failed at start-up. Keep it plugged in at power-on.
+- **Still to do:** measured Vf and current for the 1.3 table (multimeter), the remaining step 3 checks, and soundboard clips: the engine logs `soundboard: no playable clips` until they are approved.

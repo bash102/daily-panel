@@ -28,7 +28,8 @@ own <data dir>/.content.lock:
                in <data dir>/supervisor-state.json.
     mood       python -m zozobox.mood reprocess    hourly (offline mood takes)
     bootstrap  python -m zozobox.content bootstrap only while fixed phrases are
-               missing (`content status`: missing and not awaiting approval);
+               missing (`content status`: missing and not awaiting approval)
+               or evergreen stories have no audio (the child's name changed);
                at most once per 12 h, and the content CLI enforces the spend cap.
 
 Limits on the jobs, because the unit has one MemoryMax= and systemd's default
@@ -833,15 +834,16 @@ class Supervisor:
             st = json.loads(output)
             missing = set(st.get("phrases_missing") or [])
             pending = set(st.get("phrases_pending") or [])
+            stories = [f"story:{s}" for s in st.get("evergreen_stories_missing") or []]
         except (ValueError, AttributeError, TypeError):
             log.warning("supervisor: content status output unreadable; bootstrap check skipped")
             return
-        needed = sorted(missing - pending)
+        needed = sorted(missing - pending) + stories
         if not needed:
             return
         last = self._state_time("bootstrap_last")
         if last is not None and (self.now() - last).total_seconds() < self.s.bootstrap_min_gap_s:
-            log.info("supervisor: %d phrase(s) missing (%s), but bootstrap last ran at %s; "
+            log.info("supervisor: %d clip(s) missing (%s), but bootstrap last ran at %s; "
                      "waiting", len(needed), ", ".join(needed), last.isoformat())
             return
         gap = timedelta(seconds=self.s.bootstrap_min_gap_s)
@@ -850,7 +852,7 @@ class Supervisor:
             self._log_held("bootstrap", f"bootstrap@{self.state.get('bootstrap_started')}",
                            f"before {(started + gap).isoformat() if started else 'later'}")
             return
-        log.info("supervisor: %d fixed phrase(s) missing (%s): running the content bootstrap",
+        log.info("supervisor: %d fixed clip(s) missing (%s): running the content bootstrap",
                  len(needed), ", ".join(needed))
         if not self._start_job("bootstrap") and self.heavy_busy():
             self.bootstrap_wanted = True  # starts when the running heavy job ends

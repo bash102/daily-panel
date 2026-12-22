@@ -1,7 +1,7 @@
 """CLI: python -m zozobox.sync {once,run} [--data-dir DIR] [--interval S] [-v]
 
 Drains the upload outbox to the cloud worker, pushes config changes and
-imports grandma's new messages (docs/SYNC.md).
+imports callers' new messages (docs/SYNC.md).
 
 Environment:
     ZOZOBOX_CLOUD_URL   worker base URL (its PUBLIC_BASE_URL), https:// only;

@@ -172,3 +172,23 @@ def test_box_day_across_dst(store):
     # 2026-03-08 US DST starts at 02:00. 06:00 local is still the boundary.
     assert store.box_day(local(2026, 3, 8, 5, 30)) == date(2026, 3, 7)
     assert store.box_day(local(2026, 3, 8, 6, 30)) == date(2026, 3, 8)
+
+
+def test_child_name(store):
+    assert store.settings.child_name == "Zozo"
+    for raw, saved in (("  Ada ", "Ada"), ("Zoë 🦆/Ann", "Zoë 🦆/Ann"), ("x" * 30, "x" * 30)):
+        store.settings.child_name = raw
+        assert store.settings.child_name == saved
+    for bad in ("", "   ", "x" * 31, "A\nB", "A\tB", "A\x7fB", "A\u2028B", "A\ud800", None, 5):
+        with pytest.raises(SettingsError):
+            store.settings.child_name = bad
+    assert store.settings.child_name == "x" * 30
+
+
+def test_child_name_is_normalized(store):
+    store.settings.child_name = "Zoe\u0308"  # decomposed, as some keyboards send it
+    assert store.settings.child_name == "Zo\u00eb"
+    store.settings.child_name = "Mary  Ann"
+    assert store.settings.child_name == "Mary Ann"
+    store.settings.child_name = "x" * 29 + "e\u0308"  # 31 code points, 30 characters
+    assert len(store.settings.child_name) == 30

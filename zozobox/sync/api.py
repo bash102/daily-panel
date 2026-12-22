@@ -35,7 +35,7 @@ class CloudError(Exception):
 
 
 @dataclass(frozen=True)
-class GrandmaMessage:
+class CallerMessage:
     id: str
     key: str
     recorded_at: datetime
@@ -44,7 +44,7 @@ class GrandmaMessage:
 
 
 @dataclass(frozen=True)
-class ZozoStatus:
+class ChildMessageStatus:
     rec_id: str
     status: str  # pending | published | withheld | superseded
     published_at: datetime | None
@@ -143,13 +143,13 @@ class CloudApi:
                           timeout=self.upload_timeout_s).body
 
     # -- queries ----------------------------------------------------------------
-    def grandma_messages(self, since: str | None = None, limit: int = 50) -> list[GrandmaMessage]:
+    def caller_messages(self, since: str | None = None, limit: int = 50) -> list[CallerMessage]:
         q = {"limit": str(limit)}
         if since:
             q["since"] = since
-        data = self._json(self._call("GET", "/api/grandma/messages?" + urllib.parse.urlencode(q)))
+        data = self._json(self._call("GET", "/api/allowed_callers/messages?" + urllib.parse.urlencode(q)))
         if not isinstance(data, list):
-            raise CloudError("grandma messages: expected a list")
+            raise CloudError("caller messages: expected a list")
         out = []
         for m in data:
             if not isinstance(m, dict):
@@ -159,16 +159,16 @@ class CloudApi:
             if ts is None or not isinstance(mid, str) or not isinstance(key, str):
                 continue
             dur = m.get("duration_s")
-            out.append(GrandmaMessage(mid, key, ts, m["recorded_at"],
-                                      float(dur) if isinstance(dur, (int, float)) else None))
+            out.append(CallerMessage(mid, key, ts, m["recorded_at"],
+                                     float(dur) if isinstance(dur, (int, float)) else None))
         return out
 
-    def zozo_messages(self) -> list[ZozoStatus]:
-        data = self._json(self._call("GET", "/api/zozo/messages"))
+    def child_messages(self) -> list[ChildMessageStatus]:
+        data = self._json(self._call("GET", "/api/child_user/messages"))
         out = []
         for m in data if isinstance(data, list) else []:
             if isinstance(m, dict) and isinstance(m.get("rec_id"), str):
-                out.append(ZozoStatus(m["rec_id"], str(m.get("status")),
+                out.append(ChildMessageStatus(m["rec_id"], str(m.get("status")),
                                       parse_iso(m.get("published_at")), parse_iso(m.get("publish_at"))))
         return out
 

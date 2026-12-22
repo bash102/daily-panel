@@ -19,7 +19,8 @@ rejection: the content is withheld and a `content_error` is logged.
 
 Every stored item, evergreen copies and phrases included, goes through the
 store's first-month approval gate (SPEC 7.1): approval is left to the store
-default, so it is `pending` while settings.approval_required(day) holds.
+default, so it is `pending` while settings.approval_required(day) holds,
+except weather, which is always `auto` (it still needs the safety review).
 
 A job that exceeds its timeout is cancelled cooperatively: it stops at its
 next checkpoint (before any paid call or store write) and removes its partial
@@ -35,6 +36,7 @@ spend_cap_usd) paid calls are refused and `spend_cap_reached` is logged.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import logging
 import os
@@ -50,6 +52,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+from ..config import LETTER_CARD_WORDS
+from ..store.settings import DEFAULT_CHILD_NAME
 from . import evergreen as eg
 from . import prompts as P
 from .claude import AnthropicClaude, ClaudeAPI, ClaudeError, DEFAULT_CLAUDE_MODEL, image_block
@@ -181,7 +185,8 @@ class JobCancelled(BaseException):
 
 
 # Letters with few toddler-familiar words: accept fewer words for them.
-MIN_WORDS: dict[str, int] = {"X": 2}
+# Letters with few drawable toddler words (evergreen.LETTER_WORDS matches these).
+MIN_WORDS: dict[str, int] = {"X": 1, "U": 2, "Z": 2}
 DEFAULT_MIN_WORDS = 3
 
 # (data_dir, job) -> the thread running it; survives Pipeline instances so a
@@ -247,8 +252,18 @@ def _clean(s: Any, limit: int = 200) -> str:
     return re.sub(r"\s+", " ", str(s or "")).strip()[:limit]
 
 
+def _fold(s: str) -> str:
+    """For finding the child's name: ignores case and curly vs straight apostrophes."""
+    return s.lower().replace("\u2019", "'")
+
+
 # -------------------------------------------------------------- pipeline ----
 
+
+
+def _slug(word: str) -> str:
+    """A file-name-safe form of a word: "x-ray" -> "x-ray", "ice cream" -> "ice-cream"."""
+    return re.sub(r"[^a-z0-9]+", "-", word.lower()).strip("-")
 
 class Pipeline:
     def __init__(
@@ -267,6 +282,11 @@ class Pipeline:
         self.meter = SpendMeter(store, self.clock)
         self._cancel: dict[threading.Thread, threading.Event] = {}
         self._stragglers: list[threading.Thread] = []
+
+    @property
+    def child(self) -> str:
+        """The child's name, read when a text is built: it can change between runs."""
+        return self.store.settings.child_name
 
     # -- cancellation ---------------------------------------------------------
     def _checkpoint(self) -> None:
@@ -355,7 +375,7 @@ class Pipeline:
         verdict could be had: unreviewed content is never served, but an
         outage is not reported as a safety failure."""
         try:
-            data = self._claude(f"{kind}_review", P.REVIEW_SYSTEM,
+            data = self._claude(f"{kind}_review", P.review_system(self.child),
                                 P.review_text_prompt(kind, text), P.REVIEW_SCHEMA,
                                 effort=self.config.review_effort, max_tokens=4000)
         except SpendCapReached:
@@ -368,7 +388,7 @@ class Pipeline:
         try:
             png, mt = self._review_copy(data)
             out = self._claude(
-                f"{kind}_image_review", P.REVIEW_SYSTEM,
+                f"{kind}_image_review", P.review_system(self.child),
                 [image_block(png, mt), {"type": "text", "text": P.review_image_prompt(kind, meant)}],
                 P.REVIEW_SCHEMA, effort=self.config.review_effort, max_tokens=4000,
             )
@@ -503,20 +523,21 @@ class Pipeline:
         return out
 
     def parse_story(self, data: dict[str, Any]) -> Story:
+        child = self.child
         raw = data.get("chunks")
         if not isinstance(raw, list):
             raise GenerationError("story: no chunks")
         chunks = rechunk([str(c) for c in raw])
         if not chunks:
             raise GenerationError("story: empty")
-        story = Story(_clean(data.get("title"), 80) or "Zozo's Story",
+        story = Story(_clean(data.get("title"), 80) or f"{child}'s Story",
                       _clean(data.get("theme"), 120), _clean(data.get("value"), 60), chunks)
         lo, hi = self.config.story_words
         n = _words(story.text)
         if not lo <= n <= hi:
             raise GenerationError(f"story: {n} words, wanted {lo}-{hi}")
-        if "zozo" not in story.text.lower():
-            raise GenerationError("story: Zozo is not in it")
+        if _fold(child) not in _fold(story.text):
+            raise GenerationError(f"story: {child} is not in it")
         return story
 
     def job_story(self) -> str:
@@ -528,7 +549,8 @@ class Pipeline:
         value = self.rng.choice(values)
 
         def attempt(n: int) -> None:
-            data = self._claude("story", P.GENERATION_SYSTEM, P.story_prompt(recent, value),
+            data = self._claude("story", P.generation_system(self.child),
+                                P.story_prompt(recent, value, self.child),
                                 P.STORY_SCHEMA, effort=self.config.gen_effort)
             story = self.parse_story(data)
             meta = {"title": story.title, "theme": story.theme, "value": story.value,
@@ -633,7 +655,7 @@ class Pipeline:
         avoid: list[str] = []
 
         def attempt(n: int) -> None:
-            data = self._claude("letter_words", P.GENERATION_SYSTEM,
+            data = self._claude("letter_words", P.generation_system(self.child),
                                 P.words_prompt(letter, avoid, need), P.WORDS_SCHEMA,
                                 effort=self.config.gen_effort, max_tokens=8000)
             words = self.parse_words(letter, data, avoid, need)
@@ -646,11 +668,12 @@ class Pipeline:
             d = self._item_dir("letter")
             try:
                 media = self._letter_audio(d, letter, words)
-                # The drawing is optional: a rejected or failed image only drops it.
-                drawing, _ = self._drawing("letter", f"a {words[0]}", f"{d}/drawing.png", n,
-                                           meta)
-                if drawing:
-                    media["drawing"] = drawing
+                # Drawings are optional: a rejected or failed image only drops that one.
+                for i, w in enumerate(words[:LETTER_CARD_WORDS]):
+                    drawing, _ = self._drawing("letter", f"a {w}", f"{d}/drawing_{i}.png", n,
+                                               meta)
+                    if drawing:
+                        media[f"drawing_{i}"] = drawing
                 self._add_item("letter", media, meta)
             except BaseException:
                 self._remove_dir(d)
@@ -675,11 +698,16 @@ class Pipeline:
             return "failed"
         base = {"icon": f.icon, "hi_c": round(f.hi_c, 1), "lo_c": round(f.lo_c, 1),
                 "code": f.code}
+        # Only sentences the child heard: not rejected, withheld or never-played ones.
+        recent = list(dict.fromkeys(
+            it.meta["sentence"] for it in self.store.content.list("weather", limit=30)
+            if it.served and it.meta.get("sentence")))[:7]
 
         def attempt(n: int) -> None:
             data = self._claude(
-                "weather", P.GENERATION_SYSTEM,
-                P.weather_prompt(f.condition, f.hi_c, f.lo_c, f.precip_prob, f.icon == "wind"),
+                "weather", P.generation_system(self.child),
+                P.weather_prompt(f.condition, f.hi_c, f.lo_c, f.precip_prob, f.icon == "wind",
+                                  recent),
                 P.WEATHER_SCHEMA, effort=self.config.gen_effort, max_tokens=4000)
             summary, sentence = _clean(data.get("summary"), 60), _clean(data.get("sentence"), 200)
             if not summary or not sentence or _words(sentence) > 30 or _words(summary) > 6:
@@ -723,7 +751,8 @@ class Pipeline:
         recent = self._recent_meta("coloring", "title", self.config.recent_n)
 
         def attempt(n: int) -> None:
-            data = self._claude("coloring_theme", P.GENERATION_SYSTEM, P.coloring_prompt(recent),
+            data = self._claude("coloring_theme", P.generation_system(self.child),
+                                P.coloring_prompt(recent, self.child),
                                 P.COLORING_SCHEMA, effort=self.config.gen_effort, max_tokens=8000)
             title, subject = _clean(data.get("title"), 40), _clean(data.get("subject"), 200)
             intro = _clean(data.get("intro"), 200)
@@ -756,9 +785,21 @@ class Pipeline:
     # ========================================================= evergreen ====
 
     @staticmethod
-    def eg_story_media(s: eg.EvergreenStory) -> dict[str, str]:
-        return {f"chunk_{i}": f"evergreen/story/{s.slug}/chunk_{i}.wav"
+    def eg_story_media(s: eg.EvergreenStory, child: str) -> dict[str, str]:
+        # The clips say the name, so each other name has its own; a hash is
+        # safe in a path whatever the name contains.
+        d = f"evergreen/story/{s.slug}"
+        if child != DEFAULT_CHILD_NAME:
+            d += f"-{hashlib.sha256(child.encode()).hexdigest()[:12]}"
+        return {f"chunk_{i}": f"{d}/chunk_{i}.wav"
                 for i in range(len(s.chunks))}
+
+    @staticmethod
+    def eg_letter_drawings(letter: str) -> dict[str, str]:
+        """Optional drawings for the first LETTER_CARD_WORDS words (not part of _ready)."""
+        words = eg.LETTER_WORDS.get(letter.upper(), ())[:LETTER_CARD_WORDS]
+        return {f"drawing_{i}": f"evergreen/letter/{letter.upper()}/drawing-{_slug(w)}.png"
+                for i, w in enumerate(words)}
 
     @staticmethod
     def eg_coloring_media(c: eg.EvergreenColoring) -> dict[str, str]:
@@ -774,8 +815,9 @@ class Pipeline:
     def eg_letter_media(letter: str) -> dict[str, str]:
         words = eg.LETTER_WORDS.get(letter.upper(), ())
         m = {"intro": f"evergreen/letter/{letter.upper()}/intro.wav"}
-        for i in range(len(words)):
-            m[f"word_{i}"] = f"evergreen/letter/{letter.upper()}/word_{i}.wav"
+        for i, w in enumerate(words):
+            # Named by the word, so changing a word list records fresh clips.
+            m[f"word_{i}"] = f"evergreen/letter/{letter.upper()}/word-{_slug(w)}.wav"
         return m
 
     def _ready(self, media: dict[str, str]) -> bool:
@@ -785,7 +827,7 @@ class Pipeline:
                         for_date: date | None = None, source: str = "evergreen"):
         """Serve a copy (so purging the served item never deletes the master).
         Approval follows the store default: pending during the first month
-        (SPEC 7.1: every item needs parent approval then)."""
+        (SPEC 7.1), except weather, which is always auto."""
         self._checkpoint()
         d = self._item_dir(kind)
         try:
@@ -807,10 +849,11 @@ class Pipeline:
         return never + used
 
     def _fallback_story(self) -> bool:
-        by_slug = {s.slug: s for s in eg.STORIES}
+        child = self.child
+        by_slug = {s.slug: s for s in eg.stories(child)}
         for slug in self._pick_evergreen("story", list(by_slug)):
             s = by_slug[slug]
-            media = self.eg_story_media(s)
+            media = self.eg_story_media(s, child)
             if self._ready(media):
                 self._copy_evergreen("story", media, {
                     "title": s.title, "value": s.value, "text": s.text,
@@ -839,6 +882,8 @@ class Pipeline:
         for L in order:
             media = self.eg_letter_media(L)
             if self._ready(media):
+                media.update({k: rel for k, rel in self.eg_letter_drawings(L).items()
+                              if self.store.media_exists(rel)})
                 self._copy_evergreen("letter", media, {
                     "letter": L, "words": list(eg.LETTER_WORDS[L]), "evergreen_slug": L})
                 return True
@@ -906,9 +951,10 @@ class Pipeline:
         coloring art is kept."""
         out: dict[str, str] = {}
         f = force_audio
-        for s in eg.STORIES:
+        child = self.child
+        for s in eg.stories(child):
             try:
-                for (k, rel), text in zip(self.eg_story_media(s).items(), s.chunks):
+                for (k, rel), text in zip(self.eg_story_media(s, child).items(), s.chunks):
                     self._ensure_tts(rel, text, "evergreen_tts", force=f)
                 out[f"story:{s.slug}"] = "ready"
             except SpendCapReached:
@@ -941,6 +987,13 @@ class Pipeline:
                 self._ensure_tts(media["intro"], eg.letter_intro(L), "evergreen_tts", force=f)
                 for i, w in enumerate(words):
                     self._ensure_tts(media[f"word_{i}"], eg.word_prompt_text(L, w), "evergreen_tts", force=f)
+                # Optional, like a nightly letter's: a failed or rejected drawing is
+                # logged by _drawing and retried on the next bootstrap.
+                for rel, w in zip(self.eg_letter_drawings(L).values(), words):
+                    if not self.store.media_exists(rel):
+                        self._drawing("evergreen_letter", f"a {w}", rel, 1,
+                                      {"letter": L, "word": w, "evergreen_slug": L,
+                                       "source": "evergreen_bootstrap"}, item_kind="letter")
                 out[key] = "ready"
             except SpendCapReached:
                 out[key] = "capped"
@@ -970,6 +1023,9 @@ class Pipeline:
 
     def status(self) -> dict[str, Any]:
         c = self.store.content
+        child = self.child
+        stories_missing = sorted(s.slug for s in eg.STORIES
+                                 if not self._ready(self.eg_story_media(s, child)))
         st: dict[str, Any] = {
             "month_to_date_usd": round(self.meter.month_to_date(), 4),
             "spend_cap_usd": self.meter.cap(),
@@ -978,8 +1034,9 @@ class Pipeline:
             "pending_approval": len(c.pending_approval()),
             "safety_failed": len(c.list(safety="failed", limit=1000)),
             "phrases_missing": [k for k in eg.PHRASE_TEXTS if c.phrase(k) is None],
+            "evergreen_stories_missing": stories_missing,
             "evergreen_ready": {
-                "story": sum(self._ready(self.eg_story_media(s)) for s in eg.STORIES),
+                "story": len(eg.STORIES) - len(stories_missing),
                 "coloring": sum(self._ready(self.eg_coloring_media(x)) for x in eg.COLORING),
                 "letter": sum(self._ready(self.eg_letter_media(L)) for L in eg.LETTER_WORDS),
                 "weather": sum(self.store.media_exists(self.eg_weather_rel(i, h))

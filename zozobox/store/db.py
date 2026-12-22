@@ -122,6 +122,11 @@ MIGRATIONS: list[list[str]] = [
         )""",
         "CREATE INDEX recordings_slot ON recordings(slot, created_at)",
     ],
+    # v1 -> v2: generic recording slot names.
+    [
+        "UPDATE recordings SET slot='allowed_callers' WHERE slot='grandma_message'",
+        "UPDATE recordings SET slot='child_user' WHERE slot='zozo_message'",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

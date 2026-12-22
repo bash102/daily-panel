@@ -4,7 +4,7 @@ Zozo's button box is a wall-mounted toddler box running on a Raspberry Pi 3. It 
 
 - **Print** prints something new each press: the letter of the day, the weather, a mood card ("How are you feeling?") or a coloring page.
 - **Grandma** works like voicemail. It plays grandma's latest message, then records Zozo's reply. Grandma calls a Twilio number to listen and to leave new messages.
-- **Story** plays a short story, generated each night, with Zozo as the hero.
+- **Story** plays a short story, generated each night, with Zozo as the hero. The child's name is a setting on the dashboard; "Zozo" is the default.
 - **Soundboard** plays silly sounds.
 
 The box is built to survive slapping: every interaction is a single press, and presses are debounced and locked out. A parent dashboard on the Pi handles approvals, settings, the archive and reprints. The archive lives in Cloudflare R2.

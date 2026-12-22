@@ -5,8 +5,8 @@
  * - A line-wide limit (beyond the SPEC, against brute force from many
  *   numbers): `globalLimit` wrong PINs from anyone within an hour lock the
  *   line for 1 hour and text the parent once. The line lock never applies to
- *   `lineLockExempt` numbers (GRANDMA_NUMBER), so strangers cannot lock
- *   grandma out; those numbers still have their own 3-try lock. Set
+ *   `lineLockExempt` numbers (REPLY_CONTACT_NUMBER), so strangers cannot lock
+ *   the reply contact out; those numbers still have their own 3-try lock. Set
  *   `globalLimit` to 0 to turn the line-wide lock off.
  */
 

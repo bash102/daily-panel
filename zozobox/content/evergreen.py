@@ -9,36 +9,47 @@ both attempts, the pipeline serves a copy of one of these.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 # -- fixed phrases (zozobox.engine.sources.PHRASES) ---------------------------
 
 PHRASE_TEXTS: dict[str, str] = {
     "say_hi_grandma": "Say hi to Grandma-La!",
+    "say_hi_grandma_2": "Let's say hello to Grandma-La!",
     # "Night night" was mispronounced by the TTS; the hyphenated form is not.
     "sleepy": "Shh, the box is sleeping. Night-night!",
+    "sleepy_2": "The box is sleeping now. See you in the morning!",
+    "sleepy_3": "Shh, it's sleepy time. Night-night, sweet dreams!",
     "printer_sleepy": "Oh! The printer is sleepy right now. Let's try again later.",
+    "printer_sleepy_2": "Oops, the printer needs a little rest. Let's try again later.",
     "no_story_yet": "Your story is still being made. Come back soon!",
+    "no_story_yet_2": "Your story isn't ready yet. Let's try again soon!",
     "print_not_ready": "That one is not ready yet. Let's try the next one!",
     "ask_mood": "How are you feeling today?",
+    "ask_mood_2": "How do you feel right now?",
     "ask_mood_again": "Can you tell me one more time? How do you feel?",
     "you_feel_happy": "You feel happy! Yay!",
     "you_feel_mad": "You feel mad. That's okay. Let's take a big breath together.",
     "you_feel_sad": "You feel sad. That's okay. A big hug for you.",
     "you_feel_neutral": "You feel okay. Thank you for telling me!",
     "all_printed_today": "You got all your cards today! More tomorrow!",
+    "all_printed_today_2": "That's all the cards for today. More cards tomorrow!",
+    "all_printed_today_3": "All done with cards today! We'll have more tomorrow!",
     "here_is_your_card": "Here is your card!",
+    "here_is_your_card_2": "Your card is coming out now!",
+    "here_is_your_card_3": "Look, here comes your card!",
     "praise_great_job": "Great job!",
     "praise_well_done": "Well done!",
     "praise_you_did_it": "You did it!",
 }
 
 # Per-phrase voice style overrides (default: openai_media.DEFAULT_VOICE_INSTRUCTIONS).
-# The quiet-hours line must sound sleepy, not cheerful.
+# The quiet-hours lines must sound sleepy, not cheerful.
+_SLEEPY_VOICE = ("A soft, sing-song bedtime voice, like a gentle lullaby teacher tucking a "
+                 "toddler in. Quiet, slow and soothing; 'night-night' sung softly, falling "
+                 "gently to sleep.")
 PHRASE_VOICE_INSTRUCTIONS: dict[str, str] = {
-    "sleepy": ("A soft, sing-song bedtime voice, like a gentle lullaby teacher tucking a "
-               "toddler in. Quiet, slow and soothing; 'night-night' sung softly, falling "
-               "gently to sleep."),
+    k: _SLEEPY_VOICE for k in PHRASE_TEXTS if k == "sleepy" or k.startswith("sleepy_")
 }
 
 
@@ -56,60 +67,68 @@ class EvergreenStory:
         return " ".join(self.chunks)
 
 
+# "{child}" stands for the child's name: use stories(child).
 STORIES: tuple[EvergreenStory, ...] = (
     EvergreenStory(
-        "garden-helper", "Zozo the Garden Helper", "helping",
+        "garden-helper", "{child} the Garden Helper", "helping",
         (
-            "One sunny morning, Zozo put on little green boots. Today was garden day! "
-            "Grandpa had a watering can, and Zozo had a tiny one too.",
-            "Splish, splash! Zozo watered the yellow flowers. Splish, splash! Zozo watered "
+            "One sunny morning, {child} put on little green boots. Today was garden day! "
+            "Grandpa had a watering can, and {child} had a tiny one too.",
+            "Splish, splash! {child} watered the yellow flowers. Splish, splash! {child} watered "
             "the round red tomatoes. A little ladybug said hello from a leaf.",
-            "Then Zozo helped carry the basket. It was a bit heavy, so Zozo tried again, "
+            "Then {child} helped carry the basket. It was a bit heavy, so {child} tried again, "
             "with two hands this time. Up it went! Grandpa clapped. You are a great helper!",
-            "The flowers stood tall and happy. Zozo gave them a little wave. Thank you, "
-            "garden, said Zozo. And the sun smiled down on everyone.",
+            "The flowers stood tall and happy. {child} gave them a little wave. Thank you, "
+            "garden, said {child}. And the sun smiled down on everyone.",
         ),
     ),
     EvergreenStory(
-        "rainy-day-tower", "Zozo Builds a Tower", "trying again",
+        "rainy-day-tower", "{child} Builds a Tower", "trying again",
         (
-            "Pitter, patter went the rain on the window. Zozo was cozy inside with a big "
-            "box of blocks. Today, Zozo wanted to build a tall, tall tower.",
+            "Pitter, patter went the rain on the window. {child} was cozy inside with a big "
+            "box of blocks. Today, {child} wanted to build a tall, tall tower.",
             "One block, two blocks, three blocks. Wobble, wobble, tumble! The blocks fell "
-            "down. Oh! said Zozo. Then Zozo took a big breath and smiled.",
-            "Let's try again! This time Zozo put the big blocks at the bottom and the little "
+            "down. Oh! said {child}. Then {child} took a big breath and smiled.",
+            "Let's try again! This time {child} put the big blocks at the bottom and the little "
             "blocks on top. One, two, three, four, five! The tower stood up tall.",
-            "Mommy came to see. Wow, Zozo, you kept trying! Zozo felt proud and happy. "
+            "Mommy came to see. Wow, {child}, you kept trying! {child} felt proud and happy. "
             "Outside, the rain stopped, and a rainbow said hello.",
         ),
     ),
     EvergreenStory(
-        "duck-pond", "Zozo Shares at the Pond", "sharing",
+        "duck-pond", "{child} Shares at the Pond", "sharing",
         (
-            "Zozo and Daddy walked to the pond. Zozo had a little bag of duck food. Quack, "
+            "{child} and Daddy walked to the pond. {child} had a little bag of duck food. Quack, "
             "quack! Three ducks came paddling over to say hello.",
             "The big duck got some food. The middle duck got some food. But the tiny duck "
-            "was all the way at the back. Zozo saw the tiny duck.",
-            "Here you go, little duck! Zozo gently tossed some food right to the tiny duck. "
+            "was all the way at the back. {child} saw the tiny duck.",
+            "Here you go, little duck! {child} gently tossed some food right to the tiny duck. "
             "Quack! said the tiny duck, as if to say thank you.",
-            "Now every duck had a snack. Sharing makes everyone happy, said Daddy. Zozo "
+            "Now every duck had a snack. Sharing makes everyone happy, said Daddy. {child} "
             "waved bye-bye to the ducks, and they all said quack, quack, quack.",
         ),
     ),
     EvergreenStory(
-        "thank-you-day", "Zozo's Thank You Day", "gratitude",
+        "thank-you-day", "{child}'s Thank You Day", "gratitude",
         (
-            "When Zozo woke up, the sun was peeking in. Good morning, sun! Thank you for "
-            "the light, said Zozo with a big stretch and a yawn.",
+            "When {child} woke up, the sun was peeking in. Good morning, sun! Thank you for "
+            "the light, said {child} with a big stretch and a yawn.",
             "At breakfast there were warm oats with banana. Thank you for breakfast, said "
-            "Zozo. Mommy smiled a big smile.",
-            "At the park, a friend let Zozo have a turn on the swing. Thank you, friend! "
-            "Whee! Up and down, up and down went Zozo.",
-            "At bedtime, Zozo hugged a soft teddy. Thank you for this happy day, Zozo "
-            "whispered. And Zozo snuggled in, warm and cozy and glad.",
+            "{child}. Mommy smiled a big smile.",
+            "At the park, a friend let {child} have a turn on the swing. Thank you, friend! "
+            "Whee! Up and down, up and down went {child}.",
+            "At bedtime, {child} hugged a soft teddy. Thank you for this happy day, {child} "
+            "whispered. And {child} snuggled in, warm and cozy and glad.",
         ),
     ),
 )
+
+
+def stories(child: str) -> tuple[EvergreenStory, ...]:
+    """STORIES with the child's name filled in."""
+    return tuple(replace(s, title=s.title.format(child=child),
+                         chunks=tuple(c.format(child=child) for c in s.chunks))
+                 for s in STORIES)
 
 
 # -- coloring themes -------------------------------------------------------------
@@ -143,7 +162,8 @@ LETTER_SOUNDS: dict[str, str] = {
     "V": "vvv", "W": "wuh", "X": "ks", "Y": "yuh", "Z": "zzz",
 }
 
-# Hand-picked, concrete, drawable, cheerful words (first is the drawing).
+# Hand-picked, concrete, drawable, cheerful words. The first two are drawn and
+# printed (config.LETTER_CARD_WORDS); the voice says them all.
 LETTER_WORDS: dict[str, tuple[str, ...]] = {
     "A": ("apple", "ant", "alligator"),
     "B": ("ball", "bear", "banana", "boat"),
@@ -165,12 +185,12 @@ LETTER_WORDS: dict[str, tuple[str, ...]] = {
     "R": ("rabbit", "rainbow", "rocket"),
     "S": ("sun", "sock", "star"),
     "T": ("tree", "truck", "turtle"),
-    "U": ("umbrella", "up", "unicorn"),
+    "U": ("umbrella", "unicorn"),
     "V": ("van", "violin", "vase"),
     "W": ("whale", "wagon", "water"),
-    "X": ("xylophone", "x-ray"),
+    "X": ("xylophone",),  # x-ray drew skeletons, which the image review rejects
     "Y": ("yo-yo", "yak", "yogurt"),
-    "Z": ("zebra", "zoo", "zipper"),
+    "Z": ("zebra", "zipper"),
 }
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"

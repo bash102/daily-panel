@@ -1,6 +1,6 @@
 # Personalization: Zozo's people, comfort things and places
 
-Date: 2026-12-20. Status: draft for the owner's approval. A builder check was run; its questions are answered below.
+Date: 2026-12-20. Status: approved by the owner 2026-12-21. A builder check was run; its questions are answered below.
 
 ## Why
 

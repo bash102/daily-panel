@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..audio import Output
-from ..config import Btn, Role
+from ..config import Btn, Role, LETTER_CARD_WORDS
 from ..printer import render_coloring_page, render_letter_card, render_mood_card, render_weather_card
 from ..store import Kind, PRINT_ROTATION, Slot
 from ..store.events import EventType
@@ -106,26 +106,24 @@ def all_printed(eng: "Engine") -> bool:
 
 def build_print(eng: "Engine", btn: Btn) -> Experience:
     store = eng.store
-    item = store.daily.print_item
+    # Skip cards with no content today (not generated yet, or waiting for
+    # approval): a press plays the next card that can print. Mood always can.
+    item, content = store.daily.print_item, None
+    while item != "mood" and (content := _content_for(eng, item)) is None:
+        log.info("print: skipping %s (no content today)", item)
+        item = store.daily.advance_rotation()
     day = store.box_day()
     # A job for this item still printing from an abandoned run counts as printed.
     already = store.daily.printed_today(item) or eng.print_in_flight(item)
     will_print = not already
-    content = None
     steps: list[Step]
     if item == "mood":
         steps = mood_steps(eng, will_print)
     else:
-        content = _content_for(eng, item)
-        if content is None:
-            log.info("print: no %s content today", item)
-            steps = [PlayStep(phrase="print_not_ready")]
-            will_print = False
-        else:
-            store.content.mark_served(content.id)
-            steps = {"letter": letter_steps, "weather": weather_steps,
-                     "coloring": coloring_steps}[item](eng, content, will_print)
-    if already and (item == "mood" or content is not None):
+        store.content.mark_served(content.id)
+        steps = {"letter": letter_steps, "weather": weather_steps,
+                 "coloring": coloring_steps}[item](eng, content, will_print)
+    if already:
         # Audio-only replay of an item already printed today.
         steps.append(CallStep(_maybe_all_printed, name="all_printed?"))
 
@@ -173,10 +171,13 @@ def letter_steps(eng: "Engine", c: "ContentItem", will_print: bool) -> list[Step
     if praise:
         steps.append(PlayStep(phrase=praise))
     if will_print:
-        drawing_path = media_file(eng, c, "drawing")
+        # One drawing per printed word; letters made before that have one
+        # "drawing", of the first word.
+        paths = [media_file(eng, c, f"drawing_{i}") for i in range(LETTER_CARD_WORDS)]
+        paths[0] = paths[0] or media_file(eng, c, "drawing")
 
         def render():
-            return render_letter_card(letter, words, _open_image(drawing_path))
+            return render_letter_card(letter, words, [_open_image(p) for p in paths])
 
         steps += _print_tail("letter", render, content_id=c.id, extra={"letter": letter})
     return steps
@@ -303,13 +304,13 @@ def mood_steps(eng: "Engine", will_print: bool) -> list[Step]:
     return [PlayStep(phrase="ask_mood"), *flow.record_steps(eng)]
 
 
-# ---------------------------------------------------------------- grandma ---
+# --------------------------------------------------------------- messages ---
 
 
-def build_grandma(eng: "Engine", btn: Btn) -> Experience:
+def build_messages(eng: "Engine", btn: Btn) -> Experience:
     store = eng.store
     steps: list[Step] = []
-    msg = store.recordings.live(Slot.GRANDMA)
+    msg = store.recordings.live(Slot.ALLOWED_CALLERS)
     if msg is not None:
         try:
             path = store.media_path(msg.media)
@@ -318,22 +319,22 @@ def build_grandma(eng: "Engine", btn: Btn) -> Experience:
         if path is not None and path.is_file():
             def heard(eng: "Engine", rec_id=msg.id) -> None:
                 eng.store.recordings.mark_heard(rec_id)
-                eng.store.daily.mark_grandma_heard()
+                eng.store.daily.mark_message_heard()
 
-            steps.append(PlayStep(path, label="grandma_message", on_played=heard, tag="message"))
+            steps.append(PlayStep(path, label="caller_message", on_played=heard, tag="message"))
         else:
-            log.warning("grandma message %s has no audio file", msg.id)
+            log.warning("caller message %s has no audio file", msg.id)
     steps.append(PlayStep(phrase="say_hi_grandma", tag="say_hi"))
     steps.append(PlayStep(eng.settings.beep, output=Output.SPEAKER, label="beep", tag="beep"))
     cap = max(1.0, min(float(store.settings.rec_cap_s), 300.0))
-    rel = new_media_rel(eng, "recordings/zozo")
-    steps.append(RecordStep(store.media_path(rel), cap, _grandma_saved, save_on_cancel=True,
-                            name="grandma-reply", tag="record"))
-    return Experience("grandma", steps, button=btn, role=Role.GRANDMA,
-                      on_same_press=_grandma_same_press)
+    rel = new_media_rel(eng, "recordings/child_user")
+    steps.append(RecordStep(store.media_path(rel), cap, _reply_saved, save_on_cancel=True,
+                            name="caller-reply", tag="record"))
+    return Experience("messages", steps, button=btn, role=Role.MESSAGES,
+                      on_same_press=_messages_same_press)
 
 
-def _grandma_same_press(eng: "Engine", exp: Experience) -> None:
+def _messages_same_press(eng: "Engine", exp: Experience) -> None:
     step = exp.step
     if isinstance(step, RecordStep):
         step.stop_and_wait(eng)  # saved; the experience ends on the next drive
@@ -342,27 +343,28 @@ def _grandma_same_press(eng: "Engine", exp: Experience) -> None:
         exp.skip_to(eng, "beep")
 
 
-def _grandma_saved(eng: "Engine", step: RecordStep, rec, error) -> None:
+def _reply_saved(eng: "Engine", step: RecordStep, rec, error) -> None:
     store = eng.store
     if error is not None or rec is None:
-        log.warning("grandma reply recording failed: %r", error)
-        eng.log_error("record_failed", what="grandma", error=repr(error))
+        log.warning("caller reply recording failed: %r", error)
+        eng.log_error("record_failed", what="caller", error=repr(error))
         _discard(step.path)
         return
     if rec.silent or rec.duration_s <= 0:
-        log.info("grandma reply silent (%.1fs); discarded, previous message kept", rec.duration_s)
+        log.info("caller reply silent (%.1fs); discarded, previous message kept",
+                 rec.duration_s)
         _discard(rec.path)
         store.events.append(EventType.RECORDING, {
-            "slot": Slot.ZOZO.value, "saved": False, "reason": "silent",
+            "slot": Slot.CHILD_USER.value, "saved": False, "reason": "silent",
             "duration_s": rec.duration_s})
         return
     rel = store.rel_media(rec.path)
-    r = store.recordings.put(Slot.ZOZO, rel, duration_s=rec.duration_s, created_at=step.started_at)
+    r = store.recordings.put(Slot.CHILD_USER, rel, duration_s=rec.duration_s, created_at=step.started_at)
     eng.enqueue_upload(rel, rec.path)
     store.events.append(EventType.RECORDING, {
-        "slot": Slot.ZOZO.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},
+        "slot": Slot.CHILD_USER.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},
         media=rel)
-    log.info("saved grandma reply %s (%.1fs)", r.id, rec.duration_s)
+    log.info("saved caller reply %s (%.1fs)", r.id, rec.duration_s)
 
 
 def _discard(path) -> None:
@@ -442,7 +444,7 @@ def build_sleepy() -> Experience:
 
 BUILDERS: dict[Role, Callable[["Engine", Btn], Experience | None]] = {
     Role.PRINT: build_print,
-    Role.GRANDMA: build_grandma,
+    Role.MESSAGES: build_messages,
     Role.SOUNDBOARD: build_soundboard,
     Role.STORY: build_story,
 }

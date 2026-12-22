@@ -7,8 +7,8 @@ Parts for one Zozo's button box. Links are examples, not endorsements; any part 
 | Part | Qty | Spec / notes |
 |---|---|---|
 | Raspberry Pi 3 Model B+ | 1 | 1 GB RAM. Runs alongside other pi-ops apps (DEPLOY.md, "Memory"). |
-| Flirc aluminum case for Pi 2B/3B/3B+ | 1 | Passive heatsink case (the shell touches the CPU through the supplied thermal pad). GPIO is reached only through a **slot in the bottom**; measure it before relying on a ribbon cable (needs about 52 mm for a 40-pin ribbon). Optional: the box is the enclosure, so a bare Pi on standoffs with a stick-on heatsink also works. |
-| GPIO breakout + 40-pin ribbon | 1 set | **Quluxe "RPi GPIO Breakout Expansion Board + Ribbon Cable, T-type"**, 2 sets, Amazon ASIN [B08D3S6FGH](https://www.amazon.com/dp/B08D3S6FGH). Brings the 40 header pins out of the case to a board inside the box. It is a **breakout, not an I/O expander**: it adds no pins, and none are needed (the buttons use 4 GPIOs, the LEDs go through the PCA9685). Its pins are male, labelled with BCM numbers: connect with female Dupont jumpers (below). A 40-pin **screw-terminal** breakout is a sturdier alternative for a slapped box. |
+| Pi case with GPIO access | 1 | **Tried and rejected: the Flirc aluminum case for Pi 2B/3B/3B+.** It is a good passive heatsink (the shell touches the CPU through a thermal pad), but GPIO is reached only through a slot in the bottom, and **a 40-pin ribbon cable does not fit** (tested at bring-up, 2026-12). A replacement case is on order. Whatever case is used must let a 40-pin ribbon (about 52 mm wide, plus its IDC connector, about 9 mm tall) or the jumper wires reach the header. Alternative: the box is the enclosure, so a bare Pi on standoffs with a stick-on heatsink also works. |
+| GPIO breakout + 40-pin ribbon | 1 set | **Quluxe "RPi GPIO Breakout Expansion Board + Ribbon Cable, T-type"**, 2 sets, Amazon ASIN [B08D3S6FGH](https://www.amazon.com/dp/B08D3S6FGH). Brings the 40 header pins out of the case to a board inside the box. **Needs a case that a 40-pin ribbon fits through: the Flirc case does not** (see the case row). It is a **breakout, not an I/O expander**: it adds no pins, and none are needed (the buttons use 4 GPIOs, the LEDs go through the PCA9685). Its pins are male, labelled with BCM numbers: connect with female Dupont jumpers (below). A 40-pin **screw-terminal** breakout is a sturdier alternative for a slapped box. |
 | microSD card | 1 | 16 GB or more, A1/A2 class. |
 | Power supply | 1 | **5.1 V, 3-4 A** for the Pi and the LED driver (SPEC §1). The printer has its own adapter. |
 | *(Optional)* USB Wi-Fi adapter | 1 | E.g. Amazon ASIN [B07P6N2TZH](https://www.amazon.com/dp/B07P6N2TZH). For an older Pi whose onboard Wi-Fi drops out. `raspberryfly` uses a **TP-Link Archer T3U (RTL8812BU)** as `wlan1`, preferred over the onboard `wlan0`, which stays as a backup; the kernel (Debian 13, 6.18) drives it without extra packages. Check that the chipset has a Linux driver before buying another model. |
@@ -50,7 +50,7 @@ Parts for one Zozo's button box. Links are examples, not endorsements; any part 
 |---|---|---|
 | Button plate, 6 x 6 in | 1 | Cut from the stencil (1 in holes, 4 mm anti-rotation pin holes). |
 | Wall-mounted box | 1 | Printer behind a ~5 mm finger-proof slot, a parent-access lid, ventilation (SPEC §1). |
-| Standoffs, M2.5 | 4+ | For the breakout, the PCA9685 and (optionally) a bare Pi. Keep boards off the aluminum case and any metal. |
+| Standoffs, M2.5 | 4+ | For the breakout, the PCA9685 and (optionally) a bare Pi. Keep boards off any metal case or panel. |
 
 ## Tools
 
@@ -59,7 +59,7 @@ Parts for one Zozo's button box. Links are examples, not endorsements; any part 
 | **Crimper for insulated terminals** (dedicated, e.g. Amazon ASIN [B0GFDXJS3R](https://www.amazon.com/dp/B0GFDXJS3R); a ratcheting one gives the most even crimps) | Spade (quick-disconnect) terminals. Use the die colour that matches the terminal's sleeve: red = 22-18 AWG. Give each crimp a firm tug test. (Crimping your own Dupont pins needs a separate Dupont crimper; ready-made jumpers avoid it.) |
 | **Wire strippers**, 20-24 AWG (e.g. **Klein Tools 11057**, 20-30 AWG stranded, Amazon ASIN [B000XEUPMQ](https://www.amazon.com/dp/B000XEUPMQ)) | Stripping hook-up wire and the cut ends of Dupont jumpers (about 6 mm for spades). |
 | **Hot air gun** (e.g. **WEP 858-V** rework station, adjustable temperature, Amazon ASIN [B0BWJPTBNZ](https://www.amazon.com/dp/B0BWJPTBNZ)) | Shrinking heat-shrink over the bridged LED resistors and soldered joints. Start at a low setting and raise it only until the tubing shrinks. Keep it off the plastic buttons, the case and the boards. |
-| **Hot glue gun** | Securing Dupont plugs on the breakout, strain relief for wire bundles, the 3.5 mm plug and the handset cord. Not on the Pi's CPU side of the Flirc case or anything that gets hot. Hot glue peels off cleanly if a wire has to move. |
+| **Hot glue gun** | Securing Dupont plugs on the breakout, strain relief for wire bundles, the 3.5 mm plug and the handset cord. Not on the Pi's CPU or heatsink or anything else that gets hot. Hot glue peels off cleanly if a wire has to move. |
 | Soldering iron + solder | Bridging each button's built-in LED resistor (BRINGUP 1.3), and the optional series resistors. |
 | Multimeter | Diode/Vf checks, continuity, the 220 Ω and LED voltages at "bright" (BRINGUP 1.3), checking 3.3 V vs 5 V before power-on. |
 

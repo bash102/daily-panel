@@ -159,7 +159,7 @@ LOGIN = r"""{% extends "base.html" %}{% block body %}
 HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Today{% if h.today %} · {{ h.today.strftime('%a %b %d') }}{% endif %}
 {% if h.quiet %}<span class="chip">quiet hours</span>{% endif %}</h1>
-{% if h.spend and h.spend.over %}<div class="flash bad">Monthly spend cap reached: new content is paused and Zozo gets cached and evergreen content.</div>{% endif %}
+{% if h.spend and h.spend.over %}<div class="flash bad">Monthly spend cap reached: new content is paused and {{ child_name }} gets cached and evergreen content.</div>{% endif %}
 {% if h.approval_unknown %}<p class="warn">Review status unavailable. <a href="/approvals">Check approvals</a></p>
 {% elif h.approval_until and h.approval_until > h.today %}
 <p>Manual review for new content ends on {{ h.approval_until }}. <a href="/approvals">Extend review</a></p>
@@ -188,8 +188,8 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 <div class="card"><h2>Messages</h2>
 {% if h.withholds is none %}<p class="warn">Withhold status unavailable.</p>
 {% elif false in h.withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish until the cloud confirms.</p>{% endif %}
-<p>Grandma-La: {% if h.grandma_live %}{{ 'new, not heard yet' if h.grandma_unheard else 'heard' }}{% else %}<span class="muted">no message</span>{% endif %}</p>
-<p>Zozo: {% if h.zozo_review %}{% if h.zozo_review.in_review %}in review, <span data-ends="{{ h.zozo_review.ends_at.isoformat() }}">{{ h.zozo_review.remaining_s|remaining }}</span>{% if h.zozo_review.paused %} (paused for quiet hours){% endif %}{% elif h.zozo_review.published %}published to Grandma-La{% elif h.zozo_review.awaiting_publish %}review over, waiting for the cloud to publish{% else %}{{ h.zozo_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
+<p>Grandma-La: {% if h.caller_live %}{{ 'new, not heard yet' if h.caller_unheard else 'heard' }}{% else %}<span class="muted">no message</span>{% endif %}</p>
+<p>{{ child_name }}: {% if h.child_review %}{% if h.child_review.in_review %}in review, <span data-ends="{{ h.child_review.ends_at.isoformat() }}">{{ h.child_review.remaining_s|remaining }}</span>{% if h.child_review.paused %} (paused for quiet hours){% endif %}{% elif h.child_review.published %}published to Grandma-La{% elif h.child_review.awaiting_publish %}review over, waiting for the cloud to publish{% else %}{{ h.child_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
 <a class="btn" href="/recordings">Recordings</a>
 </div>
 <div class="card"><h2>Spend this month</h2>
@@ -199,7 +199,7 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% else %}<p class="muted">Unavailable.</p>{% endif %}
 </div>
 <div class="card"><h2>Sync</h2>
-{% if h.sync %}{% if h.sync.never %}<p class="warn">The sync client hasn't reported yet. Changes like withholding Zozo's message reach the cloud only once it runs.</p>
+{% if h.sync %}{% if h.sync.never %}<p class="warn">The sync client hasn't reported yet. Changes like withholding {{ child_name }}'s message reach the cloud only once it runs.</p>
 {% else %}<p>{% if h.sync.online is sameas false %}<span class="chip bad">offline</span>{% elif h.sync.online %}<span class="chip ok">online</span>{% endif %}
 Last good sync: {% if h.sync.last_ok_at %}{{ h.sync.last_ok_at|local }}{% else %}never{% endif %}{% if h.sync.last_run_at %} <span class="small muted">(last try {{ h.sync.last_run_at|local }})</span>{% endif %}</p>
 {% if h.sync.stale %}<p class="warn">No successful sync for a while: the cloud isn't getting updates (e.g. withheld messages) until it reconnects.</p>{% endif %}
@@ -266,7 +266,7 @@ ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 {% if e.media %}<form method="post" action="/reprint/{{ e.id }}">""" + CSRF + r"""<button>Reprint</button></form>{% endif %}</div>
 {% else %}<p class="muted">No prints.</p>{% endfor %}</div>
 {% elif kind == 'recordings' %}
-{% for r in items %}<div class="card"><b>{{ 'Zozo' if r.slot.value == 'zozo_message' else 'Grandma-La' }}</b> <span class="small muted">{{ r.created_at|local }}{% if r.duration_s %} · {{ r.duration_s|round(1) }} s{% endif %}</span>
+{% for r in items %}<div class="card"><b>{{ child_name if r.slot.value == 'child_user' else 'Grandma-La' }}</b> <span class="small muted">{{ r.created_at|local }}{% if r.duration_s %} · {{ r.duration_s|round(1) }} s{% endif %}</span>
 {{ m.rec_status(r) }}{{ m.media(r.media) }}
 <details><summary class="small">Purge permanently…</summary>
 <form method="post" action="/archive/purge">""" + CSRF + r"""<input type="hidden" name="target" value="recording"><input type="hidden" name="item_id" value="{{ r.id }}">
@@ -295,26 +295,26 @@ ITEM = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 
 RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Recordings</h1>
-<h2>Zozo's message to Grandma-La</h2>
+<h2>{{ child_name }}'s message to Grandma-La</h2>
 {% if withholds is none %}<p class="warn">Withhold status unavailable.</p>
 {% elif false in withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish. Refresh after sync to check confirmation.</p>{% endif %}
-{% if zozo %}<div class="card">
-<div class="small muted">Recorded {{ zozo.rec.created_at|local }}{% if zozo.rec.duration_s %} · {{ zozo.rec.duration_s|round(1) }} s{% endif %}</div>
-{{ m.media(zozo.rec.media) }}
-{% if zozo.in_review %}<p><b>In review{% if zozo.paused %} (paused for quiet hours){% endif %}:</b> <span data-ends="{{ zozo.ends_at.isoformat() }}">{{ zozo.remaining_s|remaining }}</span>. Grandma-La gets it around {{ zozo.ends_at|local }} unless the cloud receives your request to withhold it first. <span class="small muted">(The review clock stops during quiet hours.)</span></p>
-{% elif zozo.published %}<p>Published to Grandma-La's line {{ zozo.rec.published_at|local }}. Withholding removes it from the line once the cloud confirms.</p>
+{% if child %}<div class="card">
+<div class="small muted">Recorded {{ child.rec.created_at|local }}{% if child.rec.duration_s %} · {{ child.rec.duration_s|round(1) }} s{% endif %}</div>
+{{ m.media(child.rec.media) }}
+{% if child.in_review %}<p><b>In review{% if child.paused %} (paused for quiet hours){% endif %}:</b> <span data-ends="{{ child.ends_at.isoformat() }}">{{ child.remaining_s|remaining }}</span>. Grandma-La gets it around {{ child.ends_at|local }} unless the cloud receives your request to withhold it first. <span class="small muted">(The review clock stops during quiet hours.)</span></p>
+{% elif child.published %}<p>Published to Grandma-La's line {{ child.rec.published_at|local }}. Withholding removes it from the line once the cloud confirms.</p>
 {% else %}<p>The review window is over but the cloud hasn't reported publishing it yet (it publishes outside quiet hours, once the box has synced). You can still withhold it.</p>{% endif %}
-<form method="post" action="/recordings/{{ zozo.rec.id }}/withhold" data-confirm="Request withholding? The message may still play or publish until the cloud confirms.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
-</div>{% else %}<p class="muted">No live message from Zozo.</p>{% endif %}
+<form method="post" action="/recordings/{{ child.rec.id }}/withhold" data-confirm="Request withholding? The message may still play or publish until the cloud confirms.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
+</div>{% else %}<p class="muted">No live message from {{ child_name }}.</p>{% endif %}
 <h2>Grandma-La's message</h2>
-{% if grandma %}<div class="card"><div class="small muted">Received {{ grandma.created_at|local }}</div>
-{{ m.rec_status(grandma) }}{{ m.media(grandma.media) }}
-<form method="post" action="/recordings/{{ grandma.id }}/withhold" data-confirm="Remove this message from the box? Zozo won't hear it.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
+{% if caller %}<div class="card"><div class="small muted">Received {{ caller.created_at|local }}</div>
+{{ m.rec_status(caller) }}{{ m.media(caller.media) }}
+<form method="post" action="/recordings/{{ caller.id }}/withhold" data-confirm="Remove this message from the box? {{ child_name }} won't hear it.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
 </div>{% else %}<p class="muted">No live message from Grandma-La.</p>{% endif %}
 <h2>History</h2>
 <div class="scroll"><table><tr><th>When</th><th>Who</th><th>Status</th><th>Listen</th><th></th></tr>
-{% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ 'Zozo' if r.slot.value == 'zozo_message' else 'Grandma-La' }}</td><td>{{ m.rec_status(r) }}
-{% if r.slot.value == 'zozo_message' and (r.status.value == 'withheld' or (withholds and r.id in withholds)) %}
+{% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ child_name if r.slot.value == 'child_user' else 'Grandma-La' }}</td><td>{{ m.rec_status(r) }}
+{% if r.slot.value == 'child_user' and (r.status.value == 'withheld' or (withholds and r.id in withholds)) %}
 {% if withholds and r.id in withholds %}{% if withholds[r.id] %}<span class="chip ok">Cloud confirmed withholding</span>{% else %}<span class="chip bad">Withholding pending</span>{% endif %}
 {% else %}<span class="chip">Cloud confirmation unavailable</span>{% endif %}{% endif %}</td><td>{{ m.media(r.media) }}</td>
 <td>{% if r.status.value != 'withheld' %}<form method="post" action="/recordings/{{ r.id }}/withhold" data-confirm="Withhold this recording?">""" + CSRF + r"""<button class="danger">Withhold</button></form>{% endif %}</td></tr>
@@ -370,11 +370,13 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <div class="row"><div><label for="lat">Latitude</label><input id="lat" name="location_lat" value="{{ f.location_lat }}" inputmode="decimal"></div>
 <div><label for="lon">Longitude</label><input id="lon" name="location_lon" value="{{ f.location_lon }}" inputmode="decimal"></div></div>
 <h2>Box</h2>
+<label for="cn">Child's name (used in stories, on the phone line and here)</label><input id="cn" name="child_name" value="{{ f.child_name }}" maxlength="30" required>
+<p class="small muted">Stories that are already made keep the old name. New recordings can take up to a day.</p>
 <label for="rc">Recording cap (seconds, 1–300)</label><input id="rc" type="number" name="rec_cap_s" min="1" max="300" step="1" value="{{ f.rec_cap_s }}" required>
 <label for="vol">Volume (0–1, always under the hearing-safe ceiling)</label><input id="vol" type="number" name="volume" min="0" max="1" step="0.05" value="{{ f.volume }}" required>
 <h2>Cloud</h2>
 <label for="sc">Monthly spend cap (USD)</label><input id="sc" type="number" name="spend_cap_usd" min="0" step="0.5" value="{{ f.spend_cap_usd }}" required>
-<label for="rd">Review delay for Zozo's messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
+<label for="rd">Review delay for {{ child_name }}'s messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
 <label for="au">Automatic approval starts on (blank turns off manual review)</label><input id="au" type="date" name="approval_required_until" value="{{ f.approval_required_until }}">
 <p><button class="primary">Save settings</button></p></form>
 <form method="post" action="/settings/password" class="card">""" + CSRF + r"""

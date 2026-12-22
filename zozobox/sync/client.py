@@ -8,23 +8,26 @@
 One pass:
 1. config: when quiet hours / timezone / review delay differ from what was
    last queued, queue control/config.json in the outbox.
-2. announce: each new live Zozo reply gets a control/zozo/<rec_id>.json
+2. announce: each new live child reply gets a control/child_user/<rec_id>.json
    {action: "new"} command queued in the outbox (after its audio, which the
    engine queued when it saved the take).
-3. upload: first every pending withhold command (control/zozo/<id>-withhold.json),
+3. upload: first every pending withhold command (control/child_user/<id>-withhold.json),
    ignoring its backoff, so a withhold is never stuck behind other uploads;
    then drain the rest of the outbox. Files go up as raw bytes, JSON records
    as JSON, both with PUT /api/objects/<remote_key>. A "new" command whose
    reply was replaced, withheld or purged since it was queued is dropped unsent.
    Items claimed but not tried because the box went offline (or the token
    was refused) go back to the queue without a backoff penalty.
-4. grandma: fetch new grandma messages, download, loudness-normalize, and put
-   them in the store's grandma slot (live; the previous one is superseded).
+4. callers: fetch new caller messages, download, loudness-normalize, and put
+   them in the store's allowed_callers slot (live; the previous one is superseded).
    Ids already imported are remembered (state + the store's event log), so a
    message the parent purged never comes back. A message that keeps failing
    for a reason retrying cannot fix (4xx, bad key, empty body) is skipped
-   after GRANDMA_MAX_TRIES passes, so it cannot block newer ones.
-5. status: mark Zozo replies the cloud has published.
+   after CALLER_MAX_TRIES passes, so it cannot block newer ones.
+5. status: mark child replies the cloud has published.
+
+Keys queued or saved before the rename (control/zozo/, recordings/zozo/,
+recordings/grandma/) are still read; only new ones are written.
 
 Nothing here raises out of run_once(): errors are logged and reported, and
 the next pass tries again.
@@ -47,44 +50,45 @@ from ..store.content import check_rel_path
 from ..store.db import ts_str
 from ..store.outbox import INFLIGHT, PENDING
 from ..store.recordings import RecStatus
-from .api import CloudApi, CloudError, GrandmaMessage, iso_utc
+from .api import CallerMessage, CloudApi, CloudError, iso_utc
 from .state import SyncState, load_state, save_state, state_path
 from .transport import Transport
 
 log = logging.getLogger(__name__)
 
 CONFIG_KEY = "control/config.json"
-GRANDMA_PREFIX = "recordings/grandma/"
-ZOZO_PREFIX = "recordings/zozo/"
-WITHHOLD_LIKE = "control/zozo/%-withhold.json"
-GRANDMA_MAX_TRIES = 3  # passes a permanently failing grandma message is retried
+# New name first (the only one written), then the old one (still read).
+CALLER_PREFIXES = ("recordings/allowed_callers/", "recordings/grandma/")
+CHILD_PREFIXES = ("recordings/child_user/", "recordings/zozo/")
+WITHHOLD_PREFIXES = ("control/child_user/", "control/zozo/")  # every control/ command
+CALLER_MAX_TRIES = 3  # passes a permanently failing caller message is retried
 MAX_BACKOFF_EXP = 30
 
 # normalizer(src, dst): write a loudness-normalized WAV of src to dst; raise on failure.
 Normalizer = Callable[[Path, Path], Any]
 
 
-def zozo_new_key(rec_id: str) -> str:
-    return f"control/zozo/{rec_id}.json"
+def child_new_key(rec_id: str) -> str:
+    return f"{WITHHOLD_PREFIXES[0]}{rec_id}.json"
 
 
-def zozo_withhold_key(rec_id: str) -> str:
-    """The key M9's dashboard queues (with zozo_withhold_record) to withhold a reply."""
-    return f"control/zozo/{rec_id}-withhold.json"
+def child_withhold_key(rec_id: str) -> str:
+    """The key M9's dashboard queues (with child_withhold_record) to withhold a reply."""
+    return f"{WITHHOLD_PREFIXES[0]}{rec_id}-withhold.json"
 
 
-def zozo_withhold_record(rec_id: str) -> dict[str, Any]:
+def child_withhold_record(rec_id: str) -> dict[str, Any]:
     return {"action": "withhold", "rec_id": rec_id}
 
 
 def _is_withhold_key(key: str) -> bool:
-    return key.startswith("control/zozo/") and key.endswith("-withhold.json")
+    return key.startswith(WITHHOLD_PREFIXES) and key.endswith("-withhold.json")
 
 
 def enqueue_withhold(store: Store, rec_id: str) -> None:
     """Helper for the dashboard: queue the withhold command (it must also call
     store.recordings.withhold(rec_id) itself)."""
-    store.outbox.enqueue(zozo_withhold_key(rec_id), record=zozo_withhold_record(rec_id),
+    store.outbox.enqueue(child_withhold_key(rec_id), record=child_withhold_record(rec_id),
                          content_type="application/json")
 
 
@@ -94,6 +98,7 @@ def config_record(store: Store) -> dict[str, Any]:
         "quiet_hours": s["quiet_hours"],
         "timezone": s["timezone"],
         "review_delay_s": int(s["review_delay_s"]),
+        "child_name": s["child_name"],
     }
 
 
@@ -106,19 +111,19 @@ def default_normalizer() -> Normalizer | None:
     return lambda src, dst: normalize(src, dst)
 
 
-class GrandmaImportError(CloudError):
-    """A grandma message that retrying cannot fix (bad key, empty body)."""
+class CallerImportError(CloudError):
+    """A caller message that retrying cannot fix (bad key, empty body)."""
 
     def __init__(self, message: str):
         super().__init__(message, status=422)
 
 
 def _permanent(e: CloudError) -> bool:
-    return isinstance(e, GrandmaImportError) or (not e.retryable and not e.auth)
+    return isinstance(e, CallerImportError) or (not e.retryable and not e.auth)
 
 
 def _is_new_command(key: str) -> bool:
-    return key.startswith("control/zozo/") and key.endswith(".json") \
+    return key.startswith(WITHHOLD_PREFIXES) and key.endswith(".json") \
         and not key.endswith("-withhold.json")
 
 
@@ -133,7 +138,7 @@ class SyncReport:
     released: int = 0
     dropped_withheld: list[str] = field(default_factory=list)
     imported: list[str] = field(default_factory=list)
-    grandma_skipped: list[str] = field(default_factory=list)
+    caller_skipped: list[str] = field(default_factory=list)
     published: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
@@ -161,7 +166,7 @@ class SyncClient:
         normalizer: Normalizer | None | str = "auto",
         batch_size: int = 10,
         max_uploads_per_run: int = 200,
-        grandma_page: int = 50,
+        caller_page: int = 50,
         state_file: str | Path | None = None,
         timeout_s: float = 30.0,
     ):
@@ -173,11 +178,11 @@ class SyncClient:
         )
         self.batch_size = batch_size
         self.max_uploads_per_run = max_uploads_per_run
-        self.grandma_page = grandma_page
+        self.caller_page = caller_page
         self.state_file = Path(state_file) if state_file else state_path(store.data_dir)
         self.state: SyncState = load_state(self.state_file)
         self._lock = threading.Lock()
-        self._event_ids: set[str] | None = None  # grandma ids seen in the event log
+        self._event_ids: set[str] | None = None  # caller message ids seen in the event log
 
     def __repr__(self) -> str:
         return f"SyncClient({self.api.base_url!r})"
@@ -186,14 +191,15 @@ class SyncClient:
     def run_once(self) -> SyncReport:
         with self._lock:
             rep = SyncReport()
+            # The step names prefix the errors the dashboard shows.
             for name, step in (
                 ("config", self._push_config),
-                ("announce", self._announce_zozo),
+                ("announce", self._announce_child),
                 ("upload", self._drain_outbox),
-                ("grandma", self._import_grandma),
-                ("status", self._zozo_status),
+                ("callers", self._import_callers),
+                ("status", self._child_status),
             ):
-                if not rep.online and name in ("grandma", "status"):
+                if not rep.online and name in ("callers", "status"):
                     break  # no point trying more network calls this pass
                 try:
                     step(rep)
@@ -239,10 +245,10 @@ class SyncClient:
         rep.config_queued = True
         log.info("sync: queued config %s", cfg)
 
-    # -- 2. announce Zozo replies -------------------------------------------------
-    def _announce_zozo(self, rep: SyncReport) -> None:
+    # -- 2. announce child replies -------------------------------------------------
+    def _announce_child(self, rep: SyncReport) -> None:
         changed = False
-        for rec in reversed(self.store.recordings.history(Slot.ZOZO, limit=20)):
+        for rec in reversed(self.store.recordings.history(Slot.CHILD_USER, limit=20)):
             if self.state.is_announced(rec.id):
                 continue
             if rec.status is not RecStatus.LIVE:
@@ -251,7 +257,7 @@ class SyncClient:
                 self.state.add_announced(rec.id)
                 changed = True
                 continue
-            if not _valid_rec_id(rec.id) or not rec.media.startswith(ZOZO_PREFIX):
+            if not _valid_rec_id(rec.id) or not rec.media.startswith(CHILD_PREFIXES):
                 log.warning("sync: cannot announce recording %r (%s)", rec.id, rec.media)
                 self.state.add_announced(rec.id)
                 changed = True
@@ -263,12 +269,12 @@ class SyncClient:
                 "recorded_at": iso_utc(rec.created_at),
                 "duration_s": rec.duration_s,
             }
-            self.store.outbox.enqueue(zozo_new_key(rec.id), record=record,
+            self.store.outbox.enqueue(child_new_key(rec.id), record=record,
                                       content_type="application/json")
             self.state.add_announced(rec.id)
             changed = True
             rep.announced.append(rec.id)
-            log.info("sync: queued Zozo reply %s for review/publish", rec.id)
+            log.info("sync: queued child reply %s for review/publish", rec.id)
         if changed:
             self._save()
 
@@ -293,8 +299,9 @@ class SyncClient:
         about them before it can publish (SPEC 2.2.4)."""
         try:
             rows = self.store.db.query(
-                "SELECT id FROM outbox WHERE status=? AND remote_key LIKE ? ORDER BY id",
-                (PENDING, WITHHOLD_LIKE),
+                "SELECT id FROM outbox WHERE status=? AND (remote_key GLOB ? OR remote_key GLOB ?) "
+                "ORDER BY id",
+                (PENDING, *(f"{p}*-withhold.json" for p in WITHHOLD_PREFIXES)),
             )
         except Exception:
             log.exception("sync: could not list withhold commands")
@@ -336,9 +343,9 @@ class SyncClient:
 
     def _new_command_is_stale(self, item) -> bool:
         """Only the current live reply may be announced, including on retries."""
-        rec_id = item.remote_key[len("control/zozo/"):-len(".json")]
+        rec_id = item.remote_key.rsplit("/", 1)[1][:-len(".json")]
         rec = self.store.recordings.find(rec_id)
-        return rec is None or rec.slot is not Slot.ZOZO or rec.status is not RecStatus.LIVE
+        return rec is None or rec.slot is not Slot.CHILD_USER or rec.status is not RecStatus.LIVE
 
     def _upload(self, item, rep: SyncReport) -> bool:
         """Try one claimed item. False means stop this pass (offline or auth)."""
@@ -369,6 +376,10 @@ class SyncClient:
                             and ack.get("key") == item.remote_key and ack.get("applied") is True
                             and ack.get("result") == "withheld"):
                         raise CloudError("Worker did not confirm withholding")
+                elif _is_new_command(item.remote_key):
+                    # A worker from before the rename stores the key without applying it.
+                    if not (isinstance(ack, dict) and ack.get("applied") is True):
+                        raise CloudError("Worker did not apply the new message command")
             self.store.outbox.mark_done(item.id)
             rep.uploaded += 1
             return True
@@ -400,13 +411,13 @@ class SyncClient:
         except Exception:
             log.exception("sync: could not mark outbox item %s failed", item_id)
 
-    # -- 4. grandma's messages ------------------------------------------------------
-    def _import_grandma(self, rep: SyncReport) -> None:
+    # -- 4. callers' messages ------------------------------------------------------
+    def _import_callers(self, rep: SyncReport) -> None:
         # `since` is inclusive, so the newest known message comes back each
         # time; remembered ids make the import idempotent, even after a purge.
         for _ in range(100):  # pages
-            before = self.state.grandma_since
-            msgs = self.api.grandma_messages(before, self.grandma_page)
+            before = self.state.caller_since
+            msgs = self.api.caller_messages(before, self.caller_page)
             for m in msgs:
                 if not self._already_imported(m.id):
                     try:
@@ -415,21 +426,21 @@ class SyncClient:
                         if not _permanent(e) or not self._give_up_on(m.id, e, rep):
                             raise  # stop here, keep the watermark; retry next pass
                     else:
-                        self.state.add_grandma_imported(m.id)
-                        self.state.grandma_failures.pop(m.id, None)
+                        self.state.add_caller_imported(m.id)
+                        self.state.caller_failures.pop(m.id, None)
                         rep.imported.append(m.id)
                         self._save()
-                if m.recorded_at_raw != self.state.grandma_since:
-                    self.state.grandma_since = m.recorded_at_raw
+                if m.recorded_at_raw != self.state.caller_since:
+                    self.state.caller_since = m.recorded_at_raw
                     self._save()
-            if len(msgs) < self.grandma_page or self.state.grandma_since == before:
+            if len(msgs) < self.caller_page or self.state.caller_since == before:
                 return
 
     def _already_imported(self, rec_id: str) -> bool:
-        if self.state.is_grandma_imported(rec_id) or rec_id in self.state.grandma_skipped:
+        if self.state.is_caller_imported(rec_id) or rec_id in self.state.caller_skipped:
             return True
         if self.store.recordings.find(rec_id) is not None:
-            self.state.add_grandma_imported(rec_id)
+            self.state.add_caller_imported(rec_id)
             return True
         # Tombstones that survive both a purge and a lost sync_state.json:
         # every import logged a "recording" event with source "cloud".
@@ -443,49 +454,49 @@ class SyncClient:
             except Exception:
                 log.exception("sync: could not read the event log for imported ids")
         if rec_id in self._event_ids:
-            self.state.add_grandma_imported(rec_id)
+            self.state.add_caller_imported(rec_id)
             return True
         return False
 
     def _give_up_on(self, rec_id: str, e: CloudError, rep: SyncReport) -> bool:
         """Count a permanent failure; True once the message is skipped for good."""
-        n = self.state.grandma_failures.get(rec_id, 0) + 1
-        if n < GRANDMA_MAX_TRIES:
-            self.state.grandma_failures[rec_id] = n
+        n = self.state.caller_failures.get(rec_id, 0) + 1
+        if n < CALLER_MAX_TRIES:
+            self.state.caller_failures[rec_id] = n
             self._save()
             return False
-        self.state.grandma_failures.pop(rec_id, None)
-        self.state.add_grandma_skipped(rec_id)
+        self.state.caller_failures.pop(rec_id, None)
+        self.state.add_caller_skipped(rec_id)
         self._save()
-        log.error("sync: skipping grandma message %s after %d tries: %s", rec_id, n, e)
-        rep.grandma_skipped.append(rec_id)
-        rep.errors.append(f"grandma: skipped {rec_id}: {e}")
+        log.error("sync: skipping caller message %s after %d tries: %s", rec_id, n, e)
+        rep.caller_skipped.append(rec_id)
+        rep.errors.append(f"caller messages: skipped {rec_id}: {e}")
         return True
 
-    def _import_one(self, m: GrandmaMessage) -> None:
-        if not m.key.startswith(GRANDMA_PREFIX):
-            raise GrandmaImportError(f"grandma message {m.id}: unexpected key {m.key!r}")
+    def _import_one(self, m: CallerMessage) -> None:
+        if not m.key.startswith(CALLER_PREFIXES):
+            raise CallerImportError(f"caller message {m.id}: unexpected key {m.key!r}")
         try:
             rel = check_rel_path(m.key)
         except Exception as e:
-            raise GrandmaImportError(f"grandma message {m.id}: bad key {m.key!r}: {e}") from e  # media/recordings/grandma/YYYY/MM/DD/<id>.wav
+            raise CallerImportError(f"caller message {m.id}: bad key {m.key!r}: {e}") from e  # media/recordings/allowed_callers/YYYY/MM/DD/<id>.wav
         data = self.api.get_object(m.key)
         if not data:
-            raise GrandmaImportError(f"grandma message {m.id}: empty download")
+            raise CallerImportError(f"caller message {m.id}: empty download")
         data = self._normalized(data, m.id)
         self.store.write_media(rel, data)
         rec = self.store.recordings.put(
-            Slot.GRANDMA, rel, duration_s=m.duration_s, created_at=m.recorded_at, rec_id=m.id,
+            Slot.ALLOWED_CALLERS, rel, duration_s=m.duration_s, created_at=m.recorded_at, rec_id=m.id,
             meta={"source": "cloud", "key": m.key},
         )
         try:
             self.store.events.append("recording", {
-                "slot": Slot.GRANDMA.value, "saved": True, "rec_id": rec.id,
+                "slot": Slot.ALLOWED_CALLERS.value, "saved": True, "rec_id": rec.id,
                 "duration_s": m.duration_s, "source": "cloud", "live": rec.live,
             }, media=rel)
         except Exception:
-            log.exception("sync: could not log grandma message event")
-        log.info("sync: imported grandma message %s (%s)", m.id, "live" if rec.live else "older")
+            log.exception("sync: could not log caller message event")
+        log.info("sync: imported caller message %s (%s)", m.id, "live" if rec.live else "older")
 
     def _normalized(self, data: bytes, rec_id: str) -> bytes:
         if self.normalizer is None:
@@ -503,23 +514,23 @@ class SyncClient:
                 log.warning("sync: normalizing %s failed (%s); keeping the original", rec_id, e)
         return data
 
-    # -- 5. Zozo publish status -------------------------------------------------------
-    def _zozo_status(self, rep: SyncReport) -> None:
+    # -- 5. child publish status -------------------------------------------------------
+    def _child_status(self, rep: SyncReport) -> None:
         cancel = False
-        for s in self.api.zozo_messages():
+        for s in self.api.child_messages():
             # A was registered before the outage, B replaced it offline, and
             # B may never be announced (e.g. a parent withheld it). Cancel A
             # while pending. Leave previously published history alone.
             if s.status == "pending":
                 rec = self.store.recordings.find(s.rec_id)
-                if rec and rec.slot is Slot.ZOZO and rec.status is RecStatus.SUPERSEDED:
+                if rec and rec.slot is Slot.CHILD_USER and rec.status is RecStatus.SUPERSEDED:
                     enqueue_withhold(self.store, rec.id)
                     cancel = True
                 continue
             if s.status != "published" or s.published_at is None:
                 continue
             rec = self.store.recordings.find(s.rec_id)
-            if rec is None or rec.slot is not Slot.ZOZO or rec.published_at is not None:
+            if rec is None or rec.slot is not Slot.CHILD_USER or rec.published_at is not None:
                 continue
             self.store.recordings.mark_published(s.rec_id, at=s.published_at)
             rep.published.append(s.rec_id)
@@ -559,6 +570,7 @@ class SyncClient:
 
 
 __all__ = [
-    "GrandmaImportError", "SyncClient", "SyncReport", "config_record", "enqueue_withhold", "zozo_new_key",
-    "zozo_withhold_key", "zozo_withhold_record", "default_normalizer",
+    "CallerImportError", "SyncClient", "SyncReport", "config_record", "enqueue_withhold", "child_new_key",
+    "child_withhold_key", "child_withhold_record", "default_normalizer", "CALLER_PREFIXES",
+    "CHILD_PREFIXES", "WITHHOLD_PREFIXES",
 ]

@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable
@@ -26,6 +27,8 @@ PRINT_ROTATION: tuple[str, ...] = ("letter", "weather", "mood", "coloring")
 REC_CAP_MIN_S = 1.0
 REC_CAP_MAX_S = 300.0  # SPEC 2.2 / 8: max 5 min
 APPROVAL_PERIOD_DAYS = 30  # SPEC 7.1: first month needs parent approval
+DEFAULT_CHILD_NAME = "Zozo"
+CHILD_NAME_MAX = 30  # characters; the cloud worker has the same rules (control.ts)
 
 
 class SettingsError(ValueError):
@@ -129,6 +132,17 @@ def _parse_location(v: Any) -> Location | None:
     return Location(name.strip(), lat, lon)
 
 
+def _parse_child_name(v: Any) -> str:
+    # NFC and single spaces, so one name is spelled one way and counted as typed.
+    name = re.sub(" {2,}", " ", unicodedata.normalize("NFC", v).strip()) if isinstance(v, str) else ""
+    if not 1 <= len(name) <= CHILD_NAME_MAX:
+        raise SettingsError(f"must be 1..{CHILD_NAME_MAX} characters")
+    # Control characters, line/paragraph separators, lone surrogates.
+    if any(unicodedata.category(c) in ("Cc", "Zl", "Zp", "Cs") for c in name):
+        raise SettingsError("must not contain control characters or line breaks")
+    return name
+
+
 def _parse_date(v: Any) -> date | None:
     if v is None:
         return None
@@ -183,6 +197,7 @@ SPECS: dict[str, _Spec] = {
     "approval_required_until": _Spec(
         None, _parse_date, lambda d: None if d is None else d.isoformat()
     ),
+    "child_name": _Spec(DEFAULT_CHILD_NAME, _parse_child_name, _ident),
 }
 
 
@@ -267,6 +282,9 @@ class Settings:
     approval_required_until: date | None = property(  # type: ignore[assignment]
         lambda self: self.get("approval_required_until"),
         lambda self, v: self.set("approval_required_until", v),
+    )
+    child_name: str = property(  # type: ignore[assignment]
+        lambda self: self.get("child_name"), lambda self, v: self.set("child_name", v)
     )
 
     @property

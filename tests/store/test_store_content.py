@@ -60,6 +60,14 @@ def test_first_month_needs_approval_then_auto(store, clock):
     assert it2.approval is Approval.AUTO
 
 
+def test_weather_skips_first_month_approval(store):
+    assert store.settings.approval_required(store.box_day())
+    w = store.content.add("weather", safety="passed")
+    assert w.approval is Approval.AUTO
+    assert store.content.current_for_today("weather", w.for_date).id == w.id
+    assert store.content.pending_approval() == []
+
+
 def test_servable_needs_safety_passed(after_month):
     s = after_month
     it = s.content.add("story")

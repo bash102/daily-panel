@@ -9,7 +9,7 @@ for every key.
 
     data_dir = "/path"                    # default ~/.local/share/zozobox; env ZOZOBOX_DATA_DIR wins
     [buttons]  pins = {red=17, ...}, debounce_s, lockout_s, chord, chord_hold_s
-    [roles]    green = "print", red = "grandma", yellow = "soundboard", blue = "story"
+    [roles]    green = "print", red = "messages", yellow = "soundboard", blue = "story"
     [leds]     channels = {red=0, ...}, invert, open_drain, pwm_hz, dim_level, trim, ...
     [audio]    default_volume; [audio.handset] / [audio.speaker]: card, device,
                mixer_control, max_fraction; [audio.mic]: card, mixer_control,
@@ -226,7 +226,10 @@ def config_from_dict(data: dict[str, Any], *, env: dict[str, str] | None = None)
         if key in data:
             box = dataclasses.replace(box, **{attr: override(getattr(box, attr), data.pop(key), key)})
     if "roles" in data:
-        roles = _coerce(data.pop("roles"), dict[Btn, Role], "roles")
+        roles = data.pop("roles")
+        if isinstance(roles, dict):  # "grandma" is the old name of the messages role
+            roles = {k: Role.MESSAGES.value if v == "grandma" else v for k, v in roles.items()}
+        roles = _coerce(roles, dict[Btn, Role], "roles")
         merged = dict(box.roles)
         merged.update(roles)
         box = dataclasses.replace(box, roles=merged)

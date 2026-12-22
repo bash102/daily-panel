@@ -51,7 +51,7 @@ On a 1 GB Pi 3 the box alone is capped at `memory_max = "450M"`. That figure is 
 Before you start:
 
 - **OS:** `raspberryfly` runs Debian 13 arm64. If it is plain Debian rather than Raspberry Pi OS, `host-setup.sh` creates what is missing: the GPIO and I2C groups and udev rules, I2C in `config.txt`, and the `lgpio` build fallback (below).
-- **Time zone:** set the Pi's time zone to the box's (`sudo timedatectl set-timezone America/New_York`). The nightly run uses it (or set `ZOZOBOX_TZ` in the env file). Quiet hours, the box day and the grandma review window use the box's own **Time zone setting on the dashboard** (step 8), which you set to the same zone.
+- **Time zone:** set the Pi's time zone to the box's (`sudo timedatectl set-timezone America/New_York`). The nightly run uses it (or set `ZOZOBOX_TZ` in the env file). Quiet hours, the box day and the review window for the child's messages use the box's own **Time zone setting on the dashboard** (step 8), which you set to the same zone.
 - **Clock:** `timedatectl` should show `System clock synchronized: yes`. The Pi 3 has no RTC. Plain Debian has no `fake-hwclock`; `systemd-timesyncd` saves the time in `/var/lib/systemd/timesync/clock` and restores it at boot, so after a power cut the clock starts at the last saved time until NTP syncs (Raspberry Pi OS also has `fake-hwclock`). Make sure an NTP client runs (`systemd-timesyncd` or `chrony`): the supervisor holds the nightly run, its catch-up and the bootstrap until the clock is synchronized.
 - **Ports:** the box uses `127.0.0.1:8791` and serves the dashboard on tailnet port `8792`. On the pi-ops Pi, `8000`/`8443` (dsdigest) and `8787`/`8788` (emporia-data) are already taken; `443` is the public Funnel for `/hooks` and is never used for apps.
 
@@ -132,7 +132,7 @@ The worker is deployed from any computer with Node 22 or later, not from the Pi,
 2. Create the D1 database and copy its id into `wrangler.toml`, then apply the migrations.
 3. Create the R2 bucket `zozobox-archive`.
 4. Set `PUBLIC_BASE_URL`.
-5. Set the secrets: `TWILIO_*`, `GRANDMA_NUMBER`, `PARENT_NUMBER`, `GRANDMA_PIN`, `BOX_TOKEN` and `MEDIA_SIGNING_KEY`.
+5. Set the secrets: `TWILIO_*`, `REPLY_CONTACT_NUMBER`, `PARENT_NUMBER`, `CALLER_PIN`, `BOX_TOKEN` and `MEDIA_SIGNING_KEY`.
 6. Run `npx wrangler deploy`.
 
 Put the same `BOX_TOKEN` into `~/.config/zozobox/env` as `ZOZOBOX_BOX_TOKEN`, and the URL as `ZOZOBOX_CLOUD_URL`. Check that the Pi can reach the worker, then restart:
@@ -146,8 +146,8 @@ Twilio:
 
 1. Buy a US local voice-capable number in the Twilio console (about $1.15/month).
 2. Under Phone Numbers, open the number. Set **A call comes in** to Webhook, `POST https://<worker host>/twilio/voice`. Leave the SMS webhook empty.
-3. The texts (to grandma when Zozo's reply is published, and to the parent on a PIN lockout) are sent from this number. For US numbers, complete Twilio's A2P 10DLC registration, or texts may be filtered.
-4. Test: call the number, enter the PIN, press 2 and leave a message. Within a sync pass (30 s) the Grandma LED should be bright. [BRINGUP.md](BRINGUP.md) has the full call test.
+3. The texts (to the reply contact when the child's reply is published, and to the parent on a PIN lockout) are sent from this number. For US numbers, complete Twilio's A2P 10DLC registration, or texts may be filtered.
+4. Test: call the number, enter the PIN, press 2 and leave a message. Within a sync pass (30 s) the Grandma-La button's LED should be bright. [BRINGUP.md](BRINGUP.md) has the full call test.
 
 ## 6. Install with git-deploy
 
@@ -183,7 +183,7 @@ From a tailnet device, open `https://raspberryfly.tailaba449.ts.net:8792/setup?t
 
 **Content bootstrap.** Once both AI keys are in the env file, the supervisor notices that the fixed phrases are missing (about a minute after start) and runs `python -m zozobox.content bootstrap` by itself: the phrases, the evergreen fallbacks and the soundboard starter pack. Follow it with `journalctl -u app-zozobox -g bootstrap -f`. It respects the spend cap; if it stops early, the supervisor tries again after 12 hours while phrases are still missing. To run it now instead, see "Run content by hand" under Operating.
 
-**Settings and approvals.** Log in to the dashboard. On the settings page, set the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases; this is the first-month approval rule (SPEC 7.1). The nightly run (about 02:30) makes new content each night, and that content also waits for approval during the first month. The first nightly run is at the first 02:30 after the first start.
+**Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (it starts as `Zozo`), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases; this is the first-month approval rule (SPEC 7.1). The nightly run (about 02:30) makes new content each night, and that content also waits for approval during the first month, except the weather, which needs no approval. The first nightly run is at the first 02:30 after the first start.
 
 ### Soundboard clips
 
@@ -202,6 +202,8 @@ From a tailnet device, open `https://raspberryfly.tailaba449.ts.net:8792/setup?t
 ### Fallback phrases (optional)
 
 The engine looks for each fixed phrase in the content store first. If it isn't there, it looks for `~/.local/share/zozobox/assets/phrases/<name>.wav` (for example `sleepy.wav`). You can record your own voice for any phrase there. Normalize it first: `~/apps/daily-panel/.venv/bin/python -c "from zozobox.audio import normalize; normalize('in.m4a', 'sleepy.wav')"`. The names are listed in [ENGINE.md](ENGINE.md).
+
+Some phrases have alternate wordings (`sleepy_2`, `sleepy_3`, see docs/ENGINE.md), and the engine picks one of the available wordings at random. If you record your own `sleepy.wav`, approved store wordings like `sleepy_2` still play some of the time. To hear only your voice, record every wording (`sleepy_2.wav`, `sleepy_3.wav` too).
 
 ## 9. Dashboard access: Tailscale only
 
@@ -282,6 +284,78 @@ zbox zozobox.content bootstrap        # phrases, evergreen, soundboard pack
 ```
 
 **Updating** is merging to `main`. Never `git pull`, edit or `git reset` inside `~/apps/daily-panel`: a local change blocks deploys with "worktree has local changes", and pi-ops' README explains how to recover. Changes to `deploy/host-setup.sh` need a manual re-run (`sudo ~/apps/daily-panel/deploy/host-setup.sh`); git-deploy does not run it.
+
+## Changing over to the generic names
+
+This applies once, to a box and worker from before the code stopped naming people. **Merging deploys the Pi, so migrate and deploy the worker before the merge.** The old worker cannot use the renamed D1 tables. The old box works with the old and the new worker, so no message is lost on the way. The box is stopped only to make a safe backup, and it stays stopped until it runs the new code so that the backup is complete. Pick a quiet time.
+
+1. **On the Pi**, stop the box and back up its data. The SQLite database is only safe to copy while the box is stopped.
+   ```bash
+   backup=~/zozobox-backup-$(date +%Y%m%d-%H%M%S)
+   sudo systemctl stop app-zozobox &&
+     cp -a ~/.local/share/zozobox "$backup" && echo "backup complete: $backup"
+   ```
+   **If it does not print `backup complete`, stop here**: the backup is missing or partial (a full SD card, for example). Write down the folder name. Rolling back needs it.
+2. **On the computer you deploy the worker from**, check out the branch of the pull request (not `main`), then:
+   ```bash
+   cd cloud/worker
+   npm ci
+   npm run migrate:remote
+   npm run deploy          # straight away: calls fail between these two commands
+   ```
+3. **Check the worker** (on the Pi). Health alone does not read the database, so also read the config and a renamed table. All three should print `200`.
+   ```bash
+   (set -a; . ~/.config/zozobox/env
+    for p in health config allowed_callers/messages; do
+      curl -s -o /dev/null -w "$p %{http_code}\n" -H "Authorization: Bearer $ZOZOBOX_BOX_TOKEN" "$ZOZOBOX_CLOUD_URL/api/$p"
+    done)
+   ```
+   **If any of them is not `200`, do not merge.** Start the box again with `sudo systemctl start app-zozobox`: it still works with the old or the new worker. Fix the worker first (if `migrate:remote` worked but `deploy` failed, calls fail until `npm run deploy` succeeds). Once it is fixed and all three print `200`, repeat step 1 for a fresh backup, then go on to step 4.
+4. **Merge the pull request.** Then on the Pi:
+   ```bash
+   git-deploy sync daily-panel
+   git-deploy status daily-panel
+   git -C ~/apps/daily-panel log --oneline -1
+   ```
+   The last line must be the merge. If it isn't, or the status shows blocked or paused, stop and fix that first (see the table under [Operating](#operating)). Otherwise start the box. This does nothing if the deploy already started it:
+   ```bash
+   sudo systemctl start app-zozobox
+   ```
+5. **Check the box.** `journalctl -u app-zozobox -g 'migrated schema' -n 5` shows `store: migrated schema`, and `journalctl -u app-zozobox -g '^sync:' -n 20` shows a clean pass. On the dashboard the old messages are still listed. Call the line, leave a message, and check that the Grandma-La button lights and plays it.
+
+A `box.toml` that still says `red = "grandma"` keeps working; `"messages"` is the new name.
+
+**Secrets can be renamed later.** The new worker uses `GRANDMA_NUMBER` and `GRANDMA_PIN` while `REPLY_CONTACT_NUMBER` and `CALLER_PIN` are unset, and the new ones win when both are set. When convenient, on the computer you deploy the worker from, in `cloud/worker`:
+
+```bash
+npx wrangler secret put REPLY_CONTACT_NUMBER   # prompts for <+1XXXXXXXXXX>
+npx wrangler secret put CALLER_PIN             # prompts for <4-digit PIN>
+```
+
+Call the line and check that the PIN works. Only then delete the old ones:
+
+```bash
+npx wrangler secret delete GRANDMA_NUMBER
+npx wrangler secret delete GRANDMA_PIN
+```
+
+**Rolling the box back.** The old code refuses the migrated database, so restoring the backup is part of going back:
+
+1. Stop the box: `sudo systemctl stop app-zozobox`
+2. Restore the data, keeping the migrated copy aside. Put the folder name from step 1 of the changeover in the first line:
+   ```bash
+   backup=~/zozobox-backup-YYYYMMDD-HHMMSS
+   test -d "$backup" &&
+     mv ~/.local/share/zozobox ~/zozobox-migrated-$(date +%Y%m%d-%H%M%S) &&
+     cp -a "$backup" ~/.local/share/zozobox && echo restored
+   ```
+   If it does not print `restored`, stop: do not start the box or revert the merge yet. Check the folder name and the free space (`df -h ~`). Nothing is lost: the good data is still in the backup folder, and the migrated copy, if it was moved, is in `~/zozobox-migrated-...`. If `box.toml` was changed to `"messages"`, change it back to `"grandma"`.
+3. Revert the merge on `main`. Do this after the restore: the revert deploys and starts the box.
+4. On the Pi, run the three commands of step 4 above. The last line must now be the revert: the new code would migrate the restored data again. Then run `sudo systemctl start app-zozobox`.
+
+The new worker stays: the migrations are not undone, and it still accepts the old box's paths and keys. The old box imports the messages the new worker recorded, including those left since the backup.
+
+**Restoring the backup undoes what parents did on the dashboard since then**: settings, approvals and withheld or deleted messages. A caller message that was withheld or purged after the backup becomes playable again, so withhold it again. The worker keeps the quiet hours, time zone and review delay it was last sent, because the box does not notice that its own went back. If you changed one of them since the backup, change it to something else on the dashboard, wait a minute, then set it to what you want. Anything else saved on the box after the backup is only in the `~/zozobox-migrated-...` folder.
 
 ## Moving from the old standalone install
 
