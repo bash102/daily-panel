@@ -1,7 +1,7 @@
 /** Commands the Pi sends as JSON objects under control/ (see docs/SYNC.md). */
 
 import { canGet, hasPrefix, parseControlKey } from "./keys";
-import type { Caller, PhoneLine } from "./phoneLine";
+import { DEFAULT_ID, HIDDEN_NUMBERS, type Caller, type PhoneLine } from "./phoneLine";
 import type { Repo } from "./repo";
 import { DEFAULT_CONFIG, MAX_REVIEW_DELAY_S, iso, isHhmm, isValidTimeZone, parseIso, type BoxConfig } from "./time";
 
@@ -43,8 +43,9 @@ export function parsePhoneLine(v: unknown): PhoneLine {
   o.callers.forEach((entry: unknown, i) => {
     const where = `phone_line caller ${i + 1}`;
     const { id, name, number } = obj(entry);
-    if (typeof id !== "string" || !CALLER_ID_RE.test(id)) throw new ControlError(`${where}: bad id`);
+    if (typeof id !== "string" || !CALLER_ID_RE.test(id) || id === DEFAULT_ID) throw new ControlError(`${where}: bad id`);
     if (typeof number !== "string" || !E164_RE.test(number)) throw new ControlError(`${where}: number must be E.164`);
+    if (HIDDEN_NUMBERS.has(number)) throw new ControlError(`${where}: number stands for hidden callers`);
     if (callers.some((c) => c.id === id)) throw new ControlError(`${where}: same id as another caller`);
     if (callers.some((c) => c.number === number)) throw new ControlError(`${where}: same number as another caller`);
     callers.push({ id, name: parseName(name, `${where} name`), number });

@@ -14,11 +14,23 @@ export interface PhoneLine {
   reply_contact: string | null; // a listed caller's id
 }
 
+/** The fallback caller's id; a saved list may not use it. */
+export const DEFAULT_ID = "default";
+
+/** What Twilio reports when callers hide their number (same set as zozobox.phone_line). */
+export const HIDDEN_NUMBERS: ReadonlySet<string> = new Set([
+  "+266696687",
+  "+7378742833",
+  "+2562533",
+  "+8656696",
+  "+86282452253",
+]);
+
 /** The saved list, or the secret's number alone until a parent saves one. */
 export function effectiveLine(cfg: BoxConfig, replyContactNumber: string): PhoneLine {
   if (cfg.phone_line?.callers.length) return cfg.phone_line;
   if (!replyContactNumber) return { callers: [], reply_contact: null };
-  return { callers: [{ id: "default", name: "Grandma-La", number: replyContactNumber }], reply_contact: "default" };
+  return { callers: [{ id: DEFAULT_ID, name: "Grandma-La", number: replyContactNumber }], reply_contact: DEFAULT_ID };
 }
 
 /**
@@ -32,6 +44,7 @@ function isCaller(listed: string, from: string): boolean {
 }
 
 export function findCaller(line: PhoneLine, from: string): Caller | null {
+  if (HIDDEN_NUMBERS.has("+" + from.replace(/\D/g, ""))) return null;
   return line.callers.find((c) => isCaller(c.number, from)) ?? null;
 }
 

@@ -47,6 +47,15 @@ describe("findCaller", () => {
     }
   });
 
+  it("a hidden caller matches nobody, whatever is listed", () => {
+    for (const hidden of ["+266696687", "+7378742833", "+2562533", "+8656696", "+86282452253"]) {
+      for (const from of [hidden, hidden.slice(1)]) expect(findCaller(listed(hidden), from), from).toBeNull();
+    }
+    const secret = effectiveLine(DEFAULT_CONFIG, "(737) 874-2833");
+    expect(findCaller(secret, "+7378742833")).toBeNull();
+    expect(findCaller(secret, "+17378742833")).not.toBeNull(); // the real US number
+  });
+
   it("an empty listed number matches nobody", () => {
     for (const number of ["", " ", "+"]) {
       for (const from of ["", "+", "anonymous", "+15551234567"]) {

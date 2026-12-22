@@ -191,10 +191,12 @@ describe("control commands", () => {
         ["no callers", { reply_contact: null }],
         ["21 callers", { callers: callers(21), reply_contact: null }],
         ["caller not an object", { callers: ["+15551234567"], reply_contact: null }],
-        ...["5551234567", "+0551234567", "+155512", "+1234567890123456", "+1 555 123 4567", "+15551234567\n", "", null, 15551234567].map(
+        ...["5551234567", "+0551234567", "+155512", "+1234567890123456", "+1 555 123 4567", "+15551234567\n", "", null, 15551234567,
+          // Twilio's stand-ins for hidden callers
+          "+266696687", "+7378742833", "+2562533", "+8656696", "+86282452253"].map(
           (number): [string, unknown] => [`number ${number}`, one({ number })],
         ),
-        ...["", "a-b", "x".repeat(65), null].map((id): [string, unknown] => [`id ${id}`, one({ id })]),
+        ...["", "a-b", "x".repeat(65), null, "default"].map((id): [string, unknown] => [`id ${id}`, one({ id })]),
         ...["", " ", "x".repeat(31), "A\nB", undefined].map((name): [string, unknown] => [`name ${name}`, one({ name })]),
         ["duplicate numbers", { callers: [caller(1), caller(2, { number: caller(1).number })], reply_contact: null }],
         ["duplicate ids", { callers: [caller(1), caller(2, { id: "c_1" })], reply_contact: null }],
