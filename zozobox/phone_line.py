@@ -50,7 +50,9 @@ def normalize_number(s: str) -> str:
             n = "+1" + n
         elif len(n) == 11 and n.startswith("1"):
             n = "+" + n
-    if not _E164.fullmatch(n) or n in _HIDDEN:
+    # A mistyped US number would silently turn that caller away.
+    short_or_long_us = n.startswith("+1") and len(n) != 12
+    if not _E164.fullmatch(n) or short_or_long_us or n in _HIDDEN:
         raise ValueError("not a phone number we can use")
     return n
 
@@ -79,7 +81,7 @@ def parse_phone_line(v: Any) -> PhoneLine:
         try:
             number = normalize_number(text if isinstance(text, str) else "")
         except ValueError as e:
-            raise SettingsError(f"{where}: {e}") from e
+            raise SettingsError(f"{where}: check the phone number") from e
         for other in callers:
             if other.id == cid:
                 raise SettingsError(f"{where}: same id as another caller")

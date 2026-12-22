@@ -28,6 +28,8 @@ def test_normalize_keeps_international():
 
 @pytest.mark.parametrize("text", ["", "12345", "+0123456789", "call me", "555-123-4567 ext 2",
                                   "+1234567890123456",
+                                  # US numbers without ten digits after the 1
+                                  "+1555123456", "+155512345678",
                                   # Twilio's stand-ins for hidden callers
                                   "+266696687", "+7378742833", "+2562533", "+8656696",
                                   "+86282452253"])
@@ -62,7 +64,8 @@ def test_parse_accepts_limits():
     (line(caller(1, name="")), "caller 1 name"),
     (line(caller(1, name="x" * 31)), "caller 1 name"),
     (line(caller(1, name="<b>")), "caller 1 name"),
-    (line(caller(1), caller(2, "call me")), "caller 2: "),
+    (line(caller(1), caller(2, "call me")), "caller 2: check the phone number"),
+    (line(caller(1), caller(2, "+1555123456")), "caller 2: check the phone number"),
     (line(caller(1), reply_contact="c2"), "reply contact"),
     (line("Aunt Jo"), "caller 1"),
     ({"callers": "Aunt Jo"}, "list"),
