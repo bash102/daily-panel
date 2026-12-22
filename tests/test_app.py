@@ -7,7 +7,7 @@ from zozobox import app as app_mod
 from zozobox.app import App, Backends, OfflineClassifier, key_reader, main
 from zozobox.audio import FakeAudioIn, FakeAudioOut
 from zozobox.boxconfig import DEFAULT_SHUTDOWN, AppConfig
-from zozobox.buttons import FakeButtonBackend, ParentChord, Press
+from zozobox.buttons import FakeButtonBackend, Hold, ParentChord, Press, Release
 from zozobox.config import Btn
 from zozobox.engine import FakeMoodClassifier
 from zozobox.leds import FakeLedBackend
@@ -190,6 +190,17 @@ def test_key_reader_presses_and_quits(tmp_path):
             evs.append(a.buttons.events.get())
         assert any(isinstance(e, Press) and e.button is Btn.GREEN for e in evs)
         assert any(isinstance(e, ParentChord) for e in evs)
+    finally:
+        a.close()
+
+
+def test_key_reader_holds_the_messages_button(tmp_path):
+    a = App(cfg_for(tmp_path), fake=True, start_threads=False).build()
+    try:
+        key_reader(a, threading.Event(), io.StringIO("hold\n"))
+        evs = [a.buttons.events.get_nowait() for _ in range(3)]
+        assert [type(e) for e in evs] == [Press, Hold, Release]
+        assert {e.button for e in evs} == {Btn.RED}
     finally:
         a.close()
 

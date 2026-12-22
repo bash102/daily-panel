@@ -10,7 +10,10 @@ Rules (SPEC section 3):
   button is never left stuck in the wrong state.
 - First press wins. After an accepted press, every press on any button is
   dropped (not queued) for `lockout_s`.
+- An accepted press is followed by one Hold if the button is still down after
+  `hold_s`, and by a Release when it comes up. A dropped press has neither.
 - Holding the chord buttons together for `chord_hold_s` emits one ParentChord.
+  Once both are down, neither press gives a Hold or Release any more.
 
 Interpreting presses (skip / switch / "Print ignored mid-item") is the
 interaction engine's job, not this module's.
@@ -38,16 +41,28 @@ class Press:
 
 
 @dataclass(frozen=True)
+class Hold:
+    button: Btn
+    t: float
+
+
+@dataclass(frozen=True)
+class Release:
+    button: Btn
+    t: float
+
+
+@dataclass(frozen=True)
 class ParentChord:
     t: float
 
 
-Event = Union[Press, ParentChord]
+Event = Union[Press, Hold, Release, ParentChord]
 Reader = Callable[[Btn], bool]
 
 
 class ButtonArbiter:
-    """Debounce, lockout and chord detection. Not thread-safe; callers lock."""
+    """Debounce, lockout, hold and chord detection. Not thread-safe; callers lock."""
 
     def __init__(self, cfg: ButtonConfig, read: Reader):
         self.cfg = cfg
@@ -57,6 +72,8 @@ class ButtonArbiter:
         self._last_edge = {b: -math.inf for b in self._buttons}
         self._pending = {b: False for b in self._buttons}  # an edge was ignored
         self._last_accepted = -math.inf
+        self._pressed_at: dict[Btn, float] = {}  # accepted presses still down
+        self._held: set[Btn] = set()  # those whose Hold was sent
         self._chord_since: float | None = None
         self._chord_fired = False
 
@@ -71,7 +88,8 @@ class ButtonArbiter:
         return self._apply(button, pressed, t)
 
     def tick(self, t: float) -> list[Event]:
-        """Call periodically: settles pending debounces and checks the chord."""
+        """Call periodically: settles pending debounces and checks holds and
+        the chord."""
         events: list[Event] = []
         for b in self._buttons:
             if self._pending[b] and t - self._last_edge[b] >= self.cfg.debounce_s:
@@ -79,6 +97,7 @@ class ButtonArbiter:
                 level = bool(self._read(b))
                 if level != self._down[b]:
                     events += self._apply(b, level, t)
+            events += self._check_hold(b, t)
         if (
             self._chord_since is not None
             and not self._chord_fired
@@ -88,6 +107,13 @@ class ButtonArbiter:
             events.append(ParentChord(t))
         return events
 
+    def _check_hold(self, button: Btn, t: float) -> list[Event]:
+        since = self._pressed_at.get(button)
+        if since is None or button in self._held or t - since < self.cfg.hold_s:
+            return []
+        self._held.add(button)
+        return [Hold(button, t)]
+
     def _apply(self, button: Btn, pressed: bool, t: float) -> list[Event]:
         if pressed == self._down[button]:
             return []  # duplicate edge, nothing changed
@@ -96,8 +122,17 @@ class ButtonArbiter:
         events: list[Event] = []
         if pressed and t - self._last_accepted >= self.cfg.lockout_s:
             self._last_accepted = t
+            self._pressed_at[button] = t
+            self._held.discard(button)
             events.append(Press(button, t))
+        elif button in self._pressed_at:  # only a release: a press starts from up
+            events += self._check_hold(button, t)  # it may have come up between two ticks
+            del self._pressed_at[button]
+            events.append(Release(button, t))
         both = all(self._down[b] for b in self.cfg.chord)
+        if both:
+            for b in self.cfg.chord:
+                self._pressed_at.pop(b, None)
         if both and self._chord_since is None:
             self._chord_since, self._chord_fired = t, False
         elif not both:

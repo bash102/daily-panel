@@ -95,10 +95,19 @@ def test_env_data_dir_wins():
     ({"audio": {"speaker": {"max_fraction": 1.5}}}, "max_fraction"),
     ({"app": {"shutdown_command": []}}, "must not be empty"),
     ({"buttons": {"chord": ["red", "red"]}}, "two different"),
+    ({"buttons": {"hold_s": 0.2}}, "hold_s"),
+    ({"buttons": {"hold_s": 5.1}}, "hold_s"),
+    ({"buttons": {"hold_s": float("nan")}}, "hold_s"),
 ])
 def test_bad_config_is_an_error(data, msg):
     with pytest.raises(ConfigError, match=msg):
         config_from_dict(data, env={})
+
+
+def test_hold_time():
+    assert config_from_dict({}, env={}).box.buttons.hold_s == 1.0
+    for s in (0.3, 5):
+        assert config_from_dict({"buttons": {"hold_s": s}}, env={}).box.buttons.hold_s == s
 
 
 def test_bad_toml_names_the_file(tmp_path):

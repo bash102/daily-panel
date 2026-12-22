@@ -14,8 +14,6 @@ from dataclasses import dataclass, replace
 # -- fixed phrases (zozobox.engine.sources.PHRASES) ---------------------------
 
 PHRASE_TEXTS: dict[str, str] = {
-    "say_hi_grandma": "Say hi to Grandma-La!",
-    "say_hi_grandma_2": "Let's say hello to Grandma-La!",
     # "Night night" was mispronounced by the TTS; the hyphenated form is not.
     "sleepy": "Shh, the box is sleeping. Night-night!",
     "sleepy_2": "The box is sleeping now. See you in the morning!",

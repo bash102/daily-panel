@@ -197,6 +197,14 @@ def pick(messages, cursor):
     return next_message(messages, cursor)[0].id
 
 
+def test_live_and_caller_messages_agree_on_equal_times(store):
+    leave(store, "first", "a1")
+    leave(store, "second", "g1")
+    line = PhoneLine((GRANDMA, ANA), "g1")
+    assert store.recordings.live(Slot.ALLOWED_CALLERS).id == "second"
+    assert store.recordings.caller_messages(line)[0][0].id == "second"
+
+
 def test_next_message_unheard_first(store, cba):
     assert pick(cba(), None) == "c"
     store.recordings.mark_heard("c")

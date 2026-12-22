@@ -63,22 +63,23 @@ class CallStep(Step):
 class PlayStep(Step):
     """Play one sound and wait for it. A missing sound is skipped with a log
     line. A playback that fails (device error) is logged and the sequence
-    carries on. `on_played` runs only if the sound played to its end."""
+    carries on. `on_started` gets the Playback, which may have failed."""
 
     def __init__(self, path: Path | str | None = None, *, phrase: str | None = None,
                  output: Output = Output.BOTH, label: str | None = None,
-                 on_played: Callable[["Engine"], None] | None = None, tag: str | None = None):
+                 on_started: Callable[["Engine", Playback], None] | None = None,
+                 tag: str | None = None):
         super().__init__(tag=tag)
         self.path = Path(path) if path is not None else None
         self.phrase = phrase
         self.output = output
         self.label = label or (f"phrase:{phrase}" if phrase else (self.path.name if self.path else "sound"))
         self.name = self.label
-        self.on_played = on_played
+        self.on_started = on_started
         self.pb: Playback | None = None
         self.skipped = False
         self._t0 = 0.0
-        self._reported = False  # on_played/failure handled
+        self._reported = False  # failure logged
 
     @property
     def audible(self) -> bool:
@@ -98,6 +99,8 @@ class PlayStep(Step):
         self._t0 = eng.clock()
         self.pb = eng.audio_out.play(Path(path), self.output)
         eng.log_play(self.label, path, self.output)
+        if self.on_started is not None:
+            self.on_started(eng, self.pb)
 
     def poll(self, eng):
         if self.pb is None:
@@ -119,15 +122,13 @@ class PlayStep(Step):
         if self.pb.failed:
             log.warning("playback of %s failed", self.label)
             eng.log_error("play_failed", what=self.label)
-        elif not self.pb.stopped and not self.pb.suppressed and self.on_played is not None:
-            self.on_played(eng)
 
     def cancel(self, eng):
         if self.pb is None:
             return
         if self.pb.done and not self.pb.stopped:
             # It already played to its end but was not polled yet (a press
-            # landed between two ticks): it was heard, so report it.
+            # landed between two ticks), or failed: report that.
             self._report(eng)
             return
         self.pb.stop()

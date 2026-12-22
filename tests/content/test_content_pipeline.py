@@ -1077,7 +1077,7 @@ def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
         "evergreen_coloring_image_review": "d69d124e9dda12ac",
         "evergreen_letter_image_review": "be5d250f958846f7",
         "image": "a20d55e4aa783cbd",
-        "tts": "ef073ad7500ce688",
+        "tts": "9744d3c6d47b2fa6",
     }
 
 
@@ -1186,6 +1186,19 @@ def test_one_attempt_uses_one_world(store, clients, clock, media, world, kind):
 
 
 # ------------------------------------------------------- caller names ----
+
+def test_recorded_clip_of_a_dropped_phrase_is_left_alone(store, clients, clock, media):
+    rel = "phrases/old.wav"
+    store.write_media(rel, b"RIFF")
+    old = store.content.add("phrase", media={"audio": rel}, safety="passed", approval="approved",
+                            meta={"key": "say_hi_grandma_2", "text": "Say hi!"})
+    p = Pipeline(store, clients, clock)
+    out = p.bootstrap_phrases()
+    assert set(out) == set(ALL_PHRASES) and set(out.values()) == {"generated"}
+    assert not [k for v in ("phrases_missing", "phrases_pending") for k in p.status()[v]
+                if k.startswith("say_hi")]
+    assert store.content.get(old.id).servable and store.media_exists(rel)
+
 
 def set_callers(store, *names, reply=None):
     store.settings.phone_line = {

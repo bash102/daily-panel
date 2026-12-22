@@ -34,7 +34,6 @@ PHRASE_VARIANT_COUNTS: dict[str, int] = {
     "no_story_yet": 2,
     "printer_sleepy": 2,
     "ask_mood": 2,
-    "say_hi_grandma": 2,
 }
 
 
@@ -52,7 +51,6 @@ def phrase_base(name: str) -> str:
 # Every fixed phrase name the engine may ask for, plus the alternate wordings.
 # Missing ones are skipped.
 _BASE_PHRASES: tuple[str, ...] = (
-    "say_hi_grandma",
     "sleepy",
     "printer_sleepy",
     "no_story_yet",

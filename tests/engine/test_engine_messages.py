@@ -1,35 +1,366 @@
-"""Caller messages: play the message, say hi, beep, record the reply (SPEC 2.2)."""
+"""Caller messages on the red button, and the child's recorded reply (SPEC 2.2)."""
+
+import pytest
 
 from zozobox.audio import FakeTake, Output
-from zozobox.config import Role
+from zozobox.buttons import ButtonArbiter
+from zozobox.config import ButtonConfig, Role
 from zozobox.engine import RecordStep
 from zozobox.leds import LedState
+from zozobox.phone_line import announce_key
 from zozobox.store import RecStatus, Slot
+
+RED = Role.MESSAGES
 
 
 def recording(box):
     return lambda: box.eng.current is not None and isinstance(box.eng.current.step, RecordStep)
 
 
-def test_full_flow_with_message(make_box):
-    box = make_box(takes=[FakeTake(duration_s=4.0)])
-    msg = box.add_caller_message()  # e.g. arrived via sync
-    box.tick()
-    assert box.led(Role.MESSAGES) is LedState.DIM  # not re-read yet
-    box.clock.advance(box.settings.led_refresh_s)
-    box.tick()
-    assert box.led(Role.MESSAGES) is LedState.BRIGHT
-    box.press(Role.MESSAGES)
+def heard(box, rec_id):
+    return box.store.recordings.get(rec_id).heard_at is not None
+
+
+def fill(box, *names):
+    """One message per caller, the first name's the newest: ids are the first letters."""
+    box.set_callers(*names)
+    for n in reversed(names):
+        box.add_caller_message(n[0].lower(), n.lower())
+        box.clock.advance(60)
+    return box
+
+
+@pytest.fixture
+def quiet_names(make_box):
+    """A box without announcement clips and with messages c, b, a (newest first)."""
+    names = ("Cleo", "Ben", "Ana")
+    return fill(make_box(missing_phrases=[announce_key(n) for n in names]), *names)
+
+
+# ------------------------------------------------------------- rotation ---
+
+
+def test_presses_play_announcement_and_message_in_order_and_wrap(box):
+    fill(box, "Cleo", "Ben", "Ana")
+    box.press(RED)
+    assert box.playing() == [announce_key("Cleo")]
+    assert not heard(box, "c") and not box.store.daily.message_heard  # only the announcement so far
+    box.finish_audio()
+    assert box.playing() == ["c"]
+    assert heard(box, "c") and box.store.daily.message_heard  # from its start
+    assert [e.payload["what"] for e in box.events("play")][-1] == "caller_message"
+    box.step_through()
+    for _ in range(3):
+        box.tap(RED)
+        box.step_through()
+    order = [("Cleo", "c"), ("Ben", "b"), ("Ana", "a"), ("Cleo", "c")]
+    assert box.sounds() == [s for name, rec in order for s in (announce_key(name), rec)]
+    assert box.store.recordings.live(Slot.CHILD_USER) is None and box.audio_in.calls == []
+
+
+def test_without_an_announcement_clip_the_message_plays_alone(quiet_names):
+    quiet_names.press(RED)
+    assert quiet_names.playing() == ["c"]
+
+
+def test_no_messages_only_clicks(box):
+    box.tap(RED)
+    assert box.sounds() == [] and box.clicks() == 1
+    assert not box.eng.busy
+
+
+def test_missing_audio_is_left_out(quiet_names):
+    box = quiet_names
+    box.store.media_path(box.store.recordings.get("c").media).unlink()
+    box.press(RED)
+    assert box.playing() == ["b"]
+
+
+def test_messages_of_unlisted_callers_do_not_play(quiet_names):
+    box = quiet_names
+    box.press(RED)
+    box.set_callers("Ana")
+    box.tap(RED)
+    assert box.playing() == ["a"]  # not Ben's
+
+
+def test_failed_start_is_not_heard_and_the_next_press_moves_on(quiet_names):
+    box = quiet_names
+    box.audio.check_files = True
+    real = box.eng.audio_out.play
+
+    def gone(path, output=Output.BOTH):
+        return real(path.with_suffix(".gone") if path.stem == "c" else path, output)
+
+    box.audio.play = gone
+    box.press(RED)
+    box.step_through()
+    assert not heard(box, "c")
+    box.press(RED)
+    assert box.playing() == ["b"]
+
+
+def test_a_store_error_does_not_stop_the_message(quiet_names):
+    box = quiet_names
+
+    def broken(*a, **k):
+        raise RuntimeError("disk full")
+
+    box.store.recordings.mark_heard = broken
+    box.press(RED)
+    assert box.playing() == ["c"]
+
+
+# --------------------------------------------- press, release, hold during it ---
+
+
+def test_press_alone_changes_nothing_release_skips(quiet_names):
+    box = quiet_names
+    box.press(RED)
+    box.release(RED)  # of the press that started it
+    box.press(RED)
+    box.tick(3)
+    assert box.playing() == ["c"] and box.clicks() == 2
+    box.release(RED)
+    assert box.playing() == ["b"] and heard(box, "b")
+    box.release(RED)
+    assert box.playing() == ["b"]
+
+
+def test_skipping_the_announcement_moves_on_and_leaves_the_message_unheard(box):
+    fill(box, "Ben", "Ana")
+    box.store.recordings.mark_heard("a")
+    box.tap(RED)
+    box.tap(RED)
+    assert box.playing() == [announce_key("Ana")]
+    assert not heard(box, "b")
+
+
+def test_hold_stops_and_the_next_press_starts_over(quiet_names):
+    box = quiet_names
+    box.tap(RED)
+    box.tap(RED)
+    assert box.playing() == ["b"]
+    box.press(RED)
+    box.hold(RED)
+    assert box.playing() == [] and not box.eng.busy
+    box.release(RED)
+    assert box.playing() == [] and not box.eng.busy
+    box.tap(RED)
+    assert box.playing() == ["a"]  # the unheard one first
+    box.press(RED)
+    box.hold(RED)
+    box.release(RED)
+    box.tap(RED)
+    assert box.playing() == ["c"]  # then the newest
+
+
+def test_holding_the_press_that_started_it_does_nothing(quiet_names):
+    box = quiet_names
+    box.press(RED)
+    box.hold(RED)
+    box.release(RED)
+    assert box.playing() == ["c"]
+
+
+def test_holding_the_press_whose_release_skipped_does_nothing_more(quiet_names):
+    box = quiet_names
+    box.tap(RED)
+    box.tap(RED)
+    box.hold(RED)
+    assert box.playing() == ["b"]
+
+
+def test_with_one_message_a_press_during_it_stops_it(box):
+    box.add_caller_message()
+    box.tap(RED)
+    box.finish_audio()
     assert box.playing() == ["g1"]
+    box.tap(RED)
+    assert box.playing() == [] and not box.eng.busy
+    box.tap(RED)
     box.finish_audio()
-    assert box.store.recordings.get(msg.id).heard_at is not None
-    assert box.store.daily.message_heard
-    assert box.playing() == ["say_hi_grandma"]
+    assert box.playing() == ["g1"]
+
+
+def test_with_one_message_that_ends_under_the_press_it_does_not_restart(box):
+    box.add_caller_message()
+    box.tap(RED)
+    box.press(RED)
+    box.step_through()
+    box.release(RED)
+    assert not box.eng.busy
+
+
+def test_message_ends_while_red_is_down_release_starts_the_next(quiet_names):
+    box = quiet_names
+    box.tap(RED)
+    box.press(RED)
     box.finish_audio()
+    assert not box.eng.busy
+    box.release(RED)
+    assert box.playing() == ["b"]
+
+
+def test_message_ends_while_red_is_down_hold_starts_nothing(quiet_names):
+    box = quiet_names
+    box.tap(RED)
+    box.press(RED)
+    box.finish_audio()
+    box.hold(RED)
+    box.release(RED)
+    assert not box.eng.busy
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_another_button_meanwhile_takes_over(quiet_names, ended):
+    box = quiet_names
+    box.tap(RED)
+    box.press(RED)
+    if ended:
+        box.finish_audio()
+    box.press(Role.SOUNDBOARD)
+    box.release(RED)
+    assert box.eng.current.name == "soundboard"
+    box.step_through()
+    box.release(RED)
+    assert not box.eng.busy
+
+
+def test_another_buttons_release_and_hold_do_not_count(quiet_names):
+    box = quiet_names
+    box.tap(RED)
+    box.press(RED)
+    box.release(Role.SOUNDBOARD)
+    box.hold(Role.SOUNDBOARD)
+    assert box.playing() == ["c"]
+    box.release(RED)
+    assert box.playing() == ["b"]
+
+
+def test_real_button_edges_skip_hold_and_chord(quiet_names):
+    """Through the arbiter, ticked as the input thread does."""
+    box = quiet_names
+    down = dict.fromkeys(box.btn.values(), False)
+    arb = ButtonArbiter(ButtonConfig(), down.get)
+
+    def run(seconds, **levels):
+        for role, level in levels.items():
+            btn = box.btn[Role(role)]
+            down[btn] = level
+            for ev in arb.edge(btn, level, box.clock.mono()):
+                box.eng.handle(ev)
+        for _ in range(round(seconds / 0.05)):
+            box.clock.advance(0.05)
+            for ev in arb.tick(box.clock.mono()):
+                box.eng.handle(ev)
+            box.tick()
+
+    run(1.5, messages=True)  # a long first press only starts it
+    run(0.5, messages=False)
+    assert box.playing() == ["c"]
+    run(0.3, messages=True)
+    run(1, messages=False)
+    assert box.playing() == ["b"]
+    run(0.3, messages=True)
+    run(2, soundboard=True)  # a chord, given up after 2 s
+    run(1, messages=False, soundboard=False)
+    assert box.playing() == ["b"] and box.chords == []
+    run(0.9, messages=True)
+    assert box.playing() == ["b"]
+    run(0.2)
+    assert box.playing() == []  # stopped while still down
+    run(1, messages=False)
+    assert box.playing() == []
+    run(0.3, messages=True)
+    assert box.playing() == ["a"]  # still unheard
+    run(1, messages=False)
+    run(0.3, messages=True)
+    run(5.1, soundboard=True)
+    assert len(box.chords) == 1 and not box.eng.busy
+    run(1, messages=False, soundboard=False)
+    assert not box.eng.busy
+
+
+# --------------------------------------------------------- never left waiting ---
+
+
+def waiting(box):
+    box.tap(RED)
+    box.press(RED)
+    assert box.eng._red_waiting
+
+
+def test_chord_clears_the_press(quiet_names):
+    waiting(quiet_names)
+    quiet_names.chord()
+    quiet_names.release(RED)
+    assert not quiet_names.eng.busy and not quiet_names.eng._red_waiting
+
+
+def test_chord_given_up_leaves_the_message_playing_and_red_working(quiet_names):
+    """The arbiter sends neither the hold nor the release of such a press."""
+    box = quiet_names
+    waiting(box)
+    assert box.playing() == ["c"]
+    box.step_through()
+    box.press(RED)
+    assert box.playing() == ["b"]  # at once, on the press
+    box.release(RED)
+    assert box.playing() == ["b"]
+
+
+def test_quiet_hours_clear_the_press(quiet_names):
+    box = quiet_names
+    waiting(box)
+    box.store.settings.set_quiet_hours("09:00", "12:00")
+    box.clock.advance(box.settings.state_poll_s)
+    box.tick()
+    assert not box.eng._red_waiting
+    box.release(RED)
+    assert box.playing() == ["c"]  # what is playing may finish, nothing new starts
+
+
+def test_release_in_quiet_hours_the_engine_has_not_noticed_yet_starts_nothing(quiet_names):
+    box = quiet_names
+    waiting(box)
+    box.store.settings.set_quiet_hours("09:00", "12:00")
+    box.release(RED)
+    assert box.playing() == ["c"] and not box.eng._red_waiting
+
+
+def test_audio_error_clears_the_press(box):
+    fill(box, "Ben", "Ana")
+    waiting(box)
+
+    def broken(*a, **k):
+        raise OSError("device unplugged")
+
+    real, box.audio.play = box.audio.play, broken
+    box.finish_audio()  # the announcement ends, the message cannot start
+    box.audio.play = real
+    assert not box.eng.busy and not box.eng._red_waiting
+    box.release(RED)
+    assert not box.eng.busy
+    box.press(RED)
+    assert box.eng.busy
+
+
+def test_shutdown_clears_the_press(quiet_names):
+    waiting(quiet_names)
+    quiet_names.eng.close()
+    assert not quiet_names.eng._red_waiting and quiet_names.playing() == []
+
+
+# ---------------------------------------------------- the child's recording ---
+
+
+def test_reply_is_saved_and_queued(make_box):
+    box = make_box(takes=[FakeTake(duration_s=4.0)])
+    box.record_reply()
     beep = box.audio.plays[-1]
     assert beep.path.name == "beep.wav" and beep.output is Output.SPEAKER
     box.step_through()
-    assert box.sounds() == ["g1", "say_hi_grandma", "beep"]
     assert box.audio_in.calls[0][1] == 30.0  # default rec_cap_s
     assert box.audio_in.muted_during == [True]
     live = box.store.recordings.live(Slot.CHILD_USER)
@@ -38,20 +369,11 @@ def test_full_flow_with_message(make_box):
     assert any(i.remote_key == live.media for i in box.store.outbox.pending())
     ev = box.events("recording")[-1]
     assert ev.payload["saved"] is True and ev.media == live.media
-    assert box.led(Role.MESSAGES) is LedState.DIM  # message heard
-
-
-def test_no_message_starts_at_say_hi(box):
-    box.press(Role.MESSAGES)
-    assert box.playing() == ["say_hi_grandma"]
-    box.step_through()
-    assert box.sounds() == ["say_hi_grandma", "beep"]
-    assert box.store.recordings.live(Slot.CHILD_USER) is not None
 
 
 def test_led_fast_pulse_while_recording_and_no_speaker_audio(make_box):
     box = make_box(takes=[FakeTake(duration_s=10.0, wait_for_stop=True)])
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through(until=recording(box))
     assert box.led(Role.MESSAGES) is LedState.PULSE_FAST
     box.wait(lambda: box.audio.speaker_is_muted)
@@ -65,38 +387,20 @@ def test_led_fast_pulse_while_recording_and_no_speaker_audio(make_box):
     assert box.led(Role.MESSAGES) is LedState.DIM
 
 
-def test_same_press_during_message_skips_to_beep(box):
-    msg = box.add_caller_message()
-    box.press(Role.MESSAGES)
-    assert box.playing() == ["g1"]
-    box.press(Role.MESSAGES)
-    assert box.playing() == ["beep"]
-    assert box.audio.plays[1].playback.stopped  # message stopped
-    assert box.store.recordings.get(msg.id).heard_at is None  # not played to the end
-    box.step_through()
-    assert box.store.recordings.live(Slot.CHILD_USER) is not None
-
-
-def test_same_press_during_say_hi_skips_to_beep(box):
-    box.press(Role.MESSAGES)
-    box.press(Role.MESSAGES)
-    assert box.playing() == ["beep"]
-
-
 def test_same_press_during_recording_stops_and_saves(make_box):
     box = make_box(takes=[FakeTake(duration_s=6.0, wait_for_stop=True)])
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through(until=recording(box))
     box.press(Role.MESSAGES)
     box.tick()
-    assert not box.eng.busy  # Grandma itself just stops and saves
+    assert not box.eng.busy  # red itself just stops and saves
     assert box.store.recordings.live(Slot.CHILD_USER).duration_s == 6.0
 
 
 def test_other_button_during_recording_saves_then_starts_it(make_box):
     box = make_box(takes=[FakeTake(duration_s=5.0, wait_for_stop=True)])
     box.add_story()
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through(until=recording(box))
     box.press(Role.STORY)
     assert box.store.recordings.live(Slot.CHILD_USER) is not None  # saved first
@@ -106,10 +410,10 @@ def test_other_button_during_recording_saves_then_starts_it(make_box):
 
 def test_silent_reply_is_discarded_and_previous_kept(make_box):
     box = make_box(takes=[FakeTake(duration_s=3.0), FakeTake(duration_s=5.0, silent=True)])
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through()
     first = box.store.recordings.live(Slot.CHILD_USER)
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through()
     assert box.store.recordings.live(Slot.CHILD_USER).id == first.id
     assert len(box.store.recordings.history(Slot.CHILD_USER)) == 1
@@ -120,7 +424,7 @@ def test_silent_reply_is_discarded_and_previous_kept(make_box):
 
 def test_empty_reply_when_stopped_instantly_is_discarded(make_box):
     box = make_box(takes=[FakeTake(duration_s=0.1, wait_for_stop=True)])
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through(until=recording(box))
     box.press(Role.MESSAGES)
     box.step_through()
@@ -129,11 +433,11 @@ def test_empty_reply_when_stopped_instantly_is_discarded(make_box):
 
 def test_new_reply_supersedes_old(make_box):
     box = make_box(takes=[FakeTake(duration_s=3.0), FakeTake(duration_s=4.0)])
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through()
     old = box.store.recordings.live(Slot.CHILD_USER)
     box.clock.advance(60)
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through()
     new = box.store.recordings.live(Slot.CHILD_USER)
     assert new.id != old.id
@@ -143,7 +447,7 @@ def test_new_reply_supersedes_old(make_box):
 def test_record_cap_comes_from_settings(make_box):
     box = make_box(takes=[FakeTake(duration_s=100.0)])
     box.store.settings.rec_cap_s = 12
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through()
     assert box.audio_in.calls[0][1] == 12.0
     assert box.store.recordings.live(Slot.CHILD_USER).duration_s == 12.0
@@ -152,7 +456,7 @@ def test_record_cap_comes_from_settings(make_box):
 def test_cap_enforced_on_engine_clock(make_box):
     box = make_box(takes=[FakeTake(duration_s=20.0, wait_for_stop=True)])
     box.store.settings.rec_cap_s = 15
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through(until=recording(box))
     step = box.eng.current.step
     box.clock.advance(14)
@@ -172,7 +476,7 @@ def test_recording_failure_keeps_engine_alive(make_box):
         raise OSError("no mic")
 
     box.audio_in.record = broken
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through()
     assert box.store.recordings.live(Slot.CHILD_USER) is None
     assert "record_failed" in [e.payload["kind"] for e in box.events("error")]
@@ -180,16 +484,9 @@ def test_recording_failure_keeps_engine_alive(make_box):
     assert box.eng.current.name == "soundboard"
 
 
-def test_withheld_or_missing_message_audio_is_skipped(box):
-    rec = box.add_caller_message()
-    box.store.media_path(rec.media).unlink()
-    box.press(Role.MESSAGES)
-    assert box.playing() == ["say_hi_grandma"]
-
-
 def test_parent_chord_during_recording_saves_and_stops(make_box):
     box = make_box(takes=[FakeTake(duration_s=7.0, wait_for_stop=True)])
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through(until=recording(box))
     box.chord()
     assert not box.eng.busy

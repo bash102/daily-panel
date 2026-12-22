@@ -12,6 +12,7 @@ from zozobox.config import Role
 from zozobox.engine.sources import phrase_base
 from zozobox.engine import ClassifyStep, PrintStep, RecordStep
 from zozobox.leds import LedState
+from zozobox.phone_line import announce_key
 from zozobox.printer import PrinterError
 from zozobox.store import Slot
 
@@ -304,7 +305,7 @@ def test_close_waits_for_late_reply_save(make_box):
         return real(path, max_s, threading.Event())
 
     box.audio_in.record = slow
-    box.press(Role.MESSAGES)
+    box.record_reply()
     box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
     box.press(Role.STORY)
     threading.Timer(0.1, release.set).start()
@@ -344,11 +345,13 @@ def test_story_skipped_chunks_still_count_as_heard(box):
 # ------------------------------------------------- press at step boundary ---
 
 
-def test_messages_press_right_after_message_ended_marks_heard(box):
+def test_messages_press_right_after_message_ended_acts_at_once(make_box):
+    box = make_box(missing_phrases=[announce_key("Grandma-La")])
     box.add_caller_message()
     box.press(Role.MESSAGES)
     assert box.playing() == ["g1"]
     box.audio.plays[-1].proc.finish()  # message ended, not polled yet
     box.press(Role.MESSAGES)
-    assert not box.store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
-    assert box.playing() == ["beep"]
+    assert box.playing() == ["g1"]  # nothing was playing: no wait for the release
+    box.release(Role.MESSAGES)
+    assert box.playing() == ["g1"]

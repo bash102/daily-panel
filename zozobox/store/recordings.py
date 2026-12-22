@@ -169,7 +169,8 @@ class RecordingSlots:
 
     def live(self, slot: Slot | str) -> Recording | None:
         r = self._db.query_one(
-            "SELECT * FROM recordings WHERE slot=? AND status='live' ORDER BY created_at DESC LIMIT 1",
+            "SELECT * FROM recordings WHERE slot=? AND status='live' "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
             (Slot(slot).value,),
         )
         return Recording.from_row(r) if r else None

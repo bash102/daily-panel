@@ -8,7 +8,8 @@ name must not silently fall back to a default). See deploy/box.toml.example
 for every key.
 
     data_dir = "/path"                    # default ~/.local/share/zozobox; env ZOZOBOX_DATA_DIR wins
-    [buttons]  pins = {red=17, ...}, debounce_s, lockout_s, chord, chord_hold_s
+    [buttons]  pins = {red=17, ...}, debounce_s, lockout_s, hold_s,
+               chord, chord_hold_s
     [roles]    green = "print", red = "messages", yellow = "soundboard", blue = "story"
     [leds]     channels = {red=0, ...}, invert, open_drain, pwm_hz, dim_level, trim, ...
     [audio]    default_volume; [audio.handset] / [audio.speaker]: card, device,
@@ -204,6 +205,8 @@ def validate(cfg: AppConfig) -> None:
         raise ConfigError("[roles]: each button needs exactly one role, and each role one button")
     if b.buttons.chord[0] == b.buttons.chord[1]:
         raise ConfigError("[buttons].chord: two different buttons")
+    if not 0.3 <= b.buttons.hold_s <= 5.0:
+        raise ConfigError("[buttons].hold_s must be 0.3 to 5.0 seconds")
     for name in ("handset", "speaker"):
         card = getattr(cfg.audio, name)
         if not 0.0 < card.max_fraction <= 1.0:
