@@ -105,7 +105,7 @@ def test_missing_beep_and_click_are_harmless(make_box, tmp_path):
     box.press(Role.GRANDMA)
     box.step_through()
     assert box.clicks() == 0
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
 
 
 def test_builder_exception_is_contained(box):
@@ -284,12 +284,12 @@ def test_late_recorder_stop_is_delivered_later(make_box):
     box.press(Role.GRANDMA)
     box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
     box.press(Role.STORY)  # switch: join times out
-    assert box.store.recordings.live(Slot.ZOZO) is None
+    assert box.store.recordings.live(Slot.CHILD_USER) is None
     release.set()
     deadline = time.monotonic() + 3
-    while box.store.recordings.live(Slot.ZOZO) is None and time.monotonic() < deadline:
+    while box.store.recordings.live(Slot.CHILD_USER) is None and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
 
 
 def test_with_real_button_arbiter_slaps(box):

@@ -135,9 +135,9 @@ class Dash:
         s.daily.mark_printed("letter")
         # recordings
         zrel = self.media("recordings/zozo/2026/03/10/100000000-abcd1234.wav", WAV)
-        out["zozo"] = s.recordings.put(Slot.ZOZO, zrel, duration_s=4.5)
+        out["zozo"] = s.recordings.put(Slot.CHILD_USER, zrel, duration_s=4.5)
         grel = self.media("recordings/grandma/2026/03/09/g1.wav", WAV)
-        out["grandma"] = s.recordings.put(Slot.GRANDMA, grel, duration_s=12.0,
+        out["grandma"] = s.recordings.put(Slot.ALLOWED_CALLERS, grel, duration_s=12.0,
                                           created_at=self.clock() - timedelta(hours=20))
         # moods
         mrel = self.media("mood/2026/03/10/100500000-mood0001.wav", WAV)

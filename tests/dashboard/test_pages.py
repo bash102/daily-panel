@@ -176,14 +176,14 @@ def test_withhold_zozo_enqueues_control_record(dash, client, items):
     assert r.status_code == 303 and "withheld_zozo" in r.headers["location"]
     rec = dash.store.recordings.get(rid)
     assert rec.status is RecStatus.WITHHELD
-    assert dash.store.recordings.live(Slot.ZOZO) is None
+    assert dash.store.recordings.live(Slot.CHILD_USER) is None
     ctl = [i for i in dash.store.outbox.pending() if i.remote_key.startswith("control/")]
     assert len(ctl) == 1
     assert ctl[0].remote_key == f"control/zozo/{rid}-withhold.json"
     assert ctl[0].record == {"action": "withhold", "rec_id": rid}
     assert ctl[0].content_type == "application/json" and not ctl[0].is_file
     assert dash.store.events.query("dashboard_withhold")[0].payload == {
-        "rec_id": rid, "slot": "zozo_message"}
+        "rec_id": rid, "slot": "child_user"}
     t = client.get("/recordings").text
     assert "No live message from Zozo" in t and "withheld" in t
 
@@ -200,7 +200,7 @@ def test_withhold_superseded_zozo_message(dash, client, items):
     old = items["zozo"]
     dash.clock.advance(minutes=5)
     rel = dash.media("recordings/zozo/2026/03/10/new.wav", b"RIFF")
-    dash.store.recordings.put(Slot.ZOZO, rel)
+    dash.store.recordings.put(Slot.CHILD_USER, rel)
     assert dash.store.recordings.get(old.id).status is RecStatus.SUPERSEDED
     client.post(f"/recordings/{old.id}/withhold")
     assert dash.store.recordings.get(old.id).status is RecStatus.WITHHELD
@@ -214,7 +214,7 @@ def test_withhold_grandma_is_local_only(dash, client, items):
     r = client.post(f"/recordings/{gid}/withhold")
     assert r.status_code == 303 and "withheld_grandma" in r.headers["location"]
     assert dash.store.recordings.get(gid).status is RecStatus.WITHHELD
-    assert not dash.store.recordings.has_unheard(Slot.GRANDMA)
+    assert not dash.store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     after = {i.remote_key for i in dash.store.outbox.pending()}
     assert after == before
 
@@ -510,7 +510,7 @@ def test_purge_live_zozo_queues_withhold_first(dash, client, items):
 def test_purge_superseded_zozo_also_queues_withhold(dash, client, items):
     old = items["zozo"]
     dash.clock.advance(minutes=5)
-    dash.store.recordings.put(Slot.ZOZO, dash.media("recordings/zozo/2026/03/10/n.wav", b"RIFF"))
+    dash.store.recordings.put(Slot.CHILD_USER, dash.media("recordings/zozo/2026/03/10/n.wav", b"RIFF"))
     client.post("/archive/purge", {"target": "recording", "item_id": old.id, "confirm": "PURGE"})
     assert f"control/zozo/{old.id}-withhold.json" in _ctl_keys(dash)
 
@@ -613,7 +613,7 @@ def test_review_window_paused_by_quiet_hours(dash, client):
     # quiet 19:00-07:00 (default), delay 1 h, recorded 18:30: 30 min run before
     # quiet hours, the other 30 min after 07:00 -> publishes 07:30 next day.
     dash.clock.set_local(2026, 3, 10, 18, 30)
-    rec = dash.store.recordings.put(Slot.ZOZO, dash.media("recordings/zozo/x.wav", b"RIFF"))
+    rec = dash.store.recordings.put(Slot.CHILD_USER, dash.media("recordings/zozo/x.wav", b"RIFF"))
     dash.clock.set_local(2026, 3, 10, 19, 30)
     t = client.get("/recordings").text
     assert "In review (paused for quiet hours)" in t and "review window is over" not in t
@@ -703,7 +703,7 @@ def test_automatic_cancel_of_a_superseded_reply_is_not_a_parent_withhold(dash, c
     from zozobox.sync.client import enqueue_withhold
 
     old = items["zozo"]
-    dash.store.recordings.put(Slot.ZOZO, old.media, duration_s=3.0)  # supersedes old
+    dash.store.recordings.put(Slot.CHILD_USER, old.media, duration_s=3.0)  # supersedes old
     enqueue_withhold(dash.store, old.id)
     assert "Withholding pending" not in client.get("/").text
     page = client.get("/recordings").text
@@ -714,7 +714,7 @@ def test_live_published_reply_is_not_called_previous(dash, client, items):
     dash.store.recordings.mark_published(items["zozo"].id)
     t = client.get("/recordings").text
     assert 'chip ok">published' in t and "previously published" not in t
-    dash.store.recordings.put(Slot.ZOZO, items["zozo"].media, duration_s=3.0)  # now superseded
+    dash.store.recordings.put(Slot.CHILD_USER, items["zozo"].media, duration_s=3.0)  # now superseded
     assert "previously published" in client.get("/recordings").text
 
 

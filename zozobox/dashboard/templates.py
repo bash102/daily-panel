@@ -266,7 +266,7 @@ ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 {% if e.media %}<form method="post" action="/reprint/{{ e.id }}">""" + CSRF + r"""<button>Reprint</button></form>{% endif %}</div>
 {% else %}<p class="muted">No prints.</p>{% endfor %}</div>
 {% elif kind == 'recordings' %}
-{% for r in items %}<div class="card"><b>{{ 'Zozo' if r.slot.value == 'zozo_message' else 'Grandma-La' }}</b> <span class="small muted">{{ r.created_at|local }}{% if r.duration_s %} · {{ r.duration_s|round(1) }} s{% endif %}</span>
+{% for r in items %}<div class="card"><b>{{ 'Zozo' if r.slot.value == 'child_user' else 'Grandma-La' }}</b> <span class="small muted">{{ r.created_at|local }}{% if r.duration_s %} · {{ r.duration_s|round(1) }} s{% endif %}</span>
 {{ m.rec_status(r) }}{{ m.media(r.media) }}
 <details><summary class="small">Purge permanently…</summary>
 <form method="post" action="/archive/purge">""" + CSRF + r"""<input type="hidden" name="target" value="recording"><input type="hidden" name="item_id" value="{{ r.id }}">
@@ -313,8 +313,8 @@ RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% bloc
 </div>{% else %}<p class="muted">No live message from Grandma-La.</p>{% endif %}
 <h2>History</h2>
 <div class="scroll"><table><tr><th>When</th><th>Who</th><th>Status</th><th>Listen</th><th></th></tr>
-{% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ 'Zozo' if r.slot.value == 'zozo_message' else 'Grandma-La' }}</td><td>{{ m.rec_status(r) }}
-{% if r.slot.value == 'zozo_message' and (r.status.value == 'withheld' or (withholds and r.id in withholds)) %}
+{% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ 'Zozo' if r.slot.value == 'child_user' else 'Grandma-La' }}</td><td>{{ m.rec_status(r) }}
+{% if r.slot.value == 'child_user' and (r.status.value == 'withheld' or (withholds and r.id in withholds)) %}
 {% if withholds and r.id in withholds %}{% if withholds[r.id] %}<span class="chip ok">Cloud confirmed withholding</span>{% else %}<span class="chip bad">Withholding pending</span>{% endif %}
 {% else %}<span class="chip">Cloud confirmation unavailable</span>{% endif %}{% endif %}</td><td>{{ m.media(r.media) }}</td>
 <td>{% if r.status.value != 'withheld' %}<form method="post" action="/recordings/{{ r.id }}/withhold" data-confirm="Withhold this recording?">""" + CSRF + r"""<button class="danger">Withhold</button></form>{% endif %}</td></tr>

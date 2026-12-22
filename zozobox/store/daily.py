@@ -23,7 +23,7 @@ class DaySnapshot:
     printed: frozenset[str]
     rotation_index: int
     story_heard: bool
-    grandma_heard: bool
+    message_heard: bool
 
     @property
     def print_item(self) -> str:
@@ -31,7 +31,7 @@ class DaySnapshot:
 
 
 def _empty() -> dict[str, Any]:
-    return {"printed": [], "rotation": 0, "story_heard": False, "grandma_heard": False}
+    return {"printed": [], "rotation": 0, "story_heard": False, "message_heard": False}
 
 
 class DailyState:
@@ -51,6 +51,8 @@ class DailyState:
                 data.update(json.loads(r["data"]))
             except (ValueError, TypeError):
                 pass
+        if data.pop("grandma_heard", False):  # rows written before the rename
+            data["message_heard"] = True
         return data
 
     def _modify(self, fn: Callable[[dict[str, Any]], Any], day: date | None = None) -> Any:
@@ -73,7 +75,7 @@ class DailyState:
             printed=frozenset(d["printed"]),
             rotation_index=int(d["rotation"]) % len(PRINT_ROTATION),
             story_heard=bool(d["story_heard"]),
-            grandma_heard=bool(d["grandma_heard"]),
+            message_heard=bool(d["message_heard"]),
         )
 
     # -- prints ---------------------------------------------------------------
@@ -126,8 +128,8 @@ class DailyState:
         self._modify(lambda d: d.__setitem__("story_heard", True))
 
     @property
-    def grandma_heard(self) -> bool:
-        return self.snapshot().grandma_heard
+    def message_heard(self) -> bool:
+        return self.snapshot().message_heard
 
-    def mark_grandma_heard(self) -> None:
-        self._modify(lambda d: d.__setitem__("grandma_heard", True))
+    def mark_message_heard(self) -> None:
+        self._modify(lambda d: d.__setitem__("message_heard", True))

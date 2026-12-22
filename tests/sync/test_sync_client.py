@@ -24,7 +24,7 @@ def save_zozo_take(store, name="a", created_at=None, data=b"RIFFzozo"):
     """What the engine does when Zozo's reply is saved."""
     rel = f"recordings/zozo/2026/11/25/{name}.wav"
     path = store.write_media(rel, data)
-    rec = store.recordings.put(Slot.ZOZO, rel, duration_s=4.0, created_at=created_at)
+    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at)
     store.outbox.enqueue(rel, path=path, content_type="audio/wav")
     return rec
 
@@ -309,7 +309,7 @@ def test_imports_grandma_messages_into_the_live_slot(make_client, cloud, store):
     rep = client.run_once()
     assert rep.imported == ["RE1", "RE2"]
     assert len(calls) == 2
-    live = store.recordings.live(Slot.GRANDMA)
+    live = store.recordings.live(Slot.ALLOWED_CALLERS)
     assert live.id == "RE2"
     assert live.media == "recordings/grandma/2026/11/25/RE2.wav"
     assert live.created_at == datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
@@ -317,7 +317,7 @@ def test_imports_grandma_messages_into_the_live_slot(make_client, cloud, store):
     assert live.meta["source"] == "cloud"
     assert store.media_path(live.media).read_bytes() == b"NORM:two"
     assert store.recordings.get("RE1").status is RecStatus.SUPERSEDED
-    assert store.recordings.has_unheard(Slot.GRANDMA)
+    assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     # second pass: nothing new, asks with the watermark
     assert client.run_once().imported == []
     last = [r for r in cloud.requests if r.path == "/api/grandma/messages"][-1]
@@ -333,11 +333,11 @@ def test_new_grandma_message_supersedes_the_heard_one(client, cloud, store):
     cloud.add_grandma("RE1", b"one", "2026-11-25T12:00:00.000Z")
     client.run_once()
     store.recordings.mark_heard("RE1")
-    assert not store.recordings.has_unheard(Slot.GRANDMA)
+    assert not store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     cloud.add_grandma("RE2", b"two", "2026-11-25T13:00:00.000Z")
     client.run_once()
-    assert store.recordings.live(Slot.GRANDMA).id == "RE2"
-    assert store.recordings.has_unheard(Slot.GRANDMA)
+    assert store.recordings.live(Slot.ALLOWED_CALLERS).id == "RE2"
+    assert store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
 
 
 def test_grandma_paging(make_client, cloud, store):
@@ -362,7 +362,7 @@ def test_rejects_grandma_keys_outside_the_grandma_prefix(client, cloud, store):
     cloud.add_grandma("RE1", b"x", "2026-11-25T12:00:00.000Z", key="prints/evil.wav")
     rep = client.run_once()
     assert rep.imported == [] and not rep.ok
-    assert store.recordings.live(Slot.GRANDMA) is None
+    assert store.recordings.live(Slot.ALLOWED_CALLERS) is None
 
 
 def test_normalizer_failure_keeps_original_audio(make_client, cloud, store):
@@ -397,7 +397,7 @@ def test_purged_grandma_message_never_comes_back(client, cloud, store):
     rep = client.run_once()
     assert rep.imported == [] and rep.ok
     assert store.recordings.find("RE2") is None
-    assert store.recordings.live(Slot.GRANDMA) is None
+    assert store.recordings.live(Slot.ALLOWED_CALLERS) is None
 
 
 def test_purged_grandma_messages_stay_gone_after_state_loss(client, cloud, store):
@@ -424,7 +424,7 @@ def test_permanently_missing_grandma_message_is_skipped_after_retries(client, cl
     rep = client.run_once()  # third try: give up on RE2, carry on
     assert rep.grandma_skipped == ["RE2"] and rep.imported == ["RE3"]
     assert any("skipped RE2" in e for e in rep.errors)
-    assert store.recordings.live(Slot.GRANDMA).id == "RE3"
+    assert store.recordings.live(Slot.ALLOWED_CALLERS).id == "RE3"
     rep = client.run_once()
     assert rep.ok and rep.imported == [] and rep.grandma_skipped == []
     st = load_state(store.data_dir / STATE_FILE)

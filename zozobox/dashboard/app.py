@@ -568,7 +568,7 @@ def create_app(
                 return redirect("/archive", "not_found", kind="recordings")
             if confirm.strip() != CONFIRM_WORD:
                 return redirect("/archive", "purge_confirm", kind="recordings")
-            if rec.slot is Slot.ZOZO and rec.status is not RecStatus.WITHHELD:
+            if rec.slot is Slot.CHILD_USER and rec.status is not RecStatus.WITHHELD:
                 # The cloud may already have it (pending or published): tell it
                 # to withhold before the box forgets the message. If that
                 # can't be queued, don't purge (the parent can retry).
@@ -587,9 +587,10 @@ def create_app(
     # -- recordings -------------------------------------------------------------------
     @app.get("/recordings")
     def recordings(request: Request, _s: Session = Depends(authed)):
-        zozo = Q.safe(lambda: Q.review_info(store, store.recordings.live(Slot.ZOZO)), None,
+        zozo = Q.safe(lambda: Q.review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
                       "zozo message")
-        grandma = Q.safe(lambda: store.recordings.live(Slot.GRANDMA), None, "grandma message")
+        grandma = Q.safe(lambda: store.recordings.live(Slot.ALLOWED_CALLERS), None,
+                         "grandma message")
         history = Q.safe(lambda: store.recordings.history(limit=200), [], "recording history")
         return render(request, "recordings.html", active="/recordings", title="Recordings",
                       zozo=zozo, grandma=grandma, history=history,
@@ -604,7 +605,7 @@ def create_app(
         except StoreError:
             return redirect("/recordings", "not_found")
         return redirect("/recordings",
-                        "withheld_zozo" if rec.slot is Slot.ZOZO else "withheld_grandma")
+                        "withheld_zozo" if rec.slot is Slot.CHILD_USER else "withheld_grandma")
 
     # -- mood / stats -----------------------------------------------------------------
     def _days(v: str, default: int) -> int:
@@ -739,7 +740,7 @@ def withhold_recording(store: Store, rec_id: str):
     rec = store.recordings.get(rec_id)
     with store.db.tx():
         rec = store.recordings.withhold(rec_id)
-        if rec.slot is Slot.ZOZO:
+        if rec.slot is Slot.CHILD_USER:
             store.outbox.enqueue(
                 f"control/zozo/{rec_id}-withhold.json",
                 record={"action": "withhold", "rec_id": rec_id},

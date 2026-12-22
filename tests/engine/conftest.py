@@ -193,7 +193,7 @@ class Box:
 
     def add_grandma(self, name="g1"):
         rel = self.media(f"grandma/{name}.wav")
-        return self.store.recordings.put(Slot.GRANDMA, rel, duration_s=3.0)
+        return self.store.recordings.put(Slot.ALLOWED_CALLERS, rel, duration_s=3.0)
 
     def events(self, type_):
         return self.store.events.query(type_, limit=None)

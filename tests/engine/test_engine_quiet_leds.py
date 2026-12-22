@@ -100,7 +100,7 @@ def test_quiet_press_during_grandma_recording_saves_it(make_box):
     box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
     box.store.settings.set_quiet_hours("09:00", "12:00")
     box.press(Role.SOUNDBOARD)
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
     assert box.sounds()[-1] == "sleepy"
 
 

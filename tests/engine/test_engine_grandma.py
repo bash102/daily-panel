@@ -23,7 +23,7 @@ def test_full_flow_with_message(make_box):
     assert box.playing() == ["g1"]
     box.finish_audio()
     assert box.store.recordings.get(msg.id).heard_at is not None
-    assert box.store.daily.grandma_heard
+    assert box.store.daily.message_heard
     assert box.playing() == ["say_hi_grandma"]
     box.finish_audio()
     beep = box.audio.plays[-1]
@@ -32,7 +32,7 @@ def test_full_flow_with_message(make_box):
     assert box.sounds() == ["g1", "say_hi_grandma", "beep"]
     assert box.audio_in.calls[0][1] == 30.0  # default rec_cap_s
     assert box.audio_in.muted_during == [True]
-    live = box.store.recordings.live(Slot.ZOZO)
+    live = box.store.recordings.live(Slot.CHILD_USER)
     assert live is not None and live.duration_s == 4.0
     assert box.store.media_exists(live.media)
     assert any(i.remote_key == live.media for i in box.store.outbox.pending())
@@ -46,7 +46,7 @@ def test_no_message_starts_at_say_hi(box):
     assert box.playing() == ["say_hi_grandma"]
     box.step_through()
     assert box.sounds() == ["say_hi_grandma", "beep"]
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
 
 
 def test_led_fast_pulse_while_recording_and_no_speaker_audio(make_box):
@@ -74,7 +74,7 @@ def test_same_press_during_message_skips_to_beep(box):
     assert box.audio.plays[1].playback.stopped  # message stopped
     assert box.store.recordings.get(msg.id).heard_at is None  # not played to the end
     box.step_through()
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
 
 
 def test_same_press_during_say_hi_skips_to_beep(box):
@@ -90,7 +90,7 @@ def test_same_press_during_recording_stops_and_saves(make_box):
     box.press(Role.GRANDMA)
     box.tick()
     assert not box.eng.busy  # Grandma itself just stops and saves
-    assert box.store.recordings.live(Slot.ZOZO).duration_s == 6.0
+    assert box.store.recordings.live(Slot.CHILD_USER).duration_s == 6.0
 
 
 def test_other_button_during_recording_saves_then_starts_it(make_box):
@@ -99,7 +99,7 @@ def test_other_button_during_recording_saves_then_starts_it(make_box):
     box.press(Role.GRANDMA)
     box.step_through(until=recording(box))
     box.press(Role.STORY)
-    assert box.store.recordings.live(Slot.ZOZO) is not None  # saved first
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None  # saved first
     assert box.eng.current.name == "story"
     assert box.playing() == ["chunk_0"]
 
@@ -108,13 +108,13 @@ def test_silent_reply_is_discarded_and_previous_kept(make_box):
     box = make_box(takes=[FakeTake(duration_s=3.0), FakeTake(duration_s=5.0, silent=True)])
     box.press(Role.GRANDMA)
     box.step_through()
-    first = box.store.recordings.live(Slot.ZOZO)
+    first = box.store.recordings.live(Slot.CHILD_USER)
     box.press(Role.GRANDMA)
     box.step_through()
-    assert box.store.recordings.live(Slot.ZOZO).id == first.id
-    assert len(box.store.recordings.history(Slot.ZOZO)) == 1
+    assert box.store.recordings.live(Slot.CHILD_USER).id == first.id
+    assert len(box.store.recordings.history(Slot.CHILD_USER)) == 1
     last = box.events("recording")[-1]
-    assert last.payload == {"slot": "zozo_message", "saved": False, "reason": "silent", "duration_s": 5.0}
+    assert last.payload == {"slot": "child_user", "saved": False, "reason": "silent", "duration_s": 5.0}
     assert not box.audio_in.calls[1][0].exists()  # silent file removed
 
 
@@ -124,18 +124,18 @@ def test_empty_reply_when_stopped_instantly_is_discarded(make_box):
     box.step_through(until=recording(box))
     box.press(Role.GRANDMA)
     box.step_through()
-    assert box.store.recordings.live(Slot.ZOZO) is None
+    assert box.store.recordings.live(Slot.CHILD_USER) is None
 
 
 def test_new_reply_supersedes_old(make_box):
     box = make_box(takes=[FakeTake(duration_s=3.0), FakeTake(duration_s=4.0)])
     box.press(Role.GRANDMA)
     box.step_through()
-    old = box.store.recordings.live(Slot.ZOZO)
+    old = box.store.recordings.live(Slot.CHILD_USER)
     box.clock.advance(60)
     box.press(Role.GRANDMA)
     box.step_through()
-    new = box.store.recordings.live(Slot.ZOZO)
+    new = box.store.recordings.live(Slot.CHILD_USER)
     assert new.id != old.id
     assert box.store.recordings.get(old.id).status is RecStatus.SUPERSEDED
 
@@ -146,7 +146,7 @@ def test_record_cap_comes_from_settings(make_box):
     box.press(Role.GRANDMA)
     box.step_through()
     assert box.audio_in.calls[0][1] == 12.0
-    assert box.store.recordings.live(Slot.ZOZO).duration_s == 12.0
+    assert box.store.recordings.live(Slot.CHILD_USER).duration_s == 12.0
 
 
 def test_cap_enforced_on_engine_clock(make_box):
@@ -162,7 +162,7 @@ def test_cap_enforced_on_engine_clock(make_box):
     box.tick()
     assert step.stop_event.is_set()
     box.step_through()
-    assert box.store.recordings.live(Slot.ZOZO).duration_s == 15.0
+    assert box.store.recordings.live(Slot.CHILD_USER).duration_s == 15.0
 
 
 def test_recording_failure_keeps_engine_alive(make_box):
@@ -174,7 +174,7 @@ def test_recording_failure_keeps_engine_alive(make_box):
     box.audio_in.record = broken
     box.press(Role.GRANDMA)
     box.step_through()
-    assert box.store.recordings.live(Slot.ZOZO) is None
+    assert box.store.recordings.live(Slot.CHILD_USER) is None
     assert "record_failed" in [e.payload["kind"] for e in box.events("error")]
     box.press(Role.SOUNDBOARD)
     assert box.eng.current.name == "soundboard"
@@ -193,6 +193,6 @@ def test_parent_chord_during_recording_saves_and_stops(make_box):
     box.step_through(until=recording(box))
     box.chord()
     assert not box.eng.busy
-    assert box.store.recordings.live(Slot.ZOZO).duration_s == 7.0
+    assert box.store.recordings.live(Slot.CHILD_USER).duration_s == 7.0
     assert len(box.chords) == 1
     assert box.audio.stop_all_calls == 1

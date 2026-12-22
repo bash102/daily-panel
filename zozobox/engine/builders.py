@@ -310,7 +310,7 @@ def mood_steps(eng: "Engine", will_print: bool) -> list[Step]:
 def build_grandma(eng: "Engine", btn: Btn) -> Experience:
     store = eng.store
     steps: list[Step] = []
-    msg = store.recordings.live(Slot.GRANDMA)
+    msg = store.recordings.live(Slot.ALLOWED_CALLERS)
     if msg is not None:
         try:
             path = store.media_path(msg.media)
@@ -319,7 +319,7 @@ def build_grandma(eng: "Engine", btn: Btn) -> Experience:
         if path is not None and path.is_file():
             def heard(eng: "Engine", rec_id=msg.id) -> None:
                 eng.store.recordings.mark_heard(rec_id)
-                eng.store.daily.mark_grandma_heard()
+                eng.store.daily.mark_message_heard()
 
             steps.append(PlayStep(path, label="grandma_message", on_played=heard, tag="message"))
         else:
@@ -354,14 +354,14 @@ def _grandma_saved(eng: "Engine", step: RecordStep, rec, error) -> None:
         log.info("grandma reply silent (%.1fs); discarded, previous message kept", rec.duration_s)
         _discard(rec.path)
         store.events.append(EventType.RECORDING, {
-            "slot": Slot.ZOZO.value, "saved": False, "reason": "silent",
+            "slot": Slot.CHILD_USER.value, "saved": False, "reason": "silent",
             "duration_s": rec.duration_s})
         return
     rel = store.rel_media(rec.path)
-    r = store.recordings.put(Slot.ZOZO, rel, duration_s=rec.duration_s, created_at=step.started_at)
+    r = store.recordings.put(Slot.CHILD_USER, rel, duration_s=rec.duration_s, created_at=step.started_at)
     eng.enqueue_upload(rel, rec.path)
     store.events.append(EventType.RECORDING, {
-        "slot": Slot.ZOZO.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},
+        "slot": Slot.CHILD_USER.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},
         media=rel)
     log.info("saved grandma reply %s (%.1fs)", r.id, rec.duration_s)
 

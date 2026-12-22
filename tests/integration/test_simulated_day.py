@@ -123,7 +123,7 @@ def test_simulated_day(tmp_path, worker):
 
         # Grandma: no message yet, so "say hi", beep, record the reply.
         press(Role.GRANDMA)
-        zozo = store.recordings.live(Slot.ZOZO)
+        zozo = store.recordings.live(Slot.CHILD_USER)
         assert zozo is not None and zozo.duration_s == 4.0
         # SPEC: the box speaker is muted while recording (mood take + reply).
         assert audio_in.muted_during == [True, True]
@@ -170,7 +170,7 @@ def test_simulated_day(tmp_path, worker):
         rep = sync.run_once()
         assert rep.imported == ["RE0123456789abcdef"], rep.errors
         assert rep.published == [zozo.id]
-        g = store.recordings.live(Slot.GRANDMA)
+        g = store.recordings.live(Slot.ALLOWED_CALLERS)
         assert g is not None and store.media_path(g.media).read_bytes().startswith(b"NORM:")
 
         # The engine notices on its periodic LED refresh: grandma is bright.

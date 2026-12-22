@@ -242,7 +242,7 @@ class SyncClient:
     # -- 2. announce Zozo replies -------------------------------------------------
     def _announce_zozo(self, rep: SyncReport) -> None:
         changed = False
-        for rec in reversed(self.store.recordings.history(Slot.ZOZO, limit=20)):
+        for rec in reversed(self.store.recordings.history(Slot.CHILD_USER, limit=20)):
             if self.state.is_announced(rec.id):
                 continue
             if rec.status is not RecStatus.LIVE:
@@ -338,7 +338,7 @@ class SyncClient:
         """Only the current live reply may be announced, including on retries."""
         rec_id = item.remote_key[len("control/zozo/"):-len(".json")]
         rec = self.store.recordings.find(rec_id)
-        return rec is None or rec.slot is not Slot.ZOZO or rec.status is not RecStatus.LIVE
+        return rec is None or rec.slot is not Slot.CHILD_USER or rec.status is not RecStatus.LIVE
 
     def _upload(self, item, rep: SyncReport) -> bool:
         """Try one claimed item. False means stop this pass (offline or auth)."""
@@ -475,12 +475,12 @@ class SyncClient:
         data = self._normalized(data, m.id)
         self.store.write_media(rel, data)
         rec = self.store.recordings.put(
-            Slot.GRANDMA, rel, duration_s=m.duration_s, created_at=m.recorded_at, rec_id=m.id,
+            Slot.ALLOWED_CALLERS, rel, duration_s=m.duration_s, created_at=m.recorded_at, rec_id=m.id,
             meta={"source": "cloud", "key": m.key},
         )
         try:
             self.store.events.append("recording", {
-                "slot": Slot.GRANDMA.value, "saved": True, "rec_id": rec.id,
+                "slot": Slot.ALLOWED_CALLERS.value, "saved": True, "rec_id": rec.id,
                 "duration_s": m.duration_s, "source": "cloud", "live": rec.live,
             }, media=rel)
         except Exception:
@@ -512,14 +512,14 @@ class SyncClient:
             # while pending. Leave previously published history alone.
             if s.status == "pending":
                 rec = self.store.recordings.find(s.rec_id)
-                if rec and rec.slot is Slot.ZOZO and rec.status is RecStatus.SUPERSEDED:
+                if rec and rec.slot is Slot.CHILD_USER and rec.status is RecStatus.SUPERSEDED:
                     enqueue_withhold(self.store, rec.id)
                     cancel = True
                 continue
             if s.status != "published" or s.published_at is None:
                 continue
             rec = self.store.recordings.find(s.rec_id)
-            if rec is None or rec.slot is not Slot.ZOZO or rec.published_at is not None:
+            if rec is None or rec.slot is not Slot.CHILD_USER or rec.published_at is not None:
                 continue
             self.store.recordings.mark_published(s.rec_id, at=s.published_at)
             rep.published.append(s.rec_id)

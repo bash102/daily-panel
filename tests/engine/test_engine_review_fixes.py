@@ -309,7 +309,7 @@ def test_close_waits_for_late_grandma_save(make_box):
     box.press(Role.STORY)
     threading.Timer(0.1, release.set).start()
     box.eng.close()
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
 
 
 # ------------------------------------------------------------------ story ---
@@ -350,5 +350,5 @@ def test_grandma_press_right_after_message_ended_marks_heard(box):
     assert box.playing() == ["g1"]
     box.audio.plays[-1].proc.finish()  # message ended, not polled yet
     box.press(Role.GRANDMA)
-    assert not box.store.recordings.has_unheard(Slot.GRANDMA)
+    assert not box.store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
     assert box.playing() == ["beep"]

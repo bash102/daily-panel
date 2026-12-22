@@ -311,9 +311,10 @@ def home(store: Store) -> Home:
     h.content = safe(content_rows, [], "today's content")
     h.pending_approvals = safe(lambda: len(pending_approvals(store)), None, "approvals")
     h.snapshot = safe(store.daily.snapshot, None, "daily state")
-    h.grandma_unheard = safe(lambda: store.recordings.has_unheard(Slot.GRANDMA), None, "grandma")
-    h.grandma_live = safe(lambda: store.recordings.live(Slot.GRANDMA), None, "grandma")
-    h.zozo_review = safe(lambda: review_info(store, store.recordings.live(Slot.ZOZO)), None,
+    h.grandma_unheard = safe(lambda: store.recordings.has_unheard(Slot.ALLOWED_CALLERS), None,
+                             "grandma")
+    h.grandma_live = safe(lambda: store.recordings.live(Slot.ALLOWED_CALLERS), None, "grandma")
+    h.zozo_review = safe(lambda: review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
                          "zozo message")
     h.outbox = safe(store.outbox.stats, None, "outbox")
     h.sync = safe(lambda: sync_info(store), None, "sync status")

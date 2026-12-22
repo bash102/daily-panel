@@ -514,7 +514,7 @@ class Engine:
             printed = store.daily.printed_items()
             return any(i not in printed for i in builders.printable_items(self))
         if role is Role.GRANDMA:
-            return store.recordings.has_unheard(Slot.GRANDMA)
+            return store.recordings.has_unheard(Slot.ALLOWED_CALLERS)
         if role is Role.STORY:
             return store.content.current_for_today(Kind.STORY) is not None and not store.daily.story_heard
         return False  # soundboard: always just available
