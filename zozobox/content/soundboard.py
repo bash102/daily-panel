@@ -64,15 +64,16 @@ STARTER_CLIPS: dict[str, str] = {
 
 
 def _items(store, key: str) -> list:
-    return [it for it in store.content.list(Kind.SOUNDBOARD, include_superseded=False, limit=1000)
+    return [it for it in store.content.list(Kind.SOUNDBOARD, include_withheld=False,
+                                            include_superseded=False, limit=1000)
             if it.meta.get("key") == key]
 
 
 def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str]:
     """TTS every starter clip that has no usable take yet (all of them with
     `force`). A usable take is a servable item, or one still waiting for
-    approval, whose audio file exists. A clip the parent rejected or deleted
-    is not made again without `force`. Returns slug -> generated | skipped |
+    approval, whose audio file exists. A clip whose newest take the parent
+    rejected is not made again without `force`. Returns slug -> generated | skipped |
     capped | failed. Spend is logged like any other TTS call (purpose
     `soundboard_tts`)."""
     store = pipeline.store
@@ -82,8 +83,8 @@ def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str
             items = _items(store, slug)
             usable = [it for it in items if it.approval.value in ("pending", "approved", "auto")
                       and "audio" in it.media and store.media_exists(it.media["audio"])]
-            removed = any(it.withheld or it.approval.value == "rejected" for it in items)
-            if (usable or removed) and not force:
+            rejected = bool(items) and items[0].approval.value == "rejected"
+            if (usable or rejected) and not force:
                 out[slug] = "skipped"
                 continue
             rel = f"{MEDIA_PREFIX}/{slug}-{uuid.uuid4().hex[:8]}.wav"

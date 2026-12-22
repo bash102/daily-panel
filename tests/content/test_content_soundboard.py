@@ -59,16 +59,21 @@ def test_only_approved_starter_clips_play(store, clients, clock, tmp_path):
     assert StoreSoundboard(store, sb_dir).clips() == [sb_dir / "imported" / "moo.wav"]
 
 
-def test_a_clip_the_parent_removed_is_not_made_again(store, clients, clock, media):
+def test_a_rejected_clip_is_not_made_again(store, clients, clock, media):
     p = Pipeline(store, clients, clock)
     bootstrap_soundboard(p)
-    by_key = {i.meta["key"]: i.id for i in items(store)}
-    store.content.reject(by_key["cow"])
-    store.content.withhold(by_key["duck"])
+
+    def cow():
+        return next(i for i in items(store) if i.meta["key"] == "cow")
+
+    store.content.reject(cow().id)
     made = len(media.tts_texts)
     assert set(bootstrap_soundboard(p).values()) == {"skipped"}
     assert len(media.tts_texts) == made
+    # Asked for again, it is a normal clip: made again when its file is lost.
     assert bootstrap_soundboard(p, force=True)["cow"] == "generated"
+    store.media_path(cow().media["audio"]).unlink()
+    assert bootstrap_soundboard(p)["cow"] == "generated"
 
 
 def test_force_keeps_the_approved_take_until_the_new_one_is_approved(store, clients, clock):

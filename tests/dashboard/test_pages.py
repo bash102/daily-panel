@@ -89,6 +89,17 @@ def test_approve_and_reject(dash, client, items):
     assert types == ["dashboard_approve", "dashboard_reject"]
 
 
+def test_an_approved_sound_can_be_rejected_in_the_archive(dash, client, items):
+    clip = dash.store.content.add("soundboard", meta={"key": "cow"}, safety="passed")
+    dash.store.content.approve(clip.id)
+    page, reject = f"/archive/item/{clip.id}", f"/approvals/{clip.id}/reject"
+    assert reject in client.get(page).text
+    assert client.post(reject, page=page).status_code == 303
+    assert dash.store.content.get(clip.id).approval.value == "rejected"
+    assert reject not in client.get(page).text
+    assert "/reject" not in client.get(f"/archive/item/{items['story'].id}").text
+
+
 def test_cannot_approve_safety_failed(dash, client, items):
     assert "Scary one" not in client.get("/approvals").text
     r = client.post(f"/approvals/{items['failed'].id}/approve")
