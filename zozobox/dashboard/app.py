@@ -31,7 +31,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from ..phone_line import (
     MAX_CALLERS, Caller, PhoneLine, dump_phone_line, effective, new_caller_id, parse_phone_line,
 )
-from ..store import RECORD_MESSAGE, RecStatus, Slot, Store, StoreError
+from ..store import RECORD_MESSAGE, Kind, RecStatus, Slot, Store, StoreError
 from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
 from ..sync.client import enqueue_withhold
 from . import queries as Q
@@ -552,7 +552,15 @@ def create_app(
                 return redirect("/approvals", "error")
             store.content.approve(item_id)
         else:
-            store.content.reject(item_id)
+            with store.db.tx():
+                key = item.meta.get("key")
+                if item.kind is Kind.SOUNDBOARD and item.servable and key:
+                    # The older approved takes it replaced would play again.
+                    for old in store.content.list(item.kind, limit=1000):
+                        if (old.servable and old.meta.get("key") == key
+                                and old.created_at <= item.created_at):
+                            store.content.reject(old.id)
+                store.content.reject(item_id)
         _log_event(f"dashboard_{action}", {"content_id": item_id, "kind": item.kind.value})
         return redirect("/approvals", "approved" if action == "approve" else "rejected")
 

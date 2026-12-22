@@ -100,6 +100,23 @@ def test_an_approved_sound_can_be_rejected_in_the_archive(dash, client, items):
     assert "/reject" not in client.get(f"/archive/item/{items['story'].id}").text
 
 
+def test_rejecting_a_sound_does_not_bring_back_its_older_take(dash, client, items):
+    content = dash.store.content
+
+    def take(key):
+        clip = content.add("soundboard", meta={"key": key}, safety="passed")
+        return content.approve(clip.id).id
+
+    old, duck, new = take("cow"), take("duck"), take("cow")
+    pending = content.add("soundboard", meta={"key": "cow"}, safety="passed", approval="pending").id
+    # Turning down a new take keeps the approved one.
+    client.post(f"/approvals/{pending}/reject", page="/approvals")
+    assert content.get(new).servable
+    client.post(f"/approvals/{new}/reject", page=f"/archive/item/{new}")
+    assert not content.get(new).servable and not content.get(old).servable
+    assert content.get(duck).servable
+
+
 def test_cannot_approve_safety_failed(dash, client, items):
     assert "Scary one" not in client.get("/approvals").text
     r = client.post(f"/approvals/{items['failed'].id}/approve")
