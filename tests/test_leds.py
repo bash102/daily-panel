@@ -20,11 +20,27 @@ def test_static_levels():
     assert level_for(LedState.BRIGHT, 5, 0, CFG) == 1
 
 
-@pytest.mark.parametrize("state,period", [(LedState.PULSE_SLOW, CFG.slow_pulse_s), (LedState.PULSE_FAST, CFG.fast_pulse_s)])
+@pytest.mark.parametrize("state,period", [
+    (LedState.PULSE_NEW, CFG.new_pulse_s), (LedState.PULSE_SLOW, CFG.slow_pulse_s),
+    (LedState.PULSE_FAST, CFG.fast_pulse_s)])
 def test_pulse_starts_dim_peaks_mid_period(state, period):
     assert level_for(state, 10, 10, CFG) == pytest.approx(CFG.dim_level)
     assert level_for(state, 10 + period / 2, 10, CFG) == pytest.approx(1.0)
     assert level_for(state, 10 + period, 10, CFG) == pytest.approx(CFG.dim_level)
+
+
+def test_the_three_pulses_can_be_told_apart():
+    assert CFG.new_pulse_s >= 2 * CFG.slow_pulse_s >= 4 * CFG.fast_pulse_s
+
+
+@pytest.mark.parametrize("trim", [0.5, 1.0, 1.6, 2.0])
+def test_a_pulse_never_rests_at_full(trim):
+    """A trim above 1 used to clip the top of the wave into a long flat stretch."""
+    cfg = LedConfig(dim_level=0.25)
+    duty = [to_duty(level_for(LedState.PULSE_NEW, i * cfg.new_pulse_s / 40, 0, cfg, trim),
+                    cfg, trim) for i in range(21)]
+    assert duty == sorted(set(duty))
+    assert duty[-1] == to_duty(1, cfg, trim)
 
 
 def test_duty_gamma_and_clamp():

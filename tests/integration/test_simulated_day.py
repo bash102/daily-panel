@@ -99,8 +99,8 @@ def test_simulated_day(tmp_path, worker):
         return app.leds.get(btn[role])
 
     try:
-        assert led(Role.PRINT) is LedState.BRIGHT  # four cards waiting
-        assert led(Role.STORY) is LedState.BRIGHT
+        assert led(Role.PRINT) is LedState.PULSE_NEW  # four cards waiting
+        assert led(Role.STORY) is LedState.PULSE_NEW
         assert led(Role.MESSAGES) is LedState.DIM  # no message yet
 
         # Print rotation: letter -> weather -> mood -> coloring, one card each.
@@ -187,7 +187,7 @@ def test_simulated_day(tmp_path, worker):
         # The engine notices on its periodic LED refresh: caller is bright.
         clock.advance(eng.settings.led_refresh_s + 1)
         eng.tick()
-        assert led(Role.MESSAGES) is LedState.BRIGHT
+        assert led(Role.MESSAGES) is LedState.PULSE_NEW
 
         # Zozo listens: it plays, and the LED goes back to dim.
         press(Role.MESSAGES)

@@ -261,7 +261,7 @@ def test_dir_soundboard(tmp_path):
 def test_message_led_cleared_by_hearing(box):
     box.add_caller_message()
     box.refresh()
-    assert box.led(Role.MESSAGES) is LedState.BRIGHT
+    assert box.led(Role.MESSAGES) is LedState.PULSE_NEW
     box.press(Role.MESSAGES)
     box.step_through()
     assert box.led(Role.MESSAGES) is LedState.DIM

@@ -18,17 +18,17 @@ def test_resting_states(box):
     box.clock.advance(box.settings.led_refresh_s)
     box.tick()
     assert states(box) == {
-        Role.PRINT: LedState.BRIGHT,
-        Role.MESSAGES: LedState.BRIGHT,
+        Role.PRINT: LedState.PULSE_NEW,
+        Role.MESSAGES: LedState.PULSE_NEW,
         Role.SOUNDBOARD: LedState.DIM,
-        Role.STORY: LedState.BRIGHT,
+        Role.STORY: LedState.PULSE_NEW,
     }
 
 
 def test_empty_box_is_dim_but_print_has_mood(box):
     # mood needs no content, so Print is "new" until it has printed
     assert states(box) == {
-        Role.PRINT: LedState.BRIGHT,
+        Role.PRINT: LedState.PULSE_NEW,
         Role.MESSAGES: LedState.DIM,
         Role.SOUNDBOARD: LedState.DIM,
         Role.STORY: LedState.DIM,
@@ -45,13 +45,13 @@ def test_red_is_bright_while_any_listed_caller_has_an_unheard_message(box):
     box.press(Role.MESSAGES)
     box.step_through()
     assert box.store.recordings.get("b").heard_at is not None
-    assert box.led(Role.MESSAGES) is LedState.BRIGHT  # the older one is still new
+    assert box.led(Role.MESSAGES) is LedState.PULSE_NEW  # the older one is still new
     box.set_callers("Ben")
     box.refresh()
     assert box.led(Role.MESSAGES) is LedState.DIM  # only unlisted callers' are left
     box.set_callers("Ana", "Ben")
     box.refresh()
-    assert box.led(Role.MESSAGES) is LedState.BRIGHT
+    assert box.led(Role.MESSAGES) is LedState.PULSE_NEW
     box.press(Role.MESSAGES)
     box.step_through()
     assert box.led(Role.MESSAGES) is LedState.DIM
@@ -71,7 +71,7 @@ def test_active_button_pulses_others_keep_state(box):
     assert box.led(Role.SOUNDBOARD) is LedState.DIM
     box.press(Role.SOUNDBOARD)
     assert box.led(Role.SOUNDBOARD) is LedState.PULSE_SLOW
-    assert box.led(Role.STORY) is LedState.BRIGHT  # abandoned, still unheard
+    assert box.led(Role.STORY) is LedState.PULSE_NEW  # abandoned, still unheard
 
 
 def test_quiet_hours_leds_off_and_back(box):

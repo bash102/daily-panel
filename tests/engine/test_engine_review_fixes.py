@@ -273,7 +273,7 @@ def test_hung_printer_times_out(box):
         assert "printer_sleepy" in box.sounds()
         errs = [e.payload for e in box.events("error") if e.payload["kind"] == "print_failed"]
         assert errs and errs[0]["reason"] == "timeout"
-        assert box.led(Role.PRINT) is LedState.BRIGHT
+        assert box.led(Role.PRINT) is LedState.PULSE_NEW
         box.press(Role.PRINT)  # the button works again (weather now)
         assert box.eng.busy
     finally:
@@ -333,7 +333,7 @@ def test_story_with_all_audio_failing_is_not_marked_heard(box):
     box.press(Role.STORY)
     box.step_through()
     assert not box.store.daily.story_heard
-    assert box.led(Role.STORY) is LedState.BRIGHT
+    assert box.led(Role.STORY) is LedState.PULSE_NEW
 
 
 @pytest.mark.parametrize("dies", ["at start", "at once"])  # aplay missing / no such device
@@ -362,7 +362,7 @@ def test_story_is_heard_if_one_output_works(box, dead, dies):
         box.tick()
     works = len(dead) == 1
     assert box.store.daily.story_heard is works
-    assert box.led(Role.STORY) is (LedState.DIM if works else LedState.BRIGHT)
+    assert box.led(Role.STORY) is (LedState.DIM if works else LedState.PULSE_NEW)
     # the broken output is still reported, for each chunk
     assert [e.payload["kind"] for e in box.events("error")] == ["play_failed"] * 2
 

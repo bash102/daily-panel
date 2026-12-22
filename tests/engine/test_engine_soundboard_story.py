@@ -47,7 +47,7 @@ def test_soundboard_without_clips_does_nothing(make_box):
 def test_story_plays_chunks_and_marks_heard(box):
     story = box.add_story(3)
     box.refresh()
-    assert box.led(Role.STORY) is LedState.BRIGHT
+    assert box.led(Role.STORY) is LedState.PULSE_NEW
     box.press(Role.STORY)
     assert box.playing() == ["chunk_0"]
     assert box.led(Role.STORY) is LedState.PULSE_SLOW
@@ -82,7 +82,7 @@ def test_story_abandoned_is_not_heard(box):
     box.press(Role.SOUNDBOARD)
     box.step_through()
     assert not box.store.daily.story_heard
-    assert box.led(Role.STORY) is LedState.BRIGHT
+    assert box.led(Role.STORY) is LedState.PULSE_NEW
 
 
 def test_no_story_says_so(box):

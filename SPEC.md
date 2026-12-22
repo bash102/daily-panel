@@ -88,10 +88,10 @@ Each item is a multi-step audio sequence that ends in a print.
 ## 4. LEDs
 | State | Meaning |
 |---|---|
-| Bright steady | Something new: a caller's message not heard yet, unheard story, a Print item not yet printed today. |
+| Gentle pulse (4 s) | Something new: a caller's message not heard yet, unheard story, a Print item not yet printed today. |
 | Dim steady | Available. Soundboard is always dim. |
-| Slow pulse | Playing |
-| Fast pulse | Recording |
+| Slow pulse (2 s) | Playing |
+| Fast pulse (0.5 s) | Recording |
 | Off | Quiet hours |
 
 ## 5. Audio
