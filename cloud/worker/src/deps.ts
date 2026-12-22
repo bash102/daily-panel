@@ -9,6 +9,8 @@ export interface Settings {
   publicBaseUrl: string;
   voice: string;
   callerPin: string;
+  /** Ask listed callers for the PIN too. */
+  requirePin: boolean;
   boxToken: string;
   mediaSigningKey: string;
   twilioAuthToken: string;

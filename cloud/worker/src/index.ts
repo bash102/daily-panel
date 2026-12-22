@@ -17,6 +17,7 @@ export function depsFromEnv(env: Env): Deps {
       voice: env.TWILIO_VOICE || DEFAULT_VOICE,
       // || so that an empty new secret falls back to the old one
       callerPin: env.CALLER_PIN || env.GRANDMA_PIN || "", // old name: remove with the PIN code
+      requirePin: env.REQUIRE_PIN === "true",
       boxToken: env.BOX_TOKEN ?? "",
       mediaSigningKey: env.MEDIA_SIGNING_KEY ?? "",
       twilioAuthToken: env.TWILIO_AUTH_TOKEN ?? "",

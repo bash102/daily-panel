@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { replyContactSmsBody, runCron } from "../src/cron";
+import type { PhoneLine } from "../src/phoneLine";
+import { DEFAULT_CONFIG } from "../src/time";
 import { makeWorld, TEST_SETTINGS, type World } from "./fakes";
 
 let w: World;
@@ -132,6 +134,56 @@ describe("publishing", () => {
     w.twilio.failSms = true;
     for (let i = 0; i < 7; i++) await runCron(w.deps);
     expect((await w.deps.repo.getChildMessage("m2"))?.sms_attempts).toBe(5);
+  });
+
+  describe("with a saved caller list", () => {
+    const callers = [
+      { id: "gran", name: "Grandma-La", number: TEST_SETTINGS.replyContactNumber },
+      { id: "ava", name: "Ava's mom", number: "+15550005555" },
+    ];
+    const save = (phone_line: PhoneLine) => w.deps.repo.setConfig({ ...DEFAULT_CONFIG, phone_line }, "2026-11-25T00:00:00.000Z");
+
+    it("texts the chosen reply contact, not the secret's number", async () => {
+      await save({ callers, reply_contact: "ava" });
+      await newMessage("m1", "2026-11-25T15:00:00.000Z");
+      w.clock.set("2026-11-25T16:00:00.000Z");
+      await runCron(w.deps);
+      expect(w.twilio.sms.map((s) => s.to)).toEqual(["+15550005555"]);
+    });
+
+    it("publishes without a reply contact and never texts about it, even once one is set", async () => {
+      await save({ callers, reply_contact: null });
+      await newMessage("m1", "2026-11-25T15:00:00.000Z");
+      w.clock.set("2026-11-25T16:00:00.000Z");
+      expect((await runCron(w.deps)).published).toEqual(["m1"]);
+      await save({ callers, reply_contact: "gran" });
+      w.clock.advance(5 * 60_000);
+      expect((await runCron(w.deps)).texted).toEqual([]);
+      expect(w.twilio.sms).toEqual([]);
+
+      await newMessage("m2", "2026-11-25T16:30:00.000Z", "recordings/child_user/2026/11/25/b.wav");
+      w.clock.set("2026-11-25T17:30:00.000Z");
+      expect((await runCron(w.deps)).texted).toEqual(["m2"]);
+    });
+
+    it("an unreadable list never falls back to the secret's number; publishing waits for a good one", async () => {
+      await save({ callers, reply_contact: "ava" });
+      w.db.raw.exec("UPDATE config SET phone_line = '{broken'");
+      await newMessage("m1", "2026-11-25T15:00:00.000Z");
+      w.clock.set("2026-11-25T16:00:00.000Z");
+      expect((await runCron(w.deps)).published).toEqual([]);
+      expect(w.twilio.sms).toEqual([]);
+      await save({ callers, reply_contact: "ava" });
+      expect((await runCron(w.deps)).published).toEqual(["m1"]);
+      expect(w.twilio.sms.map((s) => s.to)).toEqual(["+15550005555"]);
+    });
+  });
+
+  it("forgets rejected calls after 90 days", async () => {
+    await w.deps.repo.addRejectedCall("old", "+15557778888", "2026-08-27T14:59:59.000Z");
+    await w.deps.repo.addRejectedCall("kept", null, "2026-08-27T15:00:00.000Z"); // exactly 90 days
+    await runCron(w.deps);
+    expect((await w.deps.repo.rejectedSince(null, 10)).map((r) => r.id)).toEqual(["kept"]);
   });
 
   it("skips texting when REPLY_CONTACT_NUMBER is unset", async () => {

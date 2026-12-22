@@ -6,6 +6,7 @@
  *   GET  /api/objects/<key>                    download
  *   GET  /api/allowed_callers/messages?since=  callers' messages, oldest first
  *   GET  /api/child_user/messages              review/publish state of the child's messages
+ *   GET  /api/phone/rejected?since=            calls that were turned away, oldest first
  *   GET  /api/config                           the config the worker is using
  *   GET  /api/health                           auth + liveness check
  */
@@ -48,6 +49,15 @@ function objectKey(pathname: string): string | null {
   }
 }
 
+/** ?since= (inclusive) and ?limit= of a list, or the error to answer with. */
+function listRange(url: URL): { since: string | null; limit: number } | Response {
+  const s = url.searchParams.get("since");
+  const t = s ? parseIso(s) : null;
+  if (s && !t) return err(400, "since must be ISO 8601 with a zone");
+  const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? "50") || 50, 1), 200);
+  return { since: t && iso(t), limit };
+}
+
 export async function handleApi(d: Deps, req: Request, url: URL): Promise<Response> {
   if (!(await authorized(req, d.settings.boxToken))) return err(401, "unauthorized");
   const path = url.pathname;
@@ -81,15 +91,9 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
 
   // /api/grandma and /api/zozo are old names: remove with the PIN code
   if (path === "/api/allowed_callers/messages" || path === "/api/grandma/messages") {
-    const s = url.searchParams.get("since");
-    let since: string | null = null;
-    if (s) {
-      const t = parseIso(s);
-      if (!t) return err(400, "since must be ISO 8601 with a zone");
-      since = iso(t);
-    }
-    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? "50") || 50, 1), 200);
-    const rows = await d.repo.callerMessagesSince(since, limit);
+    const range = listRange(url);
+    if (range instanceof Response) return range;
+    const rows = await d.repo.callerMessagesSince(range.since, range.limit);
     // old name: remove with the PIN code. An old box skips keys under the new prefix for good.
     const oldPath = path === "/api/grandma/messages";
     const keyFor = (key: string) =>
@@ -120,6 +124,12 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
         sms_sent_at: r.sms_sent_at,
       })),
     );
+  }
+
+  if (path === "/api/phone/rejected") {
+    const range = listRange(url);
+    if (range instanceof Response) return range;
+    return json(await d.repo.rejectedSince(range.since, range.limit));
   }
 
   if (path === "/api/config") return json(await d.repo.getConfig());

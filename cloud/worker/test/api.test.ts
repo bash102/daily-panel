@@ -19,6 +19,7 @@ describe("auth", () => {
     for (const [m, p] of [
       ["GET", "/api/health"],
       ["GET", "/api/allowed_callers/messages"],
+      ["GET", "/api/phone/rejected"],
       ["GET", "/api/objects/prints/a.png"],
       ["PUT", "/api/objects/prints/a.png"],
     ] as const) {
@@ -322,6 +323,27 @@ describe("caller messages", () => {
     const r = await call(apiRequest("GET", "/api/allowed_callers/messages?since=" + encodeURIComponent("2026-11-25T07:00:00-05:00")));
     expect(((await r.json()) as { id: string }[]).map((m) => m.id)).toEqual(["RE2", "RE3"]);
     expect((await call(apiRequest("GET", "/api/allowed_callers/messages?since=yesterday"))).status).toBe(400);
+  });
+});
+
+describe("rejected calls", () => {
+  const list = async (query = "") => (await call(apiRequest("GET", "/api/phone/rejected" + query))).json();
+  const A = { id: "CA1", caller: "+15557778888", called_at: "2026-11-25T10:00:00.000Z" };
+  const B = { id: "CA2", caller: null, called_at: "2026-11-25T11:00:00.000Z" };
+
+  beforeEach(async () => {
+    for (const r of [B, A]) await w.deps.repo.addRejectedCall(r.id, r.caller, r.called_at);
+  });
+
+  it("lists them oldest first, a hidden number as null", async () => {
+    expect(await list()).toEqual([A, B]);
+    expect(await list("?limit=1")).toEqual([A]);
+  });
+
+  it("filters by since (inclusive), in any ISO offset", async () => {
+    expect(await list("?since=" + encodeURIComponent("2026-11-25T06:00:00-05:00"))).toEqual([B]);
+    expect(await list("?since=2026-11-25T11:00:00.001Z")).toEqual([]);
+    expect((await call(apiRequest("GET", "/api/phone/rejected?since=yesterday"))).status).toBe(400);
   });
 });
 

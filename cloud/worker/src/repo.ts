@@ -1,7 +1,7 @@
 /** D1 data access. All SQL lives here; everything else talks to Repo. */
 
 import { parsePhoneLine } from "./control";
-import type { PhoneLine } from "./phoneLine";
+import type { Caller, PhoneLine } from "./phoneLine";
 import type { Logger, SqlDb } from "./types";
 import { DEFAULT_CONFIG, type BoxConfig } from "./time";
 
@@ -53,6 +53,21 @@ export interface IngestRow {
   caller_name: string | null;
 }
 
+/** A call that was let in, and who made it as listed then. */
+export interface CallRow {
+  call_sid: string;
+  caller: string | null; // as Twilio sent it
+  authed_at: string;
+  caller_id: string | null;
+  caller_name: string | null;
+}
+
+export interface RejectedCall {
+  id: string; // CallSid
+  caller: string | null; // null: hidden
+  called_at: string;
+}
+
 export interface CallerLock {
   caller: string;
   failures: number;
@@ -84,7 +99,12 @@ export class Repo {
   ) {}
 
   // -- config -----------------------------------------------------------------
-  async getConfig(): Promise<BoxConfig> {
+  /**
+   * A saved caller list that no longer parses reads as null, or throws with
+   * strictLine: null means "use the secret's number", which must not happen
+   * when deciding who may call or whom to text.
+   */
+  async getConfig(opts: { strictLine?: boolean } = {}): Promise<BoxConfig> {
     const r = await this.db
       .prepare("SELECT quiet_start, quiet_end, timezone, review_delay_s, child_name, phone_line FROM config WHERE id = 1")
       .first<{
@@ -101,16 +121,17 @@ export class Repo {
       timezone: r.timezone,
       review_delay_s: Number(r.review_delay_s),
       child_name: r.child_name ?? DEFAULT_CONFIG.child_name,
-      phone_line: this.storedPhoneLine(r.phone_line),
+      phone_line: this.storedPhoneLine(r.phone_line, opts.strictLine ?? false),
     };
   }
 
-  private storedPhoneLine(text: string | null): PhoneLine | null {
+  private storedPhoneLine(text: string | null, strict: boolean): PhoneLine | null {
     if (text === null) return null;
     try {
       return parsePhoneLine(JSON.parse(text));
     } catch {
       // Not the error itself: JSON.parse quotes the text, which holds phone numbers.
+      if (strict) throw new Error("bad stored phone_line");
       this.log.warn("config: bad stored phone_line, using none");
       return null;
     }
@@ -218,14 +239,17 @@ export class Repo {
       .run();
   }
 
-  /** Returns false when the message stopped being pending (e.g. withheld meanwhile). */
-  async markChildPublished(recId: string, now: string): Promise<boolean> {
+  /**
+   * Returns false when the message stopped being pending (e.g. withheld meanwhile).
+   * smsAttempts at the limit means nobody is ever texted about it.
+   */
+  async markChildPublished(recId: string, now: string, smsAttempts = 0): Promise<boolean> {
     const r = await this.db
       .prepare(
-        "UPDATE child_messages SET status = 'published', published_at = ?, updated_at = ? " +
+        "UPDATE child_messages SET status = 'published', published_at = ?, sms_attempts = ?, updated_at = ? " +
           "WHERE rec_id = ? AND status = 'pending'",
       )
-      .bind(now, now, recId)
+      .bind(now, smsAttempts, now, recId)
       .run();
     return (r.meta.changes ?? 0) > 0;
   }
@@ -303,15 +327,26 @@ export class Repo {
   }
 
   async insertIngest(
-    row: Pick<IngestRow, "recording_sid" | "recording_url" | "call_sid" | "duration_s" | "recorded_at" | "status">,
+    row: Omit<IngestRow, "attempts" | "last_error" | "updated_at">,
     now: string,
   ): Promise<void> {
     await this.db
       .prepare(
         "INSERT OR IGNORE INTO twilio_ingest(recording_sid, recording_url, call_sid, duration_s, recorded_at, " +
-          "status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          "status, updated_at, caller_id, caller, caller_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .bind(row.recording_sid, row.recording_url, row.call_sid, row.duration_s, row.recorded_at, row.status, now)
+      .bind(
+        row.recording_sid,
+        row.recording_url,
+        row.call_sid,
+        row.duration_s,
+        row.recorded_at,
+        row.status,
+        now,
+        row.caller_id,
+        row.caller,
+        row.caller_name,
+      )
       .run();
   }
 
@@ -373,27 +408,51 @@ export class Repo {
       .run();
   }
 
-  // -- authenticated calls ----------------------------------------------------
-  async markCallAuthed(callSid: string, caller: string, now: string): Promise<void> {
+  // -- calls that were let in --------------------------------------------------
+  async markCallAuthed(callSid: string, from: string, who: Caller, now: string): Promise<void> {
     await this.db
       .prepare(
-        "INSERT INTO calls(call_sid, caller, authed_at) VALUES (?, ?, ?) " +
+        "INSERT INTO calls(call_sid, caller, caller_id, caller_name, authed_at) VALUES (?, ?, ?, ?, ?) " +
           "ON CONFLICT(call_sid) DO UPDATE SET authed_at = excluded.authed_at",
       )
-      .bind(callSid, caller, now)
+      .bind(callSid, from, who.id, who.name, now)
       .run();
   }
 
-  async isCallAuthed(callSid: string, notBefore: string): Promise<boolean> {
-    if (!callSid) return false;
-    const r = await this.db
-      .prepare("SELECT 1 AS ok FROM calls WHERE call_sid = ? AND authed_at >= ?")
+  async authedCall(callSid: string, notBefore: string): Promise<CallRow | null> {
+    if (!callSid) return null;
+    return this.db
+      .prepare("SELECT * FROM calls WHERE call_sid = ? AND authed_at >= ?")
       .bind(callSid, notBefore)
-      .first<{ ok: number }>();
-    return r !== null;
+      .first<CallRow>();
   }
 
   async pruneCalls(before: string): Promise<void> {
     await this.db.prepare("DELETE FROM calls WHERE authed_at < ?").bind(before).run();
+  }
+
+  // -- calls that were turned away ----------------------------------------------
+  /** One row per call, however often Twilio retries it. */
+  async addRejectedCall(callSid: string, caller: string | null, now: string): Promise<void> {
+    await this.db
+      .prepare("INSERT OR IGNORE INTO rejected_calls(call_sid, caller, called_at) VALUES (?, ?, ?)")
+      .bind(callSid, caller, now)
+      .run();
+  }
+
+  /** Calls with called_at >= since (inclusive), oldest first. */
+  async rejectedSince(since: string | null, limit: number): Promise<RejectedCall[]> {
+    const r = await this.db
+      .prepare(
+        "SELECT call_sid AS id, caller, called_at FROM rejected_calls WHERE called_at >= ? " +
+          "ORDER BY called_at, call_sid LIMIT ?",
+      )
+      .bind(since ?? "", limit)
+      .all<RejectedCall>();
+    return r.results;
+  }
+
+  async pruneRejected(before: string): Promise<void> {
+    await this.db.prepare("DELETE FROM rejected_calls WHERE called_at < ?").bind(before).run();
   }
 }

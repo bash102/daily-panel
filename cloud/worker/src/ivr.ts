@@ -1,9 +1,11 @@
 /**
- * The callers' phone line (SPEC 7.2): PIN, then a two-option menu.
+ * The callers' phone line (SPEC 7.2). Only listed callers get in. The reply
+ * contact gets a two-option menu; everyone else goes straight to recording.
+ * With REQUIRE_PIN on, listed callers enter the PIN first.
  *
- *   POST /twilio/voice             greeting + <Gather> 4-digit PIN
- *   POST /twilio/pin               check PIN -> menu | retry | hang up
- *   POST /twilio/menu              menu prompt; Digits=1 play, Digits=2 record
+ *   POST /twilio/voice             turn away | <Gather> 4-digit PIN | greeting + menu or <Record>
+ *   POST /twilio/pin               check PIN -> menu or <Record> | retry | hang up
+ *   POST /twilio/menu              reply contact: menu prompt; Digits=1 play, Digits=2 record
  *   POST /twilio/recorded          <Record> action: thank you + goodbye
  *   POST /twilio/recording-status  recordingStatusCallback: archive to R2, delete from Twilio
  *
@@ -13,14 +15,16 @@
 import type { Deps } from "./deps";
 import { MEDIA_TOKEN_TTL_MS, signMediaToken } from "./mediaToken";
 import { maskCaller } from "./pin";
-import type { IngestRow } from "./repo";
-import { iso, localDatePath, parseIso } from "./time";
+import { effectiveLine, findCaller, isHidden, replyContact, type Caller } from "./phoneLine";
+import type { CallRow, IngestRow } from "./repo";
+import { iso, localDatePath, parseIso, type BoxConfig } from "./time";
 import { gather, hangup, pause, play, record, redirect, say, twiml, twimlResponse } from "./twiml";
 
 export const MAX_RECORD_S = 120;
 export const CALL_AUTH_TTL_MS = 2 * 3600_000;
 export const MAX_INGEST_ATTEMPTS = 12;
 
+const HEARD_NOTHING_GOODBYE = "I didn't hear anything. Thank you for calling. Goodbye!";
 const RECORDING_SID_RE = /^RE[0-9a-fA-F]{32}$/;
 
 function base(d: Deps): string {
@@ -39,14 +43,51 @@ function pinGather(d: Deps, prompt: string): string {
   );
 }
 
-/** Read per request: the box can change it at any time. */
-async function childName(d: Deps): Promise<string> {
-  return (await d.repo.getConfig()).child_name;
-}
-
 function goodbyeLocked(d: Deps): Response {
   return twimlResponse(
     twiml(say("Sorry, this line isn't available right now. Please try again later. Goodbye.", d.settings.voice), hangup()),
+  );
+}
+
+interface Line {
+  child: string;
+  /** Who is calling; null when not listed. */
+  caller: Caller | null;
+  /** Only the reply contact hears the child's messages. */
+  isReplyContact: boolean;
+}
+
+/**
+ * Read on every step: the box can change the list during a call. When it
+ * cannot be read nobody is let in, not even the secret's number.
+ */
+async function readLine(d: Deps, p: URLSearchParams): Promise<Line | Response> {
+  let cfg: BoxConfig;
+  try {
+    cfg = await d.repo.getConfig({ strictLine: true });
+  } catch (e) {
+    d.log.error(`ivr: cannot read the caller list: ${String(e)}`);
+    return goodbyeLocked(d);
+  }
+  const line = effectiveLine(cfg, d.settings.replyContactNumber);
+  const caller = findCaller(line, p.get("From") ?? "");
+  return { child: cfg.child_name, caller, isReplyContact: caller !== null && caller.id === replyContact(line)?.id };
+}
+
+async function turnAway(d: Deps, p: URLSearchParams): Promise<Response> {
+  const from = p.get("From") ?? "";
+  const number = isHidden(from) ? null : from;
+  d.log.info(`ivr: turned away a call from ${maskCaller(number ?? "")}`);
+  try {
+    await d.repo.addRejectedCall(p.get("CallSid") ?? "", number, iso(d.now()));
+  } catch (e) {
+    d.log.error(`ivr: could not save a rejected call: ${String(e)}`);
+  }
+  return twimlResponse(
+    twiml(
+      say("This line is only for family and friends. Contact the child's caretakers for access.", d.settings.voice),
+      hangup(),
+    ),
   );
 }
 
@@ -65,29 +106,60 @@ export function menuTwiml(d: Deps, child: string, intro?: string, repeat = false
   return twiml(...verbs);
 }
 
+/** After silence the reply contact goes back to the menu; for anyone else the call ends. */
+function recordTwiml(d: Deps, line: Line, greeting = ""): string {
+  const v = d.settings.voice;
+  return twiml(
+    say(`${greeting}After the beep, say your message for ${line.child}. Press the pound key when you're done.`, v),
+    record({
+      maxLength: MAX_RECORD_S,
+      finishOnKey: "#",
+      playBeep: true,
+      timeout: 10,
+      action: "/twilio/recorded",
+      method: "POST",
+      recordingStatusCallback: `${base(d)}/twilio/recording-status`,
+      recordingStatusCallbackMethod: "POST",
+      recordingStatusCallbackEvent: "completed",
+    }),
+    ...(line.isReplyContact
+      ? [say("I didn't hear anything.", v), redirect("/twilio/menu")]
+      : [say(HEARD_NOTHING_GOODBYE, v), hangup()]),
+  );
+}
+
+/** Let the call in and greet the caller by name. */
+async function welcome(d: Deps, p: URLSearchParams, line: Line, caller: Caller): Promise<Response> {
+  await d.repo.markCallAuthed(p.get("CallSid") ?? "", p.get("From") ?? "", caller, iso(d.now()));
+  const hi = `Hi ${caller.name}!`;
+  return twimlResponse(line.isReplyContact ? menuTwiml(d, line.child, `${hi} Welcome.`) : recordTwiml(d, line, `${hi} `));
+}
+
 export async function handleVoice(d: Deps, p: URLSearchParams): Promise<Response> {
-  const caller = p.get("From") ?? "";
-  if ((await d.pin.status(caller)) !== "ok") {
-    d.log.info(`ivr: locked-out call from ${maskCaller(caller)}`);
+  const line = await readLine(d, p);
+  if (line instanceof Response) return line;
+  if (!line.caller) return turnAway(d, p);
+  if (!d.settings.requirePin) return welcome(d, p, line, line.caller);
+  const from = p.get("From") ?? "";
+  if ((await d.pin.status(from)) !== "ok") {
+    d.log.info(`ivr: locked-out call from ${maskCaller(from)}`);
     return goodbyeLocked(d);
   }
-  const child = await childName(d);
-  return twimlResponse(pinGather(d, `Hello! This is ${child}'s phone line. Please enter your four digit code.`));
+  return twimlResponse(pinGather(d, `Hello! This is ${line.child}'s phone line. Please enter your four digit code.`));
 }
 
 export async function handlePin(d: Deps, p: URLSearchParams): Promise<Response> {
-  const caller = p.get("From") ?? "";
-  const callSid = p.get("CallSid") ?? "";
+  const line = await readLine(d, p);
+  if (line instanceof Response) return line;
+  if (!line.caller) return twimlResponse(twiml(hangup()));
+  const from = p.get("From") ?? "";
   const digits = p.get("Digits") ?? "";
   if (!digits) {
-    if ((await d.pin.status(caller)) !== "ok") return goodbyeLocked(d);
+    if ((await d.pin.status(from)) !== "ok") return goodbyeLocked(d);
     return twimlResponse(pinGather(d, "Please enter your four digit code."));
   }
-  const result = await d.pin.check(caller, digits);
-  if (result === "ok") {
-    await d.repo.markCallAuthed(callSid, caller, iso(d.now()));
-    return twimlResponse(menuTwiml(d, await childName(d), "Hi Grandma-La! Welcome."));
-  }
+  const result = await d.pin.check(from, digits);
+  if (result === "ok") return welcome(d, p, line, line.caller);
   if (result === "retry") {
     return twimlResponse(pinGather(d, "Hmm, that code didn't work. Please try again."));
   }
@@ -96,18 +168,28 @@ export async function handlePin(d: Deps, p: URLSearchParams): Promise<Response> 
   );
 }
 
-async function requireAuthed(d: Deps, p: URLSearchParams): Promise<boolean> {
+/** The call, if it was let in: a listed caller, and the right PIN when that is on. */
+async function authedCall(d: Deps, p: URLSearchParams): Promise<CallRow | null> {
   const notBefore = iso(new Date(d.now().getTime() - CALL_AUTH_TTL_MS));
-  return d.repo.isCallAuthed(p.get("CallSid") ?? "", notBefore);
+  return d.repo.authedCall(p.get("CallSid") ?? "", notBefore);
+}
+
+/** For the steps after the greeting: the line, or a hangup unless the call was let in and its caller is still listed. */
+async function requireListed(d: Deps, p: URLSearchParams): Promise<Line | Response> {
+  const line = await readLine(d, p);
+  if (line instanceof Response) return line;
+  if (line.caller && (await authedCall(d, p))) return line;
+  d.log.warn("ivr: request from a call that was not let in, or whose caller was removed");
+  return twimlResponse(twiml(hangup()));
 }
 
 export async function handleMenu(d: Deps, p: URLSearchParams, url: URL): Promise<Response> {
   const v = d.settings.voice;
-  if (!(await requireAuthed(d, p))) {
-    d.log.warn("ivr: menu request from a call that did not enter the PIN");
-    return twimlResponse(twiml(hangup()));
-  }
-  const child = await childName(d);
+  const line = await requireListed(d, p);
+  if (line instanceof Response) return line;
+  // No menu for anyone else, whatever they press.
+  if (!line.isReplyContact) return twimlResponse(recordTwiml(d, line));
+  const { child } = line;
   const digit = p.get("Digits") ?? "";
   if (digit === "1") {
     const msg = await d.repo.latestPublishedChildMessage();
@@ -128,44 +210,35 @@ export async function handleMenu(d: Deps, p: URLSearchParams, url: URL): Promise
       ),
     );
   }
-  if (digit === "2") {
-    return twimlResponse(
-      twiml(
-        say(`After the beep, say your message for ${child}. Press the pound key when you're done.`, v),
-        record({
-          maxLength: MAX_RECORD_S,
-          finishOnKey: "#",
-          playBeep: true,
-          timeout: 10,
-          action: "/twilio/recorded",
-          method: "POST",
-          recordingStatusCallback: `${base(d)}/twilio/recording-status`,
-          recordingStatusCallbackMethod: "POST",
-          recordingStatusCallbackEvent: "completed",
-        }),
-        say("I didn't hear anything.", v),
-        redirect("/twilio/menu"),
-      ),
-    );
-  }
+  if (digit === "2") return twimlResponse(recordTwiml(d, line));
   const again = url.searchParams.get("again") === "1" && !digit;
   return twimlResponse(menuTwiml(d, child, digit ? "Sorry, I didn't get that." : undefined, again));
 }
 
 export async function handleRecorded(d: Deps, p: URLSearchParams): Promise<Response> {
   const v = d.settings.voice;
-  if (!(await requireAuthed(d, p))) return twimlResponse(twiml(hangup()));
-  const child = await childName(d);
+  const line = await requireListed(d, p);
+  if (line instanceof Response) return line;
+  const { child } = line;
   const dur = Number(p.get("RecordingDuration") ?? "0");
   if (!(dur > 0)) {
-    return twimlResponse(menuTwiml(d, child, "I didn't hear anything."));
+    return twimlResponse(
+      line.isReplyContact
+        ? menuTwiml(d, child, "I didn't hear anything.")
+        : twiml(say(HEARD_NOTHING_GOODBYE, v), hangup()),
+    );
   }
   return twimlResponse(
     twiml(say(`Thank you! ${child} will hear your message soon. Goodbye!`, v), hangup()),
   );
 }
 
-/** recordingStatusCallback: queue the ingest, then try it right away. */
+/**
+ * recordingStatusCallback: queue the ingest, then try it right away. It has no
+ * From, so the caller comes from the call as it was let in. The list is not
+ * checked again: <Record> is only sent to a listed caller, and the one message
+ * it takes is kept under their id even if they are removed meanwhile.
+ */
 export async function handleRecordingStatus(d: Deps, p: URLSearchParams): Promise<Response> {
   const sid = p.get("RecordingSid") ?? "";
   const url = p.get("RecordingUrl") ?? "";
@@ -174,7 +247,7 @@ export async function handleRecordingStatus(d: Deps, p: URLSearchParams): Promis
     return new Response("ignored", { status: 200 });
   }
   const now = d.now();
-  const authed = await requireAuthed(d, p);
+  const call = await authedCall(d, p);
   const dur = Number(p.get("RecordingDuration") ?? "");
   await d.repo.insertIngest(
     {
@@ -184,8 +257,11 @@ export async function handleRecordingStatus(d: Deps, p: URLSearchParams): Promis
       duration_s: Number.isFinite(dur) ? dur : null,
       // The callback comes when the recording ends; it started `dur` seconds earlier.
       recorded_at: iso(new Date(now.getTime() - (Number.isFinite(dur) ? dur * 1000 : 0))),
-      // A recording from a call that never entered the PIN is only deleted.
-      status: authed ? "pending" : "rejected",
+      // A recording from a call that was not let in is only deleted.
+      status: call ? "pending" : "rejected",
+      caller_id: call?.caller_id ?? null,
+      caller: call?.caller ?? null,
+      caller_name: call?.caller_name ?? null,
     },
     iso(now),
   );

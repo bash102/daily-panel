@@ -43,8 +43,14 @@ function isCaller(listed: string, from: string): boolean {
   return sameNumber(a, b); // false when there are no digits
 }
 
+/** No number at all ("", "anonymous"), or one that stands for a hidden caller. */
+export function isHidden(from: string): boolean {
+  const digits = from.replace(/\D/g, "");
+  return !digits || HIDDEN_NUMBERS.has("+" + digits);
+}
+
 export function findCaller(line: PhoneLine, from: string): Caller | null {
-  if (HIDDEN_NUMBERS.has("+" + from.replace(/\D/g, ""))) return null;
+  if (isHidden(from)) return null;
   return line.callers.find((c) => isCaller(c.number, from)) ?? null;
 }
 
