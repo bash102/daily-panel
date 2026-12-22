@@ -29,6 +29,14 @@ REC_CAP_MAX_S = 300.0  # SPEC 2.2 / 8: max 5 min
 APPROVAL_PERIOD_DAYS = 30  # SPEC 7.1: first month needs parent approval
 DEFAULT_CHILD_NAME = "Zozo"
 CHILD_NAME_MAX = 30  # characters; the cloud worker has the same rules (control.ts)
+# Personalization lists (SPEC 7.1): most entries, and most characters in each.
+MAX_CAREGIVERS = 6
+MAX_COMFORT_THINGS = 6
+MAX_PLACES = 8
+CAREGIVER_MAX = 30
+COMFORT_NAME_MAX = 30
+COMFORT_WHAT_MAX = 60
+PLACE_MAX = 40
 
 
 class SettingsError(ValueError):
@@ -56,6 +64,12 @@ class Location:
     name: str
     lat: float
     lon: float
+
+
+@dataclass(frozen=True)
+class ComfortThing:
+    name: str
+    what: str  # a few words saying what it is; may be empty
 
 
 _HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -132,15 +146,76 @@ def _parse_location(v: Any) -> Location | None:
     return Location(name.strip(), lat, lon)
 
 
-def _parse_child_name(v: Any) -> str:
+def _ident(v: Any) -> Any:
+    return v
+
+
+def _clean(v: str) -> str:
     # NFC and single spaces, so one name is spelled one way and counted as typed.
-    name = re.sub(" {2,}", " ", unicodedata.normalize("NFC", v).strip()) if isinstance(v, str) else ""
+    return re.sub(" {2,}", " ", unicodedata.normalize("NFC", v).strip())
+
+
+def _has_control_chars(s: str) -> bool:
+    # Control characters, line/paragraph separators, lone surrogates.
+    return any(unicodedata.category(c) in ("Cc", "Zl", "Zp", "Cs") for c in s)
+
+
+def _parse_child_name(v: Any) -> str:
+    name = _clean(v) if isinstance(v, str) else ""
     if not 1 <= len(name) <= CHILD_NAME_MAX:
         raise SettingsError(f"must be 1..{CHILD_NAME_MAX} characters")
-    # Control characters, line/paragraph separators, lone surrogates.
-    if any(unicodedata.category(c) in ("Cc", "Zl", "Zp", "Cs") for c in name):
+    if _has_control_chars(name):
         raise SettingsError("must not contain control characters or line breaks")
     return name
+
+
+def _parse_phrase(v: Any, name: str, lo: int, hi: int) -> str:
+    """A short piece of parent text that goes into prompts and HTML; `name` says
+    which entry it is in the error."""
+    if not isinstance(v, str):
+        raise SettingsError(f"{name}: must be text")
+    text = _clean(v)
+    if not lo <= len(text) <= hi:
+        raise SettingsError(f"{name}: use {f'{lo} to' if lo else 'at most'} {hi} characters")
+    if _has_control_chars(text):
+        raise SettingsError(f"{name}: no line breaks or control characters")
+    if any(c in "<>{}" for c in text) or "http" in text.casefold():
+        raise SettingsError(f"{name}: no < > {{ }} or web addresses")
+    return text
+
+
+def _parse_list(limit: int, entry: Callable[[Any, str], Any], key: Callable[[Any], str]):
+    """A list of at most `limit` entries. `entry` parses one (None drops it);
+    entries whose `key` differs only in case are duplicates and the first wins."""
+
+    def parse(v: Any) -> tuple:
+        if not isinstance(v, (list, tuple)):
+            raise SettingsError("must be a list")
+        kept: dict[str, Any] = {}
+        for i, raw in enumerate(v, 1):
+            item = entry(raw, f"entry {i}")
+            if item is not None:
+                kept.setdefault(key(item).casefold(), item)
+        if len(kept) > limit:
+            raise SettingsError(f"at most {limit} entries")
+        return tuple(kept.values())
+
+    return parse
+
+
+def _phrases(limit: int, hi: int):
+    return _parse_list(limit, lambda v, name: _parse_phrase(v, name, 0, hi) or None, _ident)
+
+
+def _parse_comfort_thing(v: Any, name: str) -> ComfortThing:
+    if isinstance(v, ComfortThing):
+        v = {"name": v.name, "what": v.what}
+    if not isinstance(v, dict):
+        raise SettingsError(f"{name}: needs a name")
+    return ComfortThing(
+        _parse_phrase(v.get("name", ""), f"{name} name", 1, COMFORT_NAME_MAX),
+        _parse_phrase(v.get("what", ""), f"{name} description", 0, COMFORT_WHAT_MAX),
+    )
 
 
 def _parse_date(v: Any) -> date | None:
@@ -175,8 +250,6 @@ class _Spec:
     dump: Callable[[Any], Any]  # typed -> JSON-able
 
 
-_ident = lambda v: v  # noqa: E731
-
 SPECS: dict[str, _Spec] = {
     "quiet_hours": _Spec(
         QuietHours(time(19, 0), time(7, 0)),
@@ -198,6 +271,13 @@ SPECS: dict[str, _Spec] = {
         None, _parse_date, lambda d: None if d is None else d.isoformat()
     ),
     "child_name": _Spec(DEFAULT_CHILD_NAME, _parse_child_name, _ident),
+    "caregivers": _Spec((), _phrases(MAX_CAREGIVERS, CAREGIVER_MAX), list),
+    "comfort_things": _Spec(
+        (),
+        _parse_list(MAX_COMFORT_THINGS, _parse_comfort_thing, lambda t: t.name),
+        lambda ts: [{"name": t.name, "what": t.what} for t in ts],
+    ),
+    "places": _Spec((), _phrases(MAX_PLACES, PLACE_MAX), list),
 }
 
 
@@ -285,6 +365,16 @@ class Settings:
     )
     child_name: str = property(  # type: ignore[assignment]
         lambda self: self.get("child_name"), lambda self, v: self.set("child_name", v)
+    )
+
+    caregivers: tuple[str, ...] = property(  # type: ignore[assignment]
+        lambda self: self.get("caregivers"), lambda self, v: self.set("caregivers", v)
+    )
+    comfort_things: tuple[ComfortThing, ...] = property(  # type: ignore[assignment]
+        lambda self: self.get("comfort_things"), lambda self, v: self.set("comfort_things", v)
+    )
+    places: tuple[str, ...] = property(  # type: ignore[assignment]
+        lambda self: self.get("places"), lambda self, v: self.set("places", v)
     )
 
     @property

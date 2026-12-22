@@ -7,7 +7,8 @@ from .db import SCHEMA_VERSION, StoreError
 from .events import MOOD_LABELS, Event, EventLog, EventType
 from .outbox import Outbox, OutboxItem, OutboxStats
 from .recordings import Recording, RecordingSlots, RecStatus, Slot
-from .settings import PRINT_ROTATION, Location, QuietHours, Settings, SettingsError
+from .settings import (PRINT_ROTATION, ComfortThing, Location, QuietHours, Settings,
+                       SettingsError)
 from .store import Store
 
 __all__ = [
@@ -17,6 +18,6 @@ __all__ = [
     "MOOD_LABELS", "Event", "EventLog", "EventType",
     "Outbox", "OutboxItem", "OutboxStats",
     "Recording", "RecordingSlots", "RecStatus", "Slot",
-    "PRINT_ROTATION", "Location", "QuietHours", "Settings", "SettingsError",
+    "PRINT_ROTATION", "ComfortThing", "Location", "QuietHours", "Settings", "SettingsError",
     "Store",
 ]
