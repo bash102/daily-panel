@@ -16,16 +16,19 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from typing import Any, Callable
 
-from ..phone_line import normalize_number
+from ..phone_line import DEFAULT_ID, effective, normalize_number
 from ..store import (
     PRINT_ROTATION,
+    RECORD_MESSAGE,
     Approval,
+    BoxRequest,
     ContentItem,
     Event,
     EventType,
     Kind,
     Recording,
     RecStatus,
+    RequestStatus,
     Safety,
     Slot,
     Store,
@@ -204,6 +207,74 @@ def review_info(store: Store, rec: Recording | None) -> ReviewInfo | None:
     return ReviewInfo(rec, ends, (ends - now).total_seconds(), bool(quiet))
 
 
+# -- the callers' messages ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CallerMessage:
+    rec: Recording
+    name: str
+    state: str  # plays | no_sound | replaced | withheld | removed
+
+
+def caller_messages(store: Store) -> list[CallerMessage]:
+    """Each listed caller's current message, newest first."""
+    line = effective(store.settings.phone_line)
+    recs = [rec for rec, _ in store.recordings.caller_messages(line)]
+    return list(describe_messages(store, recs).values())
+
+
+def describe_messages(store: Store, recs: list[Recording]) -> dict[str, CallerMessage]:
+    """Who left each caller message in `recs` and whether the red button plays
+    it, by recording id. The child's own recordings are left out."""
+    line = effective(store.settings.phone_line)
+    current = {rec.id: caller for rec, caller in store.recordings.caller_messages(line)}
+    out = {}
+    for rec in recs:
+        if rec.slot is not Slot.ALLOWED_CALLERS:
+            continue
+        # Messages from before the caller list count as the reply contact's.
+        old = rec.caller_id in (None, DEFAULT_ID)
+        caller = current.get(rec.id) or line.caller(line.reply_contact if old else rec.caller_id)
+        if rec.status is RecStatus.WITHHELD:
+            state = "withheld"
+        elif rec.id in current:
+            state = "plays" if _has_sound(store, rec) else "no_sound"
+        elif rec.status is RecStatus.LIVE and caller is None and not old:
+            state = "removed"
+        else:
+            state = "replaced"
+        name = caller.name if caller else (
+            rec.meta.get("caller_name") or ("Grandma-La" if old else "Someone not on the list"))
+        out[rec.id] = CallerMessage(rec, name, state)
+    return out
+
+
+def _has_sound(store: Store, rec: Recording) -> bool:
+    """The box and its red light skip a message whose file is missing."""
+    try:
+        return store.media_path(rec.media).is_file()
+    except Exception:
+        return False
+
+
+def reply_name(store: Store) -> str | None:
+    """Who hears the child's messages, if anyone."""
+    line = effective(store.settings.phone_line)
+    contact = line.caller(line.reply_contact)
+    return contact.name if contact else None
+
+
+def record_request(store: Store) -> tuple[BoxRequest | None, bool]:
+    """The last request to record a message, if it was made today (box day),
+    and whether the box may still act on it."""
+    req, now = store.requests.latest(RECORD_MESSAGE), store.now()
+    waiting = req is not None and req.status is RequestStatus.PENDING and not req.stale(now)
+    if req is not None and not waiting and store.box_day(req.created_at) != store.box_day(now):
+        req = None
+    return req, waiting
+
+
 # -- sync status ------------------------------------------------------------------
 
 SYNC_STALE_S = 10 * 60
@@ -282,8 +353,8 @@ class Home:
     pending_approvals: int | None = None
     snapshot: Any = None
     rotation: tuple[str, ...] = PRINT_ROTATION
-    caller_unheard: bool | None = None
-    caller_live: Recording | None = None
+    caller_messages: list[CallerMessage] | None = None
+    reply_name: str | None = None
     child_review: ReviewInfo | None = None
     outbox: Any = None
     sync: SyncInfo | None = None
@@ -313,9 +384,8 @@ def home(store: Store) -> Home:
     h.content = safe(content_rows, [], "today's content")
     h.pending_approvals = safe(lambda: len(pending_approvals(store)), None, "approvals")
     h.snapshot = safe(store.daily.snapshot, None, "daily state")
-    h.caller_unheard = safe(lambda: store.recordings.has_unheard(Slot.ALLOWED_CALLERS), None,
-                             "caller")
-    h.caller_live = safe(lambda: store.recordings.live(Slot.ALLOWED_CALLERS), None, "caller")
+    h.caller_messages = safe(lambda: caller_messages(store), None, "caller messages")
+    h.reply_name = safe(lambda: reply_name(store), None, "phone line")
     h.child_review = safe(lambda: review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
                          "child message")
     h.outbox = safe(store.outbox.stats, None, "outbox")

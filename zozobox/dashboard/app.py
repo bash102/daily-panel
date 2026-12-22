@@ -31,7 +31,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from ..phone_line import (
     MAX_CALLERS, Caller, PhoneLine, dump_phone_line, effective, new_caller_id, parse_phone_line,
 )
-from ..store import RecStatus, Slot, Store, StoreError
+from ..store import RECORD_MESSAGE, RecStatus, Slot, Store, StoreError
 from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
 from ..sync.client import enqueue_withhold
 from . import queries as Q
@@ -570,7 +570,11 @@ def create_app(
             kind = "story"
         d = Q.parse_day(day)
         items = Q.safe(lambda: Q.archive(store, kind, d, cfg.archive_page_size), [], "archive")
+        callers = {}
+        if kind == "recordings":
+            callers = Q.safe(lambda: Q.describe_messages(store, items), {}, "caller names")
         return render(request, "archive.html", active="/archive", title="Archive", kind=kind,
+                      callers=callers,
                       kinds=Q.ARCHIVE_KINDS, content_kinds=Q.CONTENT_KINDS,
                       day=d.isoformat() if d else "", items=items)
 
@@ -620,12 +624,22 @@ def create_app(
     def recordings(request: Request, _s: Session = Depends(authed)):
         child = Q.safe(lambda: Q.review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
                        "child message")
-        caller = Q.safe(lambda: store.recordings.live(Slot.ALLOWED_CALLERS), None,
-                        "caller message")
+        messages = Q.safe(lambda: Q.caller_messages(store), None, "caller messages")
         history = Q.safe(lambda: store.recordings.history(limit=200), [], "recording history")
+        asked, waiting = Q.safe(lambda: Q.record_request(store), (None, False), "record request")
         return render(request, "recordings.html", active="/recordings", title="Recordings",
-                      child=child, caller=caller, history=history,
+                      child=child, messages=messages, history=history,
+                      callers=Q.safe(lambda: Q.describe_messages(store, history), {},
+                                     "caller names"),
+                      reply=Q.safe(lambda: Q.reply_name(store), "", "phone line"),  # None: nobody
+                      asked=asked, waiting=waiting,
+                      quiet=Q.safe(store.is_quiet, False, "quiet hours"),
                       withholds=Q.safe(lambda: Q.withhold_status(store), None, "withholds"))
+
+    @app.post("/recordings/request")
+    def request_recording(_s: Session = Depends(authed_csrf)):
+        store.requests.add(RECORD_MESSAGE)
+        return redirect("/recordings")
 
     @app.post("/recordings/{rec_id}/withhold")
     def withhold(request: Request, rec_id: str, _s: Session = Depends(authed_csrf)):

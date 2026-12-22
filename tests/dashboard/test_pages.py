@@ -15,7 +15,7 @@ from zozobox.dashboard import create_app
 from zozobox.dashboard.queries import withhold_status
 from zozobox.dashboard.templates import CSS, JS
 from zozobox.phone_line import Caller, PhoneLine
-from zozobox.store import RecStatus, Slot
+from zozobox.store import RECORD_MESSAGE, RecStatus, RequestStatus, Slot
 from zozobox.store.settings import ComfortThing
 
 
@@ -157,6 +157,15 @@ def test_purge_recording(dash, client, items):
     assert dash.store.recordings.find(gid) is None
     assert client.post("/archive/purge", {"target": "event", "item_id": "1",
                                           "confirm": "PURGE"}).status_code == 404
+
+
+def test_archive_shows_what_a_phrase_says(dash, client):
+    add = dash.store.content.add
+    add("phrase", meta={"key": "message_from_0123456789", "text": "A message from <Ben>!"})
+    add("phrase", meta={"key": "no_text_yet"})
+    t = client.get("/archive?kind=phrase").text
+    assert "A message from &lt;Ben&gt;!" in t and "message_from_" not in t
+    assert "no_text_yet" in t
 
 
 # -- recordings ---------------------------------------------------------------------------
@@ -1329,3 +1338,227 @@ def test_settings_page_survives_an_unreadable_call_log(dash, client, monkeypatch
     monkeypatch.setattr(dash.store.events, "query", boom)
     r = client.get("/settings")
     assert r.status_code == 200 and "Unavailable." in r.text
+
+
+# -- the callers' messages -------------------------------------------------------------------
+
+BEN = Caller("ben1", "Ben", "+15553456789")
+PLAYS = "plays on the red button"
+REPLACED = "replaced by a newer one from the same caller"
+REMOVED = "from someone no longer on the list, so it doesn't play"
+NO_SOUND = "can't play: its sound file is missing"
+
+
+def _message(dash, rec_id, caller_id, stored=None, *, sound=True, **ago):
+    rel = f"recordings/allowed_callers/{rec_id}.wav"
+    if sound:
+        dash.media(rel, b"RIFF")
+    return dash.store.recordings.put(
+        Slot.ALLOWED_CALLERS, rel, rec_id=rec_id, caller_id=caller_id,
+        created_at=dash.clock() - timedelta(**ago), meta={"caller_name": stored})
+
+
+def _text(fragment):
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
+
+
+def _history(client):
+    """(who, status) of each row in the history, newest first."""
+    t = client.get("/recordings").text
+    rows = re.findall(r"<tr>(<td>.*?)</tr>", t[t.index("<h2>History"):], re.S)
+    cells = [re.findall(r"<td>(.*?)</td>", row, re.S) for row in rows]
+    return [(_text(c[1]), _text(c[2])) for c in cells]
+
+
+def _home_messages(client):
+    t = client.get("/").text
+    card = t[t.index("<h2>Messages"):]
+    return [_text(p) for p in re.findall(r"<p[^>]*>(.*?)</p>", card[:card.index("</div>")], re.S)]
+
+
+def test_messages_show_who_left_them_and_which_ones_play(dash, client):
+    _save_line(dash, AVA, BEN, reply="ben1")
+    _message(dash, "ava_old", "ava1", "Ava's mom", hours=5)
+    _message(dash, "ava_new", "ava1", "Old name", hours=1)
+    _message(dash, "ben_held", "ben1", "Ben", hours=2)
+    dash.store.recordings.withhold("ben_held")
+    _message(dash, "cleo", "cleo1", "Cleo", hours=3)
+    _message(dash, "nameless", "gone1", hours=4)
+    assert _history(client) == [
+        ("Ava's mom", PLAYS), ("Ben", "withheld"), ("Cleo", REMOVED),
+        ("Someone not on the list", REMOVED), ("Ava's mom", REPLACED)]
+    t = client.get("/recordings").text
+    section = t[t.index("<h2>Messages for Zozo"):t.index("<h2>History")]
+    assert "Ava&#39;s mom" in section and "Cleo" not in section
+    assert "/recordings/ava_new/withhold" in section and "ava_old" not in section
+
+
+def test_old_messages_belong_to_the_reply_contact_or_grandma_la(dash, client):
+    """Like the box, which announces them that way."""
+    _message(dash, "old", None, hours=2)
+    assert _history(client) == [("Grandma-La", PLAYS)]
+    _save_line(dash, AVA, BEN)
+    assert _history(client) == [("Grandma-La", PLAYS)]
+    _save_line(dash, AVA, BEN, reply="ben1")
+    assert _history(client) == [("Ben", PLAYS)]
+    _message(dash, "ben_new", "ben1", "Ben", hours=1)
+    assert _history(client) == [("Ben", PLAYS), ("Ben", REPLACED)]
+
+
+def test_home_covers_every_callers_message(dash, client):
+    assert "No messages for Zozo." in _home_messages(client)
+    _save_line(dash, AVA, BEN)
+    _message(dash, "ava", "ava1", hours=2)
+    _message(dash, "ben", "ben1", hours=1)
+    _message(dash, "cleo", "cleo1", "Cleo")
+    dash.store.recordings.mark_heard("ben")
+    lines = _home_messages(client)
+    assert lines[:2] == ["Ben: heard", "Ava's mom: new, not heard yet"]
+    assert not any("Cleo" in line for line in lines)
+
+
+def test_message_without_its_sound_is_not_called_new(dash, client):
+    """The red light ignores it too."""
+    _save_line(dash, AVA)
+    _message(dash, "ava", "ava1", sound=False)
+    assert _history(client) == [("Ava's mom", NO_SOUND)]
+    assert _home_messages(client)[0] == f"Ava's mom: {NO_SOUND}"
+
+
+def test_archive_shows_the_callers_names(dash, client):
+    _save_line(dash, AVA)
+    _message(dash, "ava", "ava1")
+    _message(dash, "cleo", "cleo1", "Cleo")
+    t = html.unescape(client.get("/archive?kind=recordings").text)
+    assert "<b>Ava's mom</b>" in t and "<b>Cleo</b>" in t and "Grandma-La" not in t
+    assert PLAYS in t and REMOVED in t
+
+
+def test_message_names_are_escaped_and_numbers_stay_hidden(dash, client):
+    _save_line(dash, Caller("q1", '"Q" & co', "+15553456789"), reply="q1")
+    _message(dash, "q", "q1")
+    _message(dash, "gone", "gone1", "<i>Z")
+    dash.populate()
+    for page in ("/", "/recordings", "/archive?kind=recordings"):
+        t = client.get(page).text
+        assert "&#34;Q&#34; &amp; co" in t and "<i>" not in t, page
+        assert page == "/" or "&lt;i&gt;Z" in t
+        assert "5553456789" not in t and "q1" not in t and "gone1" not in t, page
+
+
+def test_childs_message_names_who_hears_it(dash, client, items):
+    dash.store.recordings.mark_published(items["child"].id)
+    _save_line(dash, BEN, reply="ben1")
+    assert "Published to Ben's line" in client.get("/recordings").text
+    assert "published to Ben" in client.get("/").text
+    _save_line(dash, BEN)
+    for page in ("/recordings", "/"):
+        t = client.get(page).text
+        assert "ublished" in t and "ublished to" not in t and "None" not in t, page
+
+
+def test_unreadable_messages_are_not_reported_as_none(dash, client, monkeypatch):
+    def boom(line):
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr(dash.store.recordings, "caller_messages", boom)
+    for page in ("/", "/recordings"):
+        r = client.get(page)
+        assert r.status_code == 200 and "Messages unavailable." in r.text, page
+        assert "No messages for" not in r.text, page
+
+
+# -- asking the box to record a message --------------------------------------------------------
+
+REQUEST = "/recordings/request"
+BUTTON = f'action="{REQUEST}"'
+WAITING = "Asked at 10:00. Waiting for the box to start. Reload this page to check."
+MISSED = "The box didn't pick up the request from 10:00. You can ask again."
+QUIET_NOTE = "It's quiet hours, so the box won't record now."
+
+
+def _recordings(client):
+    return html.unescape(client.get("/recordings").text)
+
+
+def test_record_button_adds_one_request(dash, client):
+    _save_line(dash, AVA, BEN, reply="ben1")
+    t = _recordings(client)
+    assert BUTTON in t and "Record a message for Ben" in t and "10:00" not in t
+    assert BUTTON not in client.get("/").text
+    r = client.post(REQUEST, page="/recordings")
+    assert r.status_code == 303 and r.headers["location"] == "/recordings"
+    first = dash.store.requests.pending(RECORD_MESSAGE)
+    t = _recordings(client)
+    assert WAITING in t and BUTTON not in t
+    client.post(REQUEST)
+    assert dash.store.requests.latest(RECORD_MESSAGE) == first
+
+
+def test_record_request_never_redirects_elsewhere(client):
+    r = client.post(REQUEST, {"next": "https://evil.example/"},
+                    headers={"referer": "http://testserver//evil.example"})
+    assert r.headers["location"] == "/recordings"
+
+
+def test_record_request_needs_login_and_csrf(dash, client):
+    assert client.post(REQUEST, token="wrong").status_code == 403
+    r = dash.client().post(REQUEST, page="/login")
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
+    assert dash.store.requests.latest(RECORD_MESSAGE) is None
+
+
+def test_record_button_needs_someone_to_hear_it(dash, client):
+    assert "Record a message for Grandma-La" in _recordings(client)  # no list yet
+    _save_line(dash, AVA)
+    t = _recordings(client)
+    assert BUTTON not in t and "Record a message for" not in t
+    assert "Nobody is chosen to hear Zozo's messages." in t
+    assert '<a href="/settings">Choose someone in Settings</a>' in t
+
+
+@pytest.mark.parametrize("status,shown", [
+    (RequestStatus.STARTED, "The box started at 10:01. If Zozo left a message, it's on this page."),
+    (RequestStatus.DROPPED_STALE, "The box couldn't start the recording you asked for at 10:00. "
+                                  "It may have been busy or restarted. You can ask again."),
+    (RequestStatus.DROPPED_QUIET, "The request from 10:00 was dropped because of quiet hours."),
+    (RequestStatus.DROPPED_NO_CONTACT, "The request from 10:00 was dropped because nobody was "
+                                       "chosen to hear Zozo's messages."),
+])
+def test_record_request_outcome(dash, client, status, shown):
+    req = dash.store.requests.add(RECORD_MESSAGE)
+    dash.clock.advance(minutes=1)
+    dash.store.requests.finish(req.id, status)
+    t = _recordings(client)
+    assert shown in t and BUTTON in t and "Waiting for the box" not in t
+    dash.store.settings.timezone = "America/Chicago"
+    assert shown.replace("10:0", "09:0") in _recordings(client)
+    dash.clock.advance(days=1)
+    assert "The box" not in _recordings(client) and "request from" not in _recordings(client)
+
+
+def test_request_the_box_never_picked_up(dash, client):
+    dash.store.requests.add(RECORD_MESSAGE)
+    dash.clock.advance(minutes=5)
+    assert WAITING in _recordings(client)
+    dash.clock.advance(seconds=1)
+    t = _recordings(client)
+    assert MISSED in t and WAITING not in t and BUTTON in t
+    client.post(REQUEST)
+    t = _recordings(client)
+    assert "Asked at 10:05" in t and MISSED not in t and BUTTON not in t
+
+
+def test_waiting_request_shows_across_the_start_of_the_day(dash, client):
+    dash.clock.set_local(2026, 3, 11, 5, 58)  # the box day starts at 06:00
+    dash.store.requests.add(RECORD_MESSAGE)
+    dash.clock.advance(minutes=3)
+    t = _recordings(client)
+    assert "Asked at 05:58" in t and BUTTON not in t
+
+
+def test_quiet_hours_are_mentioned_by_the_button(dash, client):
+    assert QUIET_NOTE not in _recordings(client)
+    dash.clock.set_local(2026, 3, 10, 19, 30)
+    t = _recordings(client)
+    assert QUIET_NOTE in t and BUTTON in t
