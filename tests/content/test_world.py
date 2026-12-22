@@ -177,3 +177,27 @@ def test_no_name_survives_a_replacement(store, things, subject, thing, names):
     store.settings.comfort_things = [ComfortThing(*t) for t in things]
     out = image_subject(subject, thing, store.settings)
     assert not [n for n in names if n in out], out
+
+
+@pytest.mark.parametrize("caregivers, things, subject, thing, expected", [
+    # a lowercase name inside its own description is an everyday word and stays
+    ([], [("blanket", "a soft blue blanket")], "a blanket on a chair", "", "a blanket on a chair"),
+    ([], [("blanket", "a soft blue blanket")], "a cat", "blanket", "a soft blue blanket"),
+    (["Mama"], [("blanket", "a soft blue blanket")], "Mama's blanket", "",
+     "a friendly grown-up's blanket"),
+    (["nana"], [("quilt", "a quilt nana made")], "nana and a quilt", "",
+     "a friendly grown-up and a quilt"),
+    (["nana"], [("quilt", "a quilt nana made")], "a bed", "quilt",
+     "a quilt a friendly grown-up made"),
+    # every other name is still private
+    ([], [("Bunny", "Bunny is a gray rabbit")], "Bunny on a bed", "",
+     "a soft toy is a gray rabbit on a bed"),
+    ([], [("Bunny", "Bunny is a gray rabbit")], "a bed", "Bunny", "a soft toy is a gray rabbit"),
+    ([], [("lovey", "")], "lovey on a chair", "", "a soft toy on a chair"),
+    ([], [("lovey", "a cloverlovey cloth")], "lovey", "", "a cloverlovey cloth"),
+    (["nana"], [("nana", "a nana doll")], "nana on a bed", "", "a friendly grown-up on a bed"),
+])
+def test_everyday_words_stay_and_names_go(store, caregivers, things, subject, thing, expected):
+    store.settings.caregivers = caregivers
+    store.settings.comfort_things = [ComfortThing(*t) for t in things]
+    assert image_subject(subject, thing, store.settings) == expected
