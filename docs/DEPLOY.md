@@ -255,7 +255,7 @@ Weather, letter words and the fixed phrases never use the lists.
        --source https://freesound.org/s/12345/ --license CC0 --author someone
    ```
    Imported clips go to the directory the engine plays from (`[app].soundboard_dir` in `box.toml`, default `~/.local/share/zozobox/soundboard`) and need no approval: you chose and listened to them. Clips longer than 20 s are refused (`--max-s` changes that). The engine picks up new files on the next press.
-4. To remove an imported clip, delete its file from `soundboard/imported/`. To remove a starter clip, reject it on the dashboard: on **Approvals** while it waits, later on its page in the **Archive**. `bootstrap` makes a purged clip again, but not a rejected one.
+4. To remove an imported clip, delete its file from `soundboard/imported/`. To remove a starter clip, reject it on the dashboard: on **Approvals** while it waits, later on its page in the **Archive**. `bootstrap` makes a purged clip again, but not a rejected one. `bootstrap --force-soundboard` makes every starter clip again.
 
 ### Fallback phrases (optional)
 

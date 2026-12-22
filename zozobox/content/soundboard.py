@@ -72,7 +72,7 @@ def _items(store, key: str) -> list:
 def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str]:
     """TTS every starter clip that has no usable take yet (all of them with
     `force`). A usable take is a servable item, or one still waiting for
-    approval, whose audio file exists. A clip whose newest take the parent
+    approval, whose audio file exists. A clip whose takes were all
     rejected is not made again without `force`. Returns slug -> generated | skipped |
     capped | failed. Spend is logged like any other TTS call (purpose
     `soundboard_tts`)."""
@@ -83,7 +83,7 @@ def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str
             items = _items(store, slug)
             usable = [it for it in items if it.approval.value in ("pending", "approved", "auto")
                       and "audio" in it.media and store.media_exists(it.media["audio"])]
-            rejected = bool(items) and items[0].approval.value == "rejected"
+            rejected = items and all(it.approval.value == "rejected" for it in items)
             if (usable or rejected) and not force:
                 out[slug] = "skipped"
                 continue

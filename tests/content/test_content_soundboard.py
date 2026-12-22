@@ -70,9 +70,11 @@ def test_a_rejected_clip_is_not_made_again(store, clients, clock, media):
     made = len(media.tts_texts)
     assert set(bootstrap_soundboard(p).values()) == {"skipped"}
     assert len(media.tts_texts) == made
-    # Asked for again, it is a normal clip: made again when its file is lost.
     assert bootstrap_soundboard(p, force=True)["cow"] == "generated"
+    store.content.approve(cow().id)
     store.media_path(cow().media["audio"]).unlink()
+    assert bootstrap_soundboard(p, force=True)["cow"] == "generated"
+    store.content.reject(cow().id)
     assert bootstrap_soundboard(p)["cow"] == "generated"
 
 
