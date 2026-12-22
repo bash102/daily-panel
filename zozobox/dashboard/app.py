@@ -3,8 +3,9 @@
     app = create_app(store, printer)          # tests: fastapi.testclient.TestClient(app)
     python -m zozobox.dashboard --data-dir ~/.local/share/zozobox --host 127.0.0.1 --port 8791
 
-It runs as its own process with its own Store connection. It never talks to
-the cloud: changes that the cloud must know about (withholding the child's
+It runs as its own process with its own Store connection. Its only call to an
+outside service is Suggest places, which asks Claude. It never talks to the
+box's cloud: changes that the cloud must know about (withholding the child's
 message) go into the store outbox as control records (docs/SYNC.md), and the
 sync client delivers them.
 """
@@ -20,10 +21,10 @@ import secrets
 import threading
 import time
 import zoneinfo
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 
 from ..store import RecStatus, Slot, Store, StoreError
@@ -41,6 +42,9 @@ from .auth import (
     new_session,
 )
 from .templates import CSS, JS, TEMPLATES
+
+if TYPE_CHECKING:
+    from ..content import ClaudeAPI
 
 log = logging.getLogger(__name__)
 
@@ -208,19 +212,32 @@ def _fmt_remaining(s: Any) -> str:
     return (f"{h} h " if h else "") + f"{m} min left"
 
 
+def _claude_from_env() -> "ClaudeAPI":
+    """The Claude client for Suggest places: a parent is waiting, so it gives up sooner
+    than the nightly job. Imported here so the dashboard starts without the AI packages."""
+    from ..content import Clients, ContentConfig
+
+    return Clients.from_env(
+        replace(ContentConfig.from_env(), api_timeout_s=60, api_max_retries=1)).claude
+
+
 def create_app(
     store: Store,
     printer: Any,
     *,
     config: DashboardConfig | None = None,
     clock: Callable[[], float] = time.time,
+    claude_factory: Callable[[], "ClaudeAPI"] | None = None,
 ) -> Any:
     """Build the dashboard app. `printer` implements zozobox.printer.Printer
     (print_image(img), raising PrinterError); `clock` returns Unix seconds and
     drives session expiry and login rate limiting (store times come from the
-    store's own clock)."""
+    store's own clock). `claude_factory` builds the client for Suggest places on
+    first use (default: from the environment)."""
     from fastapi import Depends, FastAPI, Form, Request
-    from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+    from fastapi.responses import (
+        FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response,
+    )
     from jinja2 import DictLoader, Environment, select_autoescape
 
     cfg = config or DashboardConfig()
@@ -231,6 +248,8 @@ def create_app(
     print_lock = threading.Lock()
     kdf_slots = threading.BoundedSemaphore(max(1, cfg.max_concurrent_kdf))
     zones_cache: list[str] = []
+    claude_lock = threading.Lock()
+    claude_cache: list["ClaudeAPI"] = []
 
     env = Environment(loader=DictLoader(TEMPLATES), autoescape=select_autoescape(default=True),
                       trim_blocks=True, lstrip_blocks=True)
@@ -707,6 +726,40 @@ def create_app(
         shown.update({k: v for k, v in form.items() if k in shown})
         return render_settings(request, shown, errors, 400)
 
+    def claude_client() -> "ClaudeAPI":
+        with claude_lock:
+            if not claude_cache:
+                claude_cache.append((claude_factory or _claude_from_env)())
+            return claude_cache[0]
+
+    @app.post("/settings/suggest-places")
+    def suggest_places_submit(_s: Session = Depends(authed_csrf), town: str = Form("")):
+        def error(status: int, message: str) -> JSONResponse:
+            return JSONResponse({"error": message}, status_code=status)
+
+        if not town.strip():
+            loc = store.settings.location
+            if loc is None:
+                return error(400, "Type the town's name first.")
+            town = loc.name
+        if len(town) > 100 or town.splitlines() != [town]:
+            return error(400, "Use a town name of at most 100 characters, on one line.")
+        try:
+            from ..content import SpendCapReached
+            from ..content.places import suggest_places
+
+            try:
+                places = suggest_places(store, claude_client(), town.strip())
+            except SpendCapReached:
+                return error(409, "This month's spending limit is reached.")
+            if places:
+                return {"places": places}
+            log.warning("dashboard: Claude suggested no usable places")
+        except Exception as e:  # ClaudeError, a missing key or a missing package
+            # Only the type: the message can hold the town or the key.
+            log.warning("dashboard: place suggestions failed: %s", type(e).__name__)
+        return error(502, "Couldn't get ideas right now. Try again later.")
+
     @app.post("/settings/password")
     def change_password(request: Request, _s: Session = Depends(authed_csrf),
                         current: str = Form(""), password: str = Form(""),
@@ -861,7 +914,7 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         if la is not None and lo is not None:
             raw["location"] = {"name": name, "lat": la, "lon": lo}
     # A page opened before these fields existed doesn't send them: keep the lists.
-    # Every line is passed on, so "entry 3" in an error is the third line.
+    # Every line is passed on, so the store's "entry 3" is the third line.
     for key in ("caregivers", "places"):
         if key in form:
             raw[key] = form[key].splitlines()
@@ -877,9 +930,7 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         try:
             values[key] = SPECS[key].parse(v)
         except (SettingsError, ValueError, TypeError) as e:
-            message = str(e)
-            if key == "comfort_things":
-                message = re.sub(r"^entry (\d+)",
-                                 lambda m: f"entry {comfort_lines[int(m[1]) - 1]}", message)
+            message = re.sub(r"^entry (\d+)", lambda m: "line " + (
+                str(comfort_lines[int(m[1]) - 1]) if key == "comfort_things" else m[1]), str(e))
             errors.append(f"{SETTINGS_LABELS.get(key, key)}: {message}")
     return values, errors

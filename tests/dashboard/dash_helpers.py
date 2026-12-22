@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
+from zozobox.content import FakeClaude
 from zozobox.dashboard import DashboardConfig, create_app
 from zozobox.printer import WIDTH_PX, FakePrinter
 from zozobox.store import Kind, Slot, Store
@@ -89,7 +90,14 @@ class Dash:
         self.store = Store(tmp / "data", clock=self.clock)
         self.printer = FakePrinter()
         self.config = DashboardConfig(scrypt_n=2**10)
-        self.app = create_app(self.store, self.printer, config=self.config, clock=self.clock.epoch)
+        self.claude = FakeClaude(lambda call: {"places": ["the duck pond", "the red train"]})
+        self.claude_built = 0
+        self.app = create_app(self.store, self.printer, config=self.config,
+                              clock=self.clock.epoch, claude_factory=self.make_claude)
+
+    def make_claude(self) -> FakeClaude:
+        self.claude_built += 1
+        return self.claude
 
     def client(self) -> Client:
         return Client(self.app)

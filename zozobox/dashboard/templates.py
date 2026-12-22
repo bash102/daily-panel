@@ -78,14 +78,36 @@ JS = r"""
   var locate=document.getElementById("use-location");
   if(locate)locate.addEventListener("click",function(){
     var msg=document.getElementById("use-location-msg");
-    function fail(){msg.textContent="Couldn't get your location. You can type it in instead.";}
-    msg.textContent="";
+    function done(text){locate.disabled=false;msg.textContent=text;}
+    function fail(){done("Couldn't get your location. You can type it in instead.");}
+    locate.disabled=true;msg.textContent="";
     if(!navigator.geolocation){fail();return;}
     navigator.geolocation.getCurrentPosition(function(p){
       document.getElementById("lat").value=p.coords.latitude.toFixed(3);
       document.getElementById("lon").value=p.coords.longitude.toFixed(3);
-      if(!document.getElementById("ln").value.trim())msg.textContent="Now type the town's name.";
+      done(document.getElementById("ln").value.trim()?
+        "Location filled in. Press Save to keep it.":"Now type the town's name.");
     },fail,{timeout:10000});
+  });
+  var suggest=document.getElementById("suggest-places");
+  if(suggest)suggest.addEventListener("click",function(){
+    var msg=document.getElementById("suggest-places-msg");
+    var box=document.getElementById("places");
+    function done(text){suggest.disabled=false;msg.textContent=text;}
+    function fail(){done("Couldn't get ideas right now. Try again later.");}
+    suggest.disabled=true;msg.textContent="";
+    fetch("/settings/suggest-places",{method:"POST",body:new URLSearchParams({
+      csrf_token:suggest.form.elements.csrf_token.value,
+      town:document.getElementById("ln").value
+    })}).then(function(r){return r.json();}).then(function(d){
+      if(!d.places){if(d.error)done(d.error);else fail();return;}
+      var have=box.value.split("\n").map(function(l){return l.trim().toLowerCase();})
+        .filter(Boolean);
+      var add=d.places.filter(function(p){return have.indexOf(p.toLowerCase())<0;})
+        .slice(0,Math.max(0,8-have.length));
+      if(add.length)box.value=(have.length?box.value.replace(/\n*$/,"\n"):"")+add.join("\n");
+      done("Check the list, then press Save.");
+    }).catch(fail);
   });
 })();
 """
@@ -390,6 +412,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 {{ f.comfort_things }}</textarea>
 <label for="places">Places (one per line)</label><textarea id="places" name="places" rows="5">
 {{ f.places }}</textarea>
+<p><button type="button" id="suggest-places">Suggest places</button> <span id="suggest-places-msg" role="status" class="small muted"></span></p>
 <h2>Box</h2>
 <label for="cn">Child's name (used in stories, on the phone line and here)</label><input id="cn" name="child_name" value="{{ f.child_name }}" maxlength="30" required>
 <p class="small muted">Stories that are already made keep the old name. New recordings can take up to a day.</p>

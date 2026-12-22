@@ -1,9 +1,16 @@
 import html
+import logging
 import re
+import sys
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 
+from dash_helpers import Client
+
+from zozobox.content import ClaudeError
+from zozobox.dashboard import create_app
 from zozobox.dashboard.queries import withhold_status
 from zozobox.store import RecStatus, Slot
 from zozobox.store.settings import ComfortThing
@@ -474,10 +481,10 @@ def test_world_lists_clear_or_stay_when_absent(dash, client):
 
 @pytest.mark.parametrize("field,typed,message", [
     ("caregivers", "a\nb\nc\nd\ne\nf\ng", "Caregivers: at most 6 entries"),
-    ("caregivers", "Mama\n\n<b>Dad</b>", "Caregivers: entry 3: no &lt; &gt;"),
-    ("comfort_things", "Bunny\n\n\n: a gray rabbit", "Comfort things: entry 4 name:"),
-    ("comfort_things", "\nBunny\n<i>: soft", "Comfort things: entry 3 name:"),
-    ("places", "</textarea><script>x</script>", "Places: entry 1:"),
+    ("caregivers", "Mama\n\n<b>Dad</b>", "Caregivers: line 3: no &lt; &gt;"),
+    ("comfort_things", "Bunny\n\n\n: a gray rabbit", "Comfort things: line 4 name:"),
+    ("comfort_things", "\nBunny\n<i>: soft", "Comfort things: line 3 name:"),
+    ("places", "</textarea><script>x</script>", "Places: line 1:"),
     ("places", "a\nb\nc\nd\ne\nf\ng\nh\ni", "Places: at most 8 entries"),
 ])
 def test_world_list_errors_keep_input(dash, client, field, typed, message):
@@ -501,6 +508,117 @@ def test_world_section_and_location_button(dash, client):
     assert 'id="use-location-msg" role="status"' in t
     assert not re.search(r"\son\w+=", t)
     assert all(' src="' in tag for tag in re.findall(r"<script[^>]*>", t))
+
+
+# -- Suggest places --------------------------------------------------------------------------
+
+SUGGEST = "/settings/suggest-places"
+NO_TOWN = {"error": "Type the town's name first."}
+BAD_TOWN = {"error": "Use a town name of at most 100 characters, on one line."}
+NO_IDEAS = {"error": "Couldn't get ideas right now. Try again later."}
+
+
+def _assert_suggest(client, store, town, status, body):
+    """Press the button; whatever the answer, no setting changes."""
+    before = store.settings.as_dict()
+    r = client.post(SUGGEST, {"town": town})
+    assert (r.status_code, r.json()) == (status, body)
+    assert store.settings.as_dict() == before
+
+
+def test_suggest_places_button(client):
+    t = client.get("/settings").text
+    button = '<button type="button" id="suggest-places">Suggest places</button>'
+    assert t.index('id="places"') < t.index(button) < t.index("<h2>Box</h2>")
+    assert 'id="suggest-places-msg" role="status"' in t
+
+
+def test_suggest_places_uses_one_client(dash, client):
+    assert dash.claude_built == 0
+    for town in ("Springfield", "Shelbyville"):
+        _assert_suggest(client, dash.store, town, 200,
+                        {"places": ["the duck pond", "the red train"]})
+        assert town in dash.claude.calls[-1].text()
+    assert dash.claude_built == 1
+
+
+def test_suggest_places_falls_back_to_the_saved_town(dash, client):
+    _assert_suggest(client, dash.store, " ", 400, NO_TOWN)
+    assert not dash.claude.calls
+    dash.store.settings.set_location("Oldtown", 41.2, -71.9)
+    _assert_suggest(client, dash.store, " ", 200, {"places": ["the duck pond", "the red train"]})
+    assert "Oldtown" in dash.claude.calls[0].text()
+
+
+@pytest.mark.parametrize("town", ["x" * 101, "a\nb", "a\r\nb", "Springfield\n", "a\u2028b"])
+def test_suggest_places_rejects_bad_towns(dash, client, town):
+    _assert_suggest(client, dash.store, town, 400, BAD_TOWN)
+    assert not dash.claude.calls
+
+
+def test_suggest_places_accepts_a_town_of_100_characters(client):
+    assert client.post(SUGGEST, {"town": "x" * 100}).status_code == 200
+
+
+def test_suggest_places_at_the_spend_cap(dash, client):
+    dash.store.settings.spend_cap_usd = 0
+    _assert_suggest(client, dash.store, "Springfield", 409,
+                    {"error": "This month's spending limit is reached."})
+    assert not dash.claude.calls
+
+
+@pytest.mark.parametrize("answer", [
+    ClaudeError("sk-ant-secret Springfield"), TypeError("sk-ant-secret Springfield"),
+    {}, {"places": "the pond"}, {"places": ["<b>zoo</b>", None, "x" * 500]},
+])
+def test_suggest_places_failures_are_generic(dash, client, caplog, answer):
+    dash.claude.responder = lambda call: answer
+    with caplog.at_level(logging.DEBUG, logger="zozobox"):
+        _assert_suggest(client, dash.store, "Springfield", 502, NO_IDEAS)
+    if isinstance(answer, Exception):
+        assert type(answer).__name__ in caplog.text
+    assert "sk-ant" not in caplog.text and "Springfield" not in caplog.text
+
+
+def test_suggest_places_needs_login_and_csrf(dash, client):
+    before = dash.store.settings.as_dict()
+    r = client.post(SUGGEST, {"town": "Springfield"}, token="wrong")
+    assert r.status_code == 403
+    anonymous = dash.client()
+    r = anonymous.post(SUGGEST, {"town": "Springfield"}, page="/login")
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
+    assert dash.claude_built == 0 and not dash.claude.calls
+    assert dash.store.settings.as_dict() == before
+
+
+def _default_client(dash):
+    """A logged-in client of a dashboard that builds its own Claude client."""
+    dash.authed_client()  # sets the password
+    c = Client(create_app(dash.store, dash.printer, config=dash.config, clock=dash.clock.epoch))
+    assert c.login().status_code == 303
+    return c
+
+
+def test_dashboard_works_without_a_key_or_the_anthropic_package(dash, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setitem(sys.modules, "anthropic", None)  # importing it fails
+    c = _default_client(dash)
+    for page in ("/", "/approvals", "/recordings", "/archive", "/mood", "/stats", "/reprint",
+                 "/settings"):
+        assert c.get(page).status_code == 200, page
+    _assert_suggest(c, dash.store, "Springfield", 502, NO_IDEAS)
+
+
+def test_default_claude_client_gives_up_quickly(dash, monkeypatch):
+    built = []
+
+    def anthropic_client(**kwargs):
+        built.append(kwargs)
+        raise RuntimeError("no key")
+
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=anthropic_client))
+    _assert_suggest(_default_client(dash), dash.store, "Springfield", 502, NO_IDEAS)
+    assert built == [{"timeout": 60, "max_retries": 1}]
 
 
 # -- media -----------------------------------------------------------------------------------
