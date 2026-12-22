@@ -233,7 +233,7 @@ Weather, letter words and the fixed phrases never use the lists.
 
 | Place | What | How long |
 |---|---|---|
-| Box: `zozobox.db` | The list (settings), each list that was sent to the cloud (upload queue), the caller of each message, rejected calls (event log, at most 200 a day), the text of each voiced name | Not deleted automatically |
+| Box: `zozobox.db` | The list (settings, and in the upload queue only until it is sent), the caller of each message, rejected calls (event log, at most 200 a day), the text of each voiced name | Not deleted automatically |
 | Box: `media/phrases/` | The voiced names, no numbers | Kept, also after a caller is removed |
 | Box: `sync_state.json` (mode `600`) | The list last queued for the cloud | Until the next change |
 | Cloudflare D1 | The list, the caller of each message, calls let in, rejected calls | List: until the next change. Messages: kept. Calls let in: about a day. Rejected calls: 90 days. Wrong-PIN counts (only with `REQUIRE_PIN` on): kept |

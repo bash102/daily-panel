@@ -89,15 +89,16 @@ def test_stale_lease_is_reclaimed(store, clock):
     assert [i.remote_key for i in store.outbox.claim()] == ["a"]
 
 
-def test_prune_done(store, clock):
-    a = store.outbox.enqueue("a", record=1)
+def test_sent_record_is_not_kept(store):
+    """The caller list goes through here: old lists must not pile up."""
+    a = store.outbox.enqueue("control/config.json", record={"number": "+15551234567"})
     store.outbox.claim()
-    store.outbox.mark_done(a.id)
-    assert store.outbox.prune_done() == 0
-    clock.advance(days=31)
-    assert store.outbox.prune_done() == 1
-    with pytest.raises(StoreError):
-        store.outbox.get(a.id)
+    assert store.outbox.mark_failed(a.id, "offline").record == {"number": "+15551234567"}
+    done = store.outbox.mark_done(a.id)
+    assert done.status == "done" and done.record is None
+    assert "+15551234567" not in "".join(map(str, store.db.query_one("SELECT * FROM outbox")))
+    # Nothing is left to send, so it can't go back to the queue.
+    assert store.outbox.mark_failed(a.id, "late error").status == "done"
 
 
 def test_pending_and_stats(store, clock):

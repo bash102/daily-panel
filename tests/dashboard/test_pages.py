@@ -912,7 +912,8 @@ def test_withhold_confirmation_tracks_delivery(dash, client, items):
     dash.store.outbox.mark_done(item.id)
     assert "Cloud confirmed withholding" in client.get("/recordings").text
     assert "Withholding pending" not in client.get("/").text
-    dash.store.outbox.prune_done(older_than=timedelta(seconds=-1))
+    with dash.store.db.tx() as c:
+        c.execute("DELETE FROM outbox")  # no trace of the command
     assert "Cloud confirmation unavailable" in client.get("/recordings").text
 
 
