@@ -80,10 +80,10 @@ class PlayStep(Step):
 
     @property
     def audible(self) -> bool:
-        """The sound actually came out (fully or until skipped): it started
-        and did not fail and was not suppressed."""
+        """The sound actually came out of at least one output (fully or until
+        skipped)."""
         pb = self.pb
-        return pb is not None and pb.done and not pb.failed and not pb.suppressed
+        return pb is not None and pb.done and pb.started and not pb.all_failed
 
     def start(self, eng):
         path = self.path

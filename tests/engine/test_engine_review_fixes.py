@@ -6,7 +6,10 @@ day rollover before a print, failed story audio, and press-at-step-boundary."""
 import threading
 import time
 
-from zozobox.audio import FakeAudioIn, FakeTake, Output, Playback
+import pytest
+
+from zozobox.audio import (AlsaAudioOut, AudioConfig, CardConfig, FakeAudioIn, FakeProc, FakeTake,
+                           Output, Playback)
 from zozobox.audio.base import muted
 from zozobox.config import Role
 from zozobox.engine.sources import phrase_base
@@ -331,6 +334,37 @@ def test_story_with_all_audio_failing_is_not_marked_heard(box):
     box.step_through()
     assert not box.store.daily.story_heard
     assert box.led(Role.STORY) is LedState.BRIGHT
+
+
+@pytest.mark.parametrize("dies", ["at start", "at once"])  # aplay missing / no such device
+@pytest.mark.parametrize("dead", [{"Handset"}, {"Speaker"}, {"Handset", "Speaker"}])
+def test_story_is_heard_if_one_output_works(box, dead, dies):
+    box.add_story(2)
+    box.refresh()
+    procs = []
+
+    def spawn(argv, **kw):
+        broken = any(card in arg for card in dead for arg in argv)
+        if broken and dies == "at start":
+            raise OSError("aplay")
+        procs.append(FakeProc(argv))
+        if broken:
+            procs[-1].finish(1)
+        return procs[-1]
+
+    cfg = AudioConfig(handset=CardConfig("Handset"), speaker=CardConfig("Speaker"))
+    box.eng.audio_out = AlsaAudioOut(cfg, spawn=spawn, run=lambda argv: None)
+    box.press(Role.STORY)
+    while box.eng.busy:
+        for p in procs:
+            if p.poll() is None:
+                p.finish()
+        box.tick()
+    works = len(dead) == 1
+    assert box.store.daily.story_heard is works
+    assert box.led(Role.STORY) is (LedState.DIM if works else LedState.BRIGHT)
+    # the broken output is still reported, for each chunk
+    assert [e.payload["kind"] for e in box.events("error")] == ["play_failed"] * 2
 
 
 def test_story_skipped_chunks_still_count_as_heard(box):
