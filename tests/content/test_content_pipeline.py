@@ -56,9 +56,10 @@ FAIL = {"verdict": "fail", "reasons": ["too scary"]}
 def test_nightly_generates_all_items_in_contract_shape(pipeline, store, claude, media):
     res = pipeline.run_nightly()
     assert res == {k: "generated" for k in ("weather", "story", "letter", "coloring")}
-    # first month: approval pending, nothing servable yet
-    assert all(servable(store, k) is None for k in KINDS)
-    assert len(store.content.pending_approval()) == 4
+    # first month: approval pending, nothing servable yet except weather (never needs approval)
+    assert servable(store, "weather") is not None
+    assert all(servable(store, k) is None for k in KINDS if k != "weather")
+    assert len(store.content.pending_approval()) == 3
     approve_all(store)
 
     story = servable(store, "story")
@@ -408,6 +409,21 @@ def test_weather_force_refresh(store, clients, clock):
     clients.weather = FakeWeather(code=63, hi_c=12)
     assert p.job_weather(force=True) == "generated"
     assert servable(store, "weather").meta["icon"] == "rain"
+
+
+def test_weather_prompt_lists_recent_sentences_to_avoid(store, clients, clock):
+    p = Pipeline(store, clients, clock)
+    assert p.job_weather() == "generated"
+    heard = servable(store, "weather")
+    store.content.mark_served(heard.id)
+    store.content.add("weather", meta={"sentence": "A rejected sentence."}, safety="failed")
+    clock.advance(days=1)
+    assert p.job_weather() == "generated"
+    prompts = [c.text() for c in clients.claude.calls if c.purpose == "weather"]
+    assert "(none yet)" in prompts[0]
+    assert f"- {heard.meta['sentence']}" in prompts[-1]
+    assert "A rejected sentence." not in prompts[-1]  # only sentences Zozo heard
+    assert servable(store, "weather").approval is Approval.AUTO  # no first-month approval
 
 
 # ------------------------------------------------------------ robustness ----

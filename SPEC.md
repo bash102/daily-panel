@@ -138,7 +138,7 @@ Total about $10–15/month, under the $30 cap.
   - A second AI moderation pass on text and a safety check on images.
   - Retry once on failure, then fall back to pre-vetted evergreen content.
   - Failures are flagged on the dashboard.
-  - **For the first month every item also needs parent approval on the dashboard** before it can be served. After that, approval is automatic, and parents can still flag or delete items.
+  - **For the first month every item except the daily weather also needs parent approval on the dashboard** before it can be served (weather is short, fact-based and still safety-reviewed). After that, approval is automatic, and parents can still flag or delete items.
 - **Privacy:** AI providers only get "Zozo" and the age range, with no-retention and no-training API settings.
 
 ### 7.2 Grandma phone line (Twilio, fully in the cloud)

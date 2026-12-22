@@ -175,7 +175,8 @@ class ContentRepo:
         created_at: datetime | None = None,
     ) -> ContentItem:
         """Add a generated item. approval=None picks PENDING during the first
-        month (approval_required) and AUTO afterwards. Weather defaults to
+        month (approval_required) and AUTO afterwards; weather is always AUTO
+        (short, fact-based, and still safety-reviewed). Weather defaults to
         for_date=weather_day(created); once servable it supersedes earlier
         unserved weather for the same date."""
         kind = Kind(kind)
@@ -183,7 +184,9 @@ class ContentRepo:
         created = created_at or self._clock()
         if approval is None:
             approval = (
-                Approval.PENDING if self._approval_required(self._box_day(created)) else Approval.AUTO
+                Approval.PENDING
+                if kind is not Kind.WEATHER and self._approval_required(self._box_day(created))
+                else Approval.AUTO
             )
         approval = Approval(approval)
         if kind is Kind.WEATHER and for_date is None:

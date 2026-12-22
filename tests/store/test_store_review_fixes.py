@@ -160,10 +160,12 @@ def test_newer_schema_closes_connection(tmp_path, monkeypatch):
 def test_pending_weather_refresh_keeps_approved_item(store):
     assert store.settings.approval_required(store.box_day())
     d = date(2026, 3, 10)
-    first = store.content.add("weather", for_date=d, safety=Safety.PASSED)
+    first = store.content.add("weather", for_date=d, safety=Safety.PASSED,
+                              approval=Approval.PENDING)
     store.content.approve(first.id)
     assert store.content.current_for_today("weather", d).id == first.id
-    second = store.content.add("weather", for_date=d, safety=Safety.PASSED)
+    second = store.content.add("weather", for_date=d, safety=Safety.PASSED,
+                               approval=Approval.PENDING)
     assert second.approval is Approval.PENDING
     assert not store.content.get(first.id).superseded
     assert store.content.current_for_today("weather", d).id == first.id

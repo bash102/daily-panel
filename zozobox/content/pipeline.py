@@ -19,7 +19,8 @@ rejection: the content is withheld and a `content_error` is logged.
 
 Every stored item, evergreen copies and phrases included, goes through the
 store's first-month approval gate (SPEC 7.1): approval is left to the store
-default, so it is `pending` while settings.approval_required(day) holds.
+default, so it is `pending` while settings.approval_required(day) holds,
+except weather, which is always `auto` (it still needs the safety review).
 
 A job that exceeds its timeout is cancelled cooperatively: it stops at its
 next checkpoint (before any paid call or store write) and removes its partial
@@ -683,11 +684,16 @@ class Pipeline:
             return "failed"
         base = {"icon": f.icon, "hi_c": round(f.hi_c, 1), "lo_c": round(f.lo_c, 1),
                 "code": f.code}
+        # Only sentences Zozo heard: not rejected, withheld or never-played ones.
+        recent = list(dict.fromkeys(
+            it.meta["sentence"] for it in self.store.content.list("weather", limit=30)
+            if it.served and it.meta.get("sentence")))[:7]
 
         def attempt(n: int) -> None:
             data = self._claude(
                 "weather", P.GENERATION_SYSTEM,
-                P.weather_prompt(f.condition, f.hi_c, f.lo_c, f.precip_prob, f.icon == "wind"),
+                P.weather_prompt(f.condition, f.hi_c, f.lo_c, f.precip_prob, f.icon == "wind",
+                                  recent),
                 P.WEATHER_SCHEMA, effort=self.config.gen_effort, max_tokens=4000)
             summary, sentence = _clean(data.get("summary"), 60), _clean(data.get("sentence"), 200)
             if not summary or not sentence or _words(sentence) > 30 or _words(summary) > 6:
@@ -801,7 +807,7 @@ class Pipeline:
                         for_date: date | None = None, source: str = "evergreen"):
         """Serve a copy (so purging the served item never deletes the master).
         Approval follows the store default: pending during the first month
-        (SPEC 7.1: every item needs parent approval then)."""
+        (SPEC 7.1), except weather, which is always auto."""
         self._checkpoint()
         d = self._item_dir(kind)
         try:

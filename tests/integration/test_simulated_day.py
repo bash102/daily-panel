@@ -59,8 +59,8 @@ def test_simulated_day(tmp_path, worker):
 
     # -- the parent approves everything on the dashboard (first month) -------
     pending = store.content.pending_approval()
-    assert {it.kind for it in pending} >= {"phrase", "story", "letter", "coloring", "weather",
-                                           "soundboard"}
+    assert {it.kind for it in pending} >= {"phrase", "story", "letter", "coloring", "soundboard"}
+    assert "weather" not in {it.kind for it in pending}  # weather needs no approval
     for it in pending:
         if it.kind is Kind.SOUNDBOARD and it.meta["key"] != "cow":
             store.content.reject(it.id)  # only one starter clip approved
