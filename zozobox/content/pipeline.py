@@ -252,6 +252,11 @@ def _clean(s: Any, limit: int = 200) -> str:
     return re.sub(r"\s+", " ", str(s or "")).strip()[:limit]
 
 
+def _fold(s: str) -> str:
+    """For finding the child's name: ignores case and curly vs straight apostrophes."""
+    return s.lower().replace("\u2019", "'")
+
+
 # -------------------------------------------------------------- pipeline ----
 
 
@@ -531,7 +536,7 @@ class Pipeline:
         n = _words(story.text)
         if not lo <= n <= hi:
             raise GenerationError(f"story: {n} words, wanted {lo}-{hi}")
-        if child.lower() not in story.text.lower():
+        if _fold(child) not in _fold(story.text):
             raise GenerationError(f"story: {child} is not in it")
         return story
 

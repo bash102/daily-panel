@@ -973,6 +973,16 @@ def test_parse_story_uses_the_name(pipeline, store):
         pipeline.parse_story({"title": "t", "chunks": ["Zozo ran. " + "word " * 30] * 4})
 
 
+@pytest.mark.parametrize("name", ["D'Angelo", "D\u2019Angelo"])
+def test_parse_story_accepts_either_apostrophe(pipeline, store, name):
+    store.settings.child_name = name
+    for spelled in ("D'Angelo", "D\u2019Angelo"):
+        story = pipeline.parse_story({"chunks": [f"{spelled} ran. " + "word " * 30] * 4})
+        assert spelled in story.text  # the text itself is kept as written
+    with pytest.raises(GenerationError, match="is not in it"):
+        pipeline.parse_story({"chunks": ["Angelo ran. " + "word " * 30] * 4})
+
+
 def test_evergreen_media_paths_per_name():
     s = eg.STORIES[0]
     assert Pipeline.eg_story_media(s, "Zozo")["chunk_0"] == "evergreen/story/garden-helper/chunk_0.wav"

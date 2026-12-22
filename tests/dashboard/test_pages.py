@@ -773,6 +773,11 @@ def test_pages_show_the_childs_name(dash, client, items):
     assert "Withheld. Ada won&#39;t hear this message." in t
 
 
+def test_settings_page_says_what_a_new_name_changes(client):
+    assert ("Stories that are already made keep the old name. "
+            "New recordings can take up to a day.") in client.get("/settings").text
+
+
 def test_childs_name_is_escaped(dash, client, items):
     dash.store.settings.child_name = '<b>"{x}'
     for page, t in _name_pages(client).items():

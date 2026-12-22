@@ -371,6 +371,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <div><label for="lon">Longitude</label><input id="lon" name="location_lon" value="{{ f.location_lon }}" inputmode="decimal"></div></div>
 <h2>Box</h2>
 <label for="cn">Child's name (used in stories, on the phone line and here)</label><input id="cn" name="child_name" value="{{ f.child_name }}" maxlength="30" required>
+<p class="small muted">Stories that are already made keep the old name. New recordings can take up to a day.</p>
 <label for="rc">Recording cap (seconds, 1–300)</label><input id="rc" type="number" name="rec_cap_s" min="1" max="300" step="1" value="{{ f.rec_cap_s }}" required>
 <label for="vol">Volume (0–1, always under the hearing-safe ceiling)</label><input id="vol" type="number" name="volume" min="0" max="1" step="0.05" value="{{ f.volume }}" required>
 <h2>Cloud</h2>
