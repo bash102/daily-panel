@@ -105,21 +105,37 @@ def test_an_approved_sound_can_be_rejected_in_the_archive(dash, client, items):
     assert "/reject" not in client.get(f"/archive/item/{items['story'].id}").text
 
 
-def test_rejecting_a_sound_does_not_bring_back_its_older_take(dash, client, items):
+def test_one_take_of_a_sound_is_in_use_and_the_parent_can_go_back(dash, client, items):
     content = dash.store.content
 
-    def take(key):
-        clip = content.add("soundboard", meta={"key": key}, safety="passed")
-        return content.approve(clip.id).id
+    def take(key="cow"):
+        return content.add("soundboard", meta={"key": key}, safety="passed", approval="pending").id
 
-    old, duck, new = take("cow"), take("duck"), take("cow")
-    pending = content.add("soundboard", meta={"key": "cow"}, safety="passed", approval="pending").id
-    # Turning down a new take keeps the approved one.
-    client.post(f"/approvals/{pending}/reject", page="/approvals")
-    assert content.get(new).servable
-    client.post(f"/approvals/{new}/reject", page=f"/archive/item/{new}")
-    assert not content.get(new).servable and not content.get(old).servable
-    assert content.get(duck).servable
+    def press(action, item_id):
+        page = f"/archive/item/{item_id}"
+        assert f"/approvals/{item_id}/{action}" in client.get(page).text
+        client.post(f"/approvals/{item_id}/{action}", page=page)
+
+    def in_use():
+        return {i.id for i in content.list("soundboard") if i.servable}
+
+    duck, old = take("duck"), take()
+    press("approve", duck)
+    press("approve", old)
+    new = take()
+    assert in_use() == {duck, old}  # a waiting take changes nothing
+    press("approve", new)
+    assert in_use() == {duck, new}
+    press("approve", old)
+    assert in_use() == {duck, old}
+    press("reject", old)
+    assert in_use() == {duck}
+    press("approve", new)
+    assert in_use() == {duck, new}
+    waiting = take()
+    press("reject", new)
+    press("approve", new)
+    assert content.get(waiting) in content.pending_approval()
 
 
 def test_cannot_approve_safety_failed(dash, client, items):

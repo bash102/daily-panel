@@ -389,9 +389,21 @@ class ContentRepo:
             return self._update(item_id, "meta=?", (json.dumps(meta),))
 
     def approve(self, item_id: str) -> ContentItem:
-        return self._update(
-            item_id, "approval='approved', approval_at=?", (ts_str(self._clock()),), settle=True
-        )
+        """An approved soundboard take replaces the sound's other takes, except
+        one still waiting for approval, even if it was superseded before."""
+        now = ts_str(self._clock())
+        with self._db.tx() as c:
+            item = self._update(item_id, "approval='approved', approval_at=?", (now,), settle=True)
+            key = item.meta.get("key")
+            if item.kind is not Kind.SOUNDBOARD or not key:
+                return item
+            c.execute(
+                "UPDATE content SET superseded_at=?, superseded_by=? WHERE kind='soundboard' "
+                "AND json_extract(meta,'$.key')=? AND id<>? AND approval<>'pending' "
+                "AND superseded_at IS NULL",
+                (now, item_id, key, item_id),
+            )
+            return self._update(item_id, "superseded_at=NULL, superseded_by=NULL")
 
     def reject(self, item_id: str) -> ContentItem:
         return self._update(

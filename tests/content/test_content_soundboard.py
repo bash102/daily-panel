@@ -78,6 +78,20 @@ def test_a_rejected_clip_is_not_made_again(store, clients, clock, media):
     assert bootstrap_soundboard(p)["cow"] == "generated"
 
 
+def test_a_purged_take_is_made_again_after_an_older_one_was_rejected(store, clients, clock):
+    p = Pipeline(store, clients, clock)
+
+    def cow():
+        return next(i for i in items(store) if i.meta["key"] == "cow")
+
+    bootstrap_soundboard(p)
+    store.content.reject(cow().id)
+    bootstrap_soundboard(p, force=True)
+    store.content.approve(cow().id)
+    store.content.purge(cow().id, confirm=True)
+    assert bootstrap_soundboard(p)["cow"] == "generated"
+
+
 def test_force_keeps_the_approved_take_until_the_new_one_is_approved(store, clients, clock):
     p = Pipeline(store, clients, clock)
     bootstrap_soundboard(p)
