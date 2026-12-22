@@ -49,7 +49,7 @@ def normalize_number(s: str) -> str:
     # Contacts apps add invisible direction marks, and hyphens that do not break.
     s = "".join(c for c in s if unicodedata.category(c) != "Cf")
     s = re.sub(r"[\s.\u2011\u2013-]", "", s)
-    if "+" in s and "(0)" in s:  # a 0 dialled only inside the country
+    if "+" in s and "(0" in s:  # a 0 dialled only inside the country
         raise ValueError("not a phone number we can use")
     n = re.sub(r"[()]", "", s)
     if not n.startswith("+"):

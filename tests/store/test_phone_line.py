@@ -30,6 +30,8 @@ def test_normalize_us_spellings(text):
 
 def test_normalize_keeps_international():
     assert normalize_number("+442071838750") == "+442071838750"
+    assert normalize_number("+44 (20) 7183 8750") == "+442071838750"
+    assert normalize_number("+1 (206) 555-0100") == "+12065550100"
 
 
 @pytest.mark.parametrize("text", ["", "12345", "+0123456789", "call me", "555-123-4567 ext 2",
@@ -42,6 +44,7 @@ def test_normalize_keeps_international():
                                   # the 0 is only dialled inside the country
                                   "+44 (0) 20 7183 8750", "+44(0)2071838750", "(+44) (0) 20 7183 8750",
                                   "+44\u00a0(\u200e0)\u00a020 7183 8750",
+                                  "+44 (020) 7183 8750", "+44(020)71838750", "(+44) ( 020) 7183 8750",
                                   # digits, but not ASCII ones
                                   "+1555123456\u0667", "\uff15551234567",
                                   # dialling prefixes instead of "+"
