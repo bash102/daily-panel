@@ -59,6 +59,18 @@ def test_only_approved_starter_clips_play(store, clients, clock, tmp_path):
     assert StoreSoundboard(store, sb_dir).clips() == [sb_dir / "imported" / "moo.wav"]
 
 
+def test_a_clip_the_parent_removed_is_not_made_again(store, clients, clock, media):
+    p = Pipeline(store, clients, clock)
+    bootstrap_soundboard(p)
+    by_key = {i.meta["key"]: i.id for i in items(store)}
+    store.content.reject(by_key["cow"])
+    store.content.withhold(by_key["duck"])
+    made = len(media.tts_texts)
+    assert set(bootstrap_soundboard(p).values()) == {"skipped"}
+    assert len(media.tts_texts) == made
+    assert bootstrap_soundboard(p, force=True)["cow"] == "generated"
+
+
 def test_force_keeps_the_approved_take_until_the_new_one_is_approved(store, clients, clock):
     p = Pipeline(store, clients, clock)
     bootstrap_soundboard(p)
