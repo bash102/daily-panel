@@ -278,7 +278,7 @@ def test_host_setup_placeholder_check_matches_the_template():
     regex = re.search(r"PLACEHOLDER_RE='([^']+)'", HOST_SETUP.read_text()).group(1)
     tmpl = (DEPLOY / "env.example").read_text()
     r = subprocess.run(["grep", "-Ec", regex], input=tmpl, capture_output=True, text=True)
-    assert r.stdout.strip() == "4"
+    assert r.stdout.strip() == "6"
     filled = "ANTHROPIC_API_KEY=a\nOPENAI_API_KEY=b\nZOZOBOX_CLOUD_URL=https://x.y.workers.dev\n" \
              "ZOZOBOX_BOX_TOKEN=c\n# ZOZOBOX_TTS_VOICE=<voice>\n"
     r = subprocess.run(["grep", "-Ec", regex], input=filled, capture_output=True, text=True)
@@ -290,7 +290,8 @@ def test_env_template_has_only_placeholders():
     lines = [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
     assert not any(ln.startswith("export ") for ln in lines)
     keys = dict(ln.split("=", 1) for ln in lines)
-    assert set(keys) == {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "ZOZOBOX_CLOUD_URL",
+    assert set(keys) == {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION",
+                         "ZOZOBOX_CLOUD_URL",
                          "ZOZOBOX_BOX_TOKEN"}
     # Obvious placeholders: no resolvable host the token could be sent to, and
     # the supervisor skips sync/content while they are placeholders.

@@ -117,7 +117,7 @@ Pulse times: `LedConfig` in `zozobox/config.py`.
 | Story text, letter vocabulary, weather phrasing, mood classification | **Anthropic Claude API**, `claude-opus-5-5` | Python `anthropic` SDK. Adaptive thinking. Mood labels come back through structured output as an enum: happy, mad, sad, neutral, unknown. Enable server-side refusal fallbacks (`fallbacks: "default"`). The nightly job can go through the Message Batches API at half price. |
 | Safety check on text **and images** | **Claude** (`claude-opus-5-5`, vision) | An independent second call that reviews each story and each generated image against the content rules in 2.4 and 7.1. A different vendor from the image generator, so one model's blind spots aren't checked by the same model. |
 | Coloring pages and letter-card drawings | **OpenAI image API** (currently `gpt-image-2`) | Prompted for thick black line art on a white background. The Pi converts the result to 1-bit at the QL-800's 62mm / 300 dpi width with Pillow. Claude can't generate images, so this needs OpenAI. |
-| Text-to-speech (stories, prompts, fixed phrases) | **OpenAI TTS** | Use one fixed warm, gentle voice everywhere so the child hears one consistent "box voice". Fixed phrases ("Shh, the box is sleeping", "A message from <name>!") are generated once and cached permanently. Pick the current model and voice when building. |
+| Text-to-speech (stories, prompts, fixed phrases) | **Azure Speech** HD voice (currently Tiana) | Use one fixed warm, gentle voice everywhere so the child hears one consistent "box voice". Fixed phrases ("Shh, the box is sleeping", "A message from <name>!") are generated once and cached permanently. |
 | Speech-to-text (mood answers) | **OpenAI transcription** (`gpt-4o-mini-transcribe`, ~$0.003/min) | The transcript goes to Claude for the mood label. Toddler speech will often fail; the `unknown` path in 2.1 covers that. |
 | Archive | **Cloudflare R2** | See 7.3. |
 | Twilio relay, review timer, SMS | **Cloudflare Workers** (with R2) | Handles the Twilio webhooks, the caller list, the 1-hour publish timer and the SMS. Works while the Pi is offline. |
@@ -127,7 +127,7 @@ Pulse times: `LedConfig` in `zozobox/config.py`.
 
 **Where the nightly job runs:** on the Pi, as a scheduled Python job using the keys above. Generation needs the internet anyway. The Worker only handles Twilio, R2 and timers.
 
-**Data retention:** both providers keep API data for a limited time for abuse monitoring by default, and neither trains on it. True zero retention needs approval from each provider. From the family, only the child's name, the age range, mood clips and their transcripts, and what 7.1 (Privacy) lists are sent.
+**Data retention:** Anthropic and OpenAI keep API data for a limited time for abuse monitoring by default, and neither trains on it. True zero retention needs approval from each of them. Microsoft says Azure doesn't store the text or audio of real-time speech. From the family, only the child's name, the age range, mood clips and their transcripts, and what 7.1 (Privacy) lists are sent.
 
 **Estimated monthly cost:**
 - Claude: ~$3–6
@@ -149,7 +149,7 @@ Total about $10–15/month, under the $30 cap.
   - Retry once on failure, then fall back to pre-vetted evergreen content.
   - Failures are flagged on the dashboard.
   - **For the first month every item except the daily weather also needs parent approval on the dashboard** before it can be served (weather is short, fact-based and still safety-reviewed). After that, approval is automatic, and parents can still flag or delete items.
-- **Privacy:** AI providers (Claude for writing and review, OpenAI for speech and drawings) get the child's name and the age range and, for stories and coloring pages only, the caregiver names, comfort things and places a parent enters on the dashboard. Claude gets the lists; OpenAI gets what is used from them in the text it speaks or the picture it draws. Saved caregiver and comfort-thing names are taken out of drawing requests as they were typed, or with more capitals; part of a name, a plural or a different spelling can slip through, and an everyday lowercase word that is part of its own description ("blanket": "a soft blue blanket") stays. The town name goes to Claude only when a parent presses Suggest places. Coordinates go only to the weather service. The Cloudflare archive (R2) keeps finished stories and coloring pages, with any names and places in them; the lists themselves are not uploaded, and deleting an item on the dashboard does not delete the archive's copy. The callers' names go to OpenAI, which speaks them. Nothing from the caller list goes to Claude (see 7.2). The AI providers' data retention is in 7.0.
+- **Privacy:** AI providers (Claude for writing and review, Microsoft Azure for speech, OpenAI for drawings) get the child's name and the age range and, for stories and coloring pages only, the caregiver names, comfort things and places a parent enters on the dashboard. Claude gets the lists; Azure gets what is used from them in the text it speaks, and OpenAI in the picture it draws. Saved caregiver and comfort-thing names are taken out of drawing requests as they were typed, or with more capitals; part of a name, a plural or a different spelling can slip through, and an everyday lowercase word that is part of its own description ("blanket": "a soft blue blanket") stays. The town name goes to Claude only when a parent presses Suggest places. Coordinates go only to the weather service. The Cloudflare archive (R2) keeps finished stories and coloring pages, with any names and places in them; the lists themselves are not uploaded, and deleting an item on the dashboard does not delete the archive's copy. The callers' names go to Azure, which speaks them. Nothing from the caller list goes to Claude (see 7.2). The AI providers' data retention is in 7.0.
 
 ### 7.2 Phone line (Twilio, fully in the cloud)
 - A US local number (~$1.15/mo). It works even when the Pi is offline.
@@ -160,7 +160,7 @@ Total about $10–15/month, under the $30 cap.
 - One listed caller, or nobody, is the **reply contact**. Only they get the menu (press 1 to hear the child's latest published message, press 2 to record a new one) and the text when a message is published. With nobody chosen, messages are still published but nobody is texted, then or later.
 - **No PIN by default.** With the worker's `REQUIRE_PIN` on, listed callers must also enter a 4-digit PIN; after 3 wrong tries the line hangs up, locks that number out and texts the parents. The PIN code stays until the owner signs off the testing cycle (docs/BRINGUP.md, step 9).
 - Accepted risk: caller ID can be faked. Parents see every message on the dashboard and can withhold it.
-- Names and numbers are stored on the box and in the family's own Cloudflare account. Names also go to Twilio (greetings) and OpenAI (voice), and numbers to Twilio. docs/DEPLOY.md, "Phone line", has the full list.
+- Names and numbers are stored on the box and in the family's own Cloudflare account. Names also go to Twilio (greetings) and Microsoft Azure (voice), and numbers to Twilio. docs/DEPLOY.md, "Phone line", has the full list.
 - The Pi syncs with the cloud in both directions. Twilio's copies are deleted once they are confirmed archived.
 
 ### 7.3 Archive (cloud is the primary copy)
@@ -199,4 +199,4 @@ Total about $10–15/month, under the $30 cap.
 ## 9. Open items
 1. ~~LED driver part selection~~ → decided: Adafruit PCA9685 (#815).
 2. ~~Handset~~ → decided: Native Union POP Phone (USB-C), no hook switch in v1. Still to do: confirm Linux detects it as USB audio (`aplay -l`, `arecord -l`) and check whether its button shows up as an input key (`evtest`).
-3. ~~Cloud services~~ → decided (see 7.0). At build time: confirm the current OpenAI image, TTS and transcription model names and prices.
+3. ~~Cloud services~~ → decided (see 7.0). At build time: confirm the current OpenAI image and transcription model names and prices.

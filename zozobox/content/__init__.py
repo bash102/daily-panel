@@ -11,7 +11,7 @@ cache, in the shape docs/ENGINE.md "Content contract for M6" describes.
 
 Cloud clients sit behind small Protocols with Fake twins (`FakeClaude`,
 `FakeMedia`, `FakeWeather`); the SDKs are imported lazily. Keys come only
-from the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY).
+from the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY, AZURE_SPEECH_KEY).
 """
 
 from .claude import (

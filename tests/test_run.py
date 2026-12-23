@@ -27,6 +27,7 @@ from zozobox.run import Settings, Spec, Supervisor, last_scheduled, nightly_due
 NY = ZoneInfo("America/New_York")
 REPO = Path(__file__).resolve().parents[1]
 KEYS = {"ANTHROPIC_API_KEY": "sk-ant-x", "OPENAI_API_KEY": "sk-x",
+        "AZURE_SPEECH_KEY": "az-x", "AZURE_SPEECH_REGION": "eastus",
         "ZOZOBOX_CLOUD_URL": "https://box.example.net", "ZOZOBOX_BOX_TOKEN": "t0ken"}
 PY = sys.executable
 

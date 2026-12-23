@@ -109,7 +109,7 @@ from .paths import CONFIG_ENV, DATA_DIR_ENV, config_path_from_env, data_dir_from
 log = logging.getLogger("zozobox.run")
 
 STATE_FILE = "supervisor-state.json"
-AI_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+AI_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION")
 CONTENT_JOBS = ("nightly", "bootstrap")
 HEAVY_JOBS = ("nightly", "bootstrap", "mood")  # never two at once; memory-limited
 SYNC_CONFIG_EXIT = 3  # zozobox.sync.__main__.EXIT_CONFIG

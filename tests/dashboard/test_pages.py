@@ -565,8 +565,8 @@ def test_world_section_and_location_button(dash, client):
     title = t.index("<h2>O&#39;Neil's world</h2>")
     assert t.index("<h2>Weather location</h2>") < title < t.index("<h2>Box</h2>")
     assert ("Used now and then in stories and coloring pages. These lists are sent to Claude. "
-            "What a story or coloring page uses from them is also sent to OpenAI and kept in "
-            "your cloud archive.") in t
+            "What a story or coloring page uses from them is also sent to Microsoft (the voice) "
+            "and OpenAI (the drawings), and kept in your cloud archive.") in t
     assert '<button type="button" id="use-location">Use my location</button>' in t
     assert 'id="use-location-msg" role="status"' in t
     assert not re.search(r"\son\w+=", t)
@@ -1355,7 +1355,8 @@ def test_phone_line_card_explains_itself(dash, client):
             "messages stop playing but stay in the archive.") in t
     assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
             "phone service. They are used to recognize callers, greet them by name and text "
-            "whoever hears Buddy's messages. Names also go to OpenAI to be spoken. Nothing from "
+            "whoever hears Buddy's messages. Names also go to Microsoft, which makes the box's "
+            "voice. Nothing from "
             "this list goes to Claude.") in t
     _save_line(dash, AVA)
     t = client.get("/settings").text

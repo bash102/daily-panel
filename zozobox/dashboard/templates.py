@@ -472,7 +472,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <div><label for="lon">Longitude</label><input id="lon" name="location_lon" value="{{ f.location_lon }}" inputmode="decimal"></div></div>
 <p><button type="button" id="use-location">Use my location</button> <span id="use-location-msg" role="status" class="small muted"></span></p>
 <h2>{{ child_name }}'s world</h2>
-<p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to OpenAI and kept in your cloud archive.</p>
+<p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to Microsoft (the voice) and OpenAI (the drawings), and kept in your cloud archive.</p>
 <label for="care">Caregivers (one name per line)</label><textarea id="care" name="caregivers" rows="4">
 {{ f.caregivers }}</textarea>
 <label for="comfort">Comfort things (one per line, as Name: what it is)</label><textarea id="comfort" name="comfort_things" rows="4">
@@ -497,7 +497,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <p>Until then, Grandma-La can call from the number set up with the phone line, and she hears {{ child_name }}'s messages.</p>
 {% else %}<p>Only these numbers can call.</p>{% endif %}
 <p class="small muted">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
-<p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to OpenAI to be spoken. Nothing from this list goes to Claude.</p>
+<p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to Microsoft, which makes the box's voice. Nothing from this list goes to Claude.</p>
 <p class="small muted">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
 {% macro caller_row(n, id="", name="", number="") %}<fieldset><legend>Caller {{ n }}</legend>
 <input type="hidden" name="caller_id" value="{{ id }}">

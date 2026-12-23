@@ -102,6 +102,7 @@ Edit the env file as the service user: `nano ~/.config/zozobox/env`. Keep it mod
 |---|---|
 | `ANTHROPIC_API_KEY` | Anthropic Console. Create a **separate key** in a "zozobox" workspace and set a workspace spend limit (SPEC 7.0). |
 | `OPENAI_API_KEY` | OpenAI. Create a key in a separate project and set a project budget. |
+| `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Azure. In the Azure portal, create a Foundry resource in **East US** (`eastus`), East US 2 or West US 2, which have the HD voices. The resource's page shows its key. |
 | `ZOZOBOX_CLOUD_URL` | The worker's `PUBLIC_BASE_URL` (step 5), an `https://` URL. Sync is not started (and the token is never sent) while this or the token is still `replace-me`, or when the URL is not https. |
 | `ZOZOBOX_BOX_TOKEN` | The same value as the worker's `BOX_TOKEN` secret. |
 
@@ -200,7 +201,8 @@ Famous characters and brands are still not allowed in stories and drawings, so a
 **Where these settings go.**
 
 - **Claude** gets the three lists, with the child's name and age range, each time it writes or reviews a story or a coloring page. It gets the town's name only when you press **Suggest places**, and never the coordinates.
-- **OpenAI** speaks the stories and the coloring page introductions, so it gets any name or place in that text. For drawings it gets a short description of the picture, which can include a place or what a comfort thing looks like. Saved caregiver and comfort-thing names are taken out of drawing requests as you typed them, or with more capitals. Part of a name, a plural or a different spelling can slip through. One exception: an everyday lowercase word that is part of its own description (`blanket: a soft blue blanket`) stays.
+- **Microsoft Azure** speaks the stories and the coloring page introductions, so it gets any name or place in that text.
+- **OpenAI** makes the drawings. It gets a short description of the picture, which can include a place or what a comfort thing looks like. Saved caregiver and comfort-thing names are taken out of drawing requests as you typed them, or with more capitals. Part of a name, a plural or a different spelling can slip through. One exception: an everyday lowercase word that is part of its own description (`blanket: a soft blue blanket`) stays.
 - **Open-Meteo**, the weather service, gets the coordinates and no names.
 - **Your Cloudflare archive (R2)** keeps finished stories and coloring pages (text, audio and drawings) and printed pages, with any names and places in them. The lists themselves are not uploaded. Deleting an item on the dashboard, even permanently, does not delete the archive's copy.
 
@@ -241,7 +243,7 @@ Weather, letter words and the fixed phrases never use the lists.
 | Cloudflare R2: `control/config.json` | The list | Until the next change |
 | Cloudflare R2: `phrases/`, `content/index/` | The voiced names, no numbers | Kept |
 
-**Who receives them.** Names go to Cloudflare, Twilio (which greets callers by name) and OpenAI (which speaks them for the box). Numbers go to Cloudflare and Twilio. Nothing from the list goes to Claude. Backups of the box's data hold all of it too.
+**Who receives them.** Names go to Cloudflare, Twilio (which greets callers by name) and Microsoft Azure (which speaks them for the box). Numbers go to Cloudflare and Twilio. Nothing from the list goes to Claude. Backups of the box's data hold all of it too.
 
 ### Soundboard clips
 

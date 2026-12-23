@@ -57,10 +57,10 @@ from ..config import LETTER_CARD_WORDS
 from ..phone_line import caller_phrases, effective
 from . import evergreen as eg
 from . import prompts as P
+from .azure_speech import DEFAULT_VOICE, DEFAULT_VOICE_STYLE, AzureSpeechMedia
 from .claude import AnthropicClaude, ClaudeAPI, ClaudeError, DEFAULT_CLAUDE_MODEL, image_block
 from .openai_media import (
-    DEFAULT_IMAGE_MODEL, DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL, DEFAULT_VOICE,
-    DEFAULT_VOICE_INSTRUCTIONS, MediaAPI, MediaError, OpenAIMedia,
+    DEFAULT_IMAGE_MODEL, DEFAULT_STT_MODEL, MediaAPI, MediaError,
 )
 from .spend import SpendCapReached, SpendMeter
 from .weather import (FEEL_BANDS, TEMPLATE_ICONS, OpenMeteo, WeatherAPI, feel_slug,
@@ -84,10 +84,9 @@ NIGHTLY_JOBS = ("weather", "story", "letter", "coloring")
 class ContentConfig:
     claude_model: str = DEFAULT_CLAUDE_MODEL
     image_model: str = DEFAULT_IMAGE_MODEL
-    tts_model: str = DEFAULT_TTS_MODEL
     stt_model: str = DEFAULT_STT_MODEL
     voice: str = DEFAULT_VOICE
-    voice_instructions: str = DEFAULT_VOICE_INSTRUCTIONS
+    voice_style: str = DEFAULT_VOICE_STYLE
     image_quality: str = "medium"
     gen_effort: str = "medium"
     review_effort: str = "low"  # pass/fail classification
@@ -106,14 +105,13 @@ class ContentConfig:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "ContentConfig":
         """Non-secret overrides: ZOZOBOX_CLAUDE_MODEL, ZOZOBOX_IMAGE_MODEL,
-        ZOZOBOX_TTS_MODEL, ZOZOBOX_STT_MODEL, ZOZOBOX_TTS_VOICE,
+        ZOZOBOX_STT_MODEL, ZOZOBOX_TTS_VOICE,
         ZOZOBOX_IMAGE_QUALITY, ZOZOBOX_CONTENT_JOB_TIMEOUT_S."""
         env = os.environ if env is None else env
         c = cls()
         m = {
             "ZOZOBOX_CLAUDE_MODEL": "claude_model",
             "ZOZOBOX_IMAGE_MODEL": "image_model",
-            "ZOZOBOX_TTS_MODEL": "tts_model",
             "ZOZOBOX_STT_MODEL": "stt_model",
             "ZOZOBOX_TTS_VOICE": "voice",
             "ZOZOBOX_IMAGE_QUALITY": "image_quality",
@@ -145,14 +143,14 @@ class Clients:
     @classmethod
     def from_env(cls, config: ContentConfig | None = None) -> "Clients":
         """Real clients. Keys come from ANTHROPIC_API_KEY / OPENAI_API_KEY,
-        read by the SDKs themselves on first use."""
+        read by the SDKs themselves on first use, and AZURE_SPEECH_KEY."""
         c = config or ContentConfig.from_env()
         return cls(
             claude=AnthropicClaude(c.claude_model, timeout_s=c.api_timeout_s,
                                    max_retries=c.api_max_retries),
-            media=OpenAIMedia(
-                image_model=c.image_model, tts_model=c.tts_model, stt_model=c.stt_model,
-                voice=c.voice, voice_instructions=c.voice_instructions,
+            media=AzureSpeechMedia(
+                image_model=c.image_model, stt_model=c.stt_model,
+                voice=c.voice, voice_style=c.voice_style,
                 image_quality=c.image_quality, timeout_s=c.api_timeout_s,
                 max_retries=c.api_max_retries,
             ),
@@ -340,13 +338,13 @@ class Pipeline:
         self._checkpoint()
         return res.data
 
-    def _tts(self, rel: str, text: str, purpose: str, instructions: str | None = None) -> str:
+    def _tts(self, rel: str, text: str, purpose: str, style: str | None = None) -> str:
         """TTS `text`, loudness-normalise into media/<rel> (WAV). Returns rel.
-        `instructions` overrides the voice style for this line (None = default)."""
+        `style` overrides the voice style for this line (None = default)."""
         self._checkpoint()
         self.meter.ensure_budget(purpose)
         try:
-            res = self.clients.media.tts(text, instructions=instructions)
+            res = self.clients.media.tts(text, style=style)
         except MediaError as e:
             self.meter.record(e.usage, purpose)
             raise
@@ -940,7 +938,7 @@ class Pipeline:
                     continue
                 rel = f"phrases/{key}-{uuid.uuid4().hex[:8]}.wav"
                 try:
-                    self._tts(rel, text, "phrase_tts", eg.PHRASE_VOICE_INSTRUCTIONS.get(key))
+                    self._tts(rel, text, "phrase_tts", eg.PHRASE_VOICE_STYLES.get(key))
                     self._checkpoint()
                     # Fixed, hand-written text: passed; approval per store default.
                     item = self.store.content.add("phrase", media={"audio": rel},

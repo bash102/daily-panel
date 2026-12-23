@@ -1,12 +1,10 @@
-"""OpenAI images, text-to-speech and transcription.
+"""OpenAI images and transcription (speech is in azure_speech.py).
 
 The real client uses the official `openai` SDK (imported lazily):
-`client.images.generate`, `client.audio.speech.create` and
-`client.audio.transcriptions.create`. The key comes from the environment
+`client.images.generate` and `client.audio.transcriptions.create`. The key comes from the environment
 (OPENAI_API_KEY). Model names are configurable; the defaults ("gpt-image-2",
-"gpt-4o-mini-tts", "gpt-4o-mini-transcribe") must be verified at build time.
+"gpt-4o-mini-transcribe") must be verified at build time.
 
-One fixed warm, gentle voice is used for every clip (SPEC 7.0).
 `FakeMedia` returns tiny valid WAV/PNG bytes for tests.
 """
 
@@ -23,25 +21,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from .spend import Usage, openai_image_usage, openai_stt_usage, openai_tts_usage
+from .spend import Usage, openai_image_usage, openai_stt_usage
 
 log = logging.getLogger(__name__)
 
 DEFAULT_IMAGE_MODEL = "gpt-image-2"  # verify at build
-DEFAULT_TTS_MODEL = "gpt-4o-mini-tts"  # verify at build
 DEFAULT_STT_MODEL = "gpt-4o-mini-transcribe"  # verify at build
-# Chosen by ear at bring-up (2026-11-28) from 10 voices and several styles
-# (docs/BRINGUP.md): marin, a bright sing-song preschool-teacher delivery with
-# a little playful stretch. The old "a little slowly ... calm" text made praise
-# sound slow and flat, falling where it should lift.
-DEFAULT_VOICE = "marin"
-DEFAULT_VOICE_INSTRUCTIONS = (
-    "You are a joyful preschool music-and-learning teacher talking directly to one toddler. "
-    "Bright and melodic, sing-song but natural, every word clear. Smile while you speak, "
-    "with a touch of playful delight: let a key word stretch a little and the pitch rise "
-    "with excitement. Finish exclamations with a big, happy upward lift - never flat or "
-    "falling. Gentle, never shouty."
-)
 
 
 class MediaError(RuntimeError):
@@ -65,7 +50,7 @@ class TranscriptResult:
 
 
 class MediaAPI(Protocol):
-    def tts(self, text: str, instructions: str | None = None) -> MediaResult: ...  # WAV
+    def tts(self, text: str, style: str | None = None) -> MediaResult: ...  # WAV
     def image(self, prompt: str) -> MediaResult: ...  # PNG bytes
 
 
@@ -82,10 +67,7 @@ class OpenAIMedia:
         self,
         *,
         image_model: str = DEFAULT_IMAGE_MODEL,
-        tts_model: str = DEFAULT_TTS_MODEL,
         stt_model: str = DEFAULT_STT_MODEL,
-        voice: str = DEFAULT_VOICE,
-        voice_instructions: str = DEFAULT_VOICE_INSTRUCTIONS,
         image_size: str = "1024x1024",
         image_quality: str = "medium",
         client: Any = None,
@@ -93,10 +75,7 @@ class OpenAIMedia:
         max_retries: int = 2,
     ):
         self.image_model = image_model
-        self.tts_model = tts_model
         self.stt_model = stt_model
-        self.voice = voice
-        self.voice_instructions = voice_instructions
         self.image_size = image_size
         self.image_quality = image_quality
         self.timeout_s = timeout_s
@@ -139,22 +118,6 @@ class OpenAIMedia:
             raise MediaError(f"{what}: network error") from None
         except openai.OpenAIError as e:
             raise MediaError(f"{what}: {type(e).__name__}: {e}") from None
-
-    def tts(self, text: str, instructions: str | None = None) -> MediaResult:
-        """`instructions` overrides the voice style for this one line."""
-        client = self._get_client()
-        resp = self._call("tts", lambda: client.audio.speech.create(
-            model=self.tts_model,
-            voice=self.voice,
-            input=text,
-            instructions=instructions or self.voice_instructions,
-            response_format="wav",
-        ))
-        usage = openai_tts_usage(self.tts_model, text)
-        data = resp.read() if hasattr(resp, "read") else getattr(resp, "content", b"")
-        if not data:
-            raise MediaError("tts: empty audio", usage)
-        return MediaResult(bytes(data), usage, "wav")
 
     def image(self, prompt: str) -> MediaResult:
         client = self._get_client()
@@ -231,7 +194,7 @@ class FakeMedia:
         self.usd_tts = usd_tts
         self.usd_image = usd_image
         self.tts_texts: list[str] = []
-        self.tts_instructions: list[str | None] = []
+        self.tts_styles: list[str | None] = []
         self.image_prompts: list[str] = []
         self.transcribed: list[Path] = []
         self.transcript = ""
@@ -241,11 +204,11 @@ class FakeMedia:
     def _fails(rule: Any, arg: str) -> bool:
         return rule(arg) if callable(rule) else bool(rule)
 
-    def tts(self, text: str, instructions: str | None = None) -> MediaResult:
+    def tts(self, text: str, style: str | None = None) -> MediaResult:
         with self._lock:
             self.tts_texts.append(text)
-            self.tts_instructions.append(instructions)
-        usage = Usage("openai", DEFAULT_TTS_MODEL, len(text), 0, self.usd_tts)
+            self.tts_styles.append(style)
+        usage = Usage("azure", "fake-voice", len(text), 0, self.usd_tts)
         if self._fails(self.fail_tts, text):
             raise MediaError("fake tts failure", usage)
         return MediaResult(tiny_wav(), usage, "wav")
