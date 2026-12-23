@@ -118,7 +118,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-    from zozobox.boxconfig import load_app_config
+    from zozobox.boxconfig import AppSettings, ConfigError, load_app_config
     from zozobox.store import Store
 
     from .app import DashboardConfig, create_app
@@ -127,10 +127,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.warning("dashboard: no printer configured (--printer); reprints are disabled")
     try:
         printer = make_printer(args.printer, args.data_dir, args.config)
-        soundboard_dir = load_app_config(args.config, required=bool(args.config)).app.soundboard_dir
     except Exception as e:
         print(f"dashboard: cannot set up printer {args.printer!r}: {e}", file=sys.stderr)
         return 2
+    try:
+        dirs = load_app_config(args.config, required=bool(args.config)).app
+    except ConfigError as e:
+        log.warning("dashboard: using the default sound folders: %s", e)
+        dirs = AppSettings()
     try:
         store = Store(args.data_dir)  # never recover_outbox: the sync client owns leases
     except Exception as e:
@@ -141,7 +145,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         token = None if args.open_setup else setup_token(args.data_dir)
         app = create_app(store, printer, config=DashboardConfig(
-            cookie_secure=args.secure_cookies, setup_token=token, soundboard_dir=soundboard_dir,
+            cookie_secure=args.secure_cookies, setup_token=token,
+            soundboard_dir=dirs.soundboard_dir, phrases_dir=dirs.phrases_dir,
             setup_token_file=Path(args.data_dir) / SETUP_TOKEN_FILE if token else None))
         uvicorn.run(app, host=args.host, port=args.port, log_level="info" if args.verbose
                     else "warning", proxy_headers=False, server_header=False)

@@ -103,7 +103,8 @@ _REC_ID = re.compile(r"^[A-Za-z0-9_]{1,100}$")  # docs/SYNC.md rec_id rule
 @dataclass
 class DashboardConfig:
     auth_file: Path | None = None            # default: <data_dir>/dashboard_auth.json
-    soundboard_dir: Path | None = None       # default: <data_dir>/soundboard
+    soundboard_dir: Path | None = None
+    phrases_dir: Path | None = None
     cookie_secure: bool = False              # True when served over HTTPS only
     session_max_age_s: float = 30 * 86400
     login_max_failures: int = 5              # per client, per window
@@ -256,10 +257,12 @@ def create_app(
     )
     from jinja2 import DictLoader, Environment, select_autoescape
 
-    from ..engine.sources import StoreSoundboard
+    from ..engine.sources import DirPhraseBook, StorePhraseBook, StoreSoundboard
 
     cfg = config or DashboardConfig()
     soundboard = StoreSoundboard(store, cfg.soundboard_dir or Path(store.data_dir) / "soundboard")
+    phrases = StorePhraseBook(store, fallback=DirPhraseBook(
+        cfg.phrases_dir or Path(store.data_dir) / "assets" / "phrases"))
     pw = PasswordFile(cfg.auth_file or Path(store.data_dir) / AUTH_FILE_NAME, scrypt_n=cfg.scrypt_n)
     boot_secret = secrets.token_bytes(32)  # signs anonymous sessions before setup
     limiter = LoginLimiter(clock, cfg.login_max_failures, cfg.login_max_global_failures,
@@ -286,6 +289,7 @@ def create_app(
         size=_fmt_size,
         remaining=_fmt_remaining,
         media_kind=Q.media_kind,
+        sound_url=lambda clip: "/sound/" + Q.sound_id(clip),
         media_url=lambda rel: "/media/" + quote(str(rel), safe="/"),
         phone=_fmt_phone,
         tojson_pretty=lambda v: json.dumps(v, indent=2, ensure_ascii=False, default=str),
@@ -530,11 +534,12 @@ def create_app(
     @app.get("/")
     def home(request: Request, _s: Session = Depends(authed)):
         return render(request, "home.html", active="/", title="Home", h=Q.home(store),
-                      sounds=Q.safe(lambda: Q.sounds(store, soundboard), None, "soundboard"))
+                      sounds=Q.safe(lambda: Q.sounds(soundboard, phrases), None, "soundboard"))
 
-    @app.get("/sound/{name}")
-    def sound(name: str, _s: Session = Depends(authed)):
-        clip = next((p for p in soundboard.clips() if p.name == name), None)
+    @app.get("/sound/{sound_id}")
+    def sound(sound_id: str, _s: Session = Depends(authed)):
+        clip = next((p for s in Q.sounds(soundboard, phrases) for p in (s.clip, s.says_clip)
+                     if p and Q.sound_id(p) == sound_id), None)
         if clip is None:
             raise _NotFound()
         return FileResponse(clip, media_type=Q.MEDIA_TYPES.get(clip.suffix.lower()),

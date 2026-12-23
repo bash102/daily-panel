@@ -7,14 +7,17 @@ problem in one table never takes the whole dashboard down.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
+import os
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from pathlib import PurePosixPath
-from typing import Any, Callable
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Any, Callable
 
 from ..phone_line import DEFAULT_ID, effective, normalize_number
 from ..store import (
@@ -36,6 +39,9 @@ from ..store import (
 from ..sync.client import CONTROL_PREFIX
 from ..today import (card_content, letter_words, media_file, next_card, sound_keys,
                      story_content)
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..engine.sources import PhraseBook, Soundboard
 
 log = logging.getLogger(__name__)
 
@@ -381,31 +387,34 @@ def today_items(store: Store, pending: list[ContentItem]) -> list[TodayItem]:
             row("story", story_content(store), day.story_heard)]
 
 
-# -- soundboard ---------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class Sound:
     """A clip the soundboard button can play, and the words said after it."""
 
-    file: str
+    clip: Path
     name: str
     says: str | None
-    says_audio: str | None
+    says_clip: Path | None
 
 
-def sounds(store: Store, soundboard: Any) -> list[Sound]:
+def sound_id(clip: Path) -> str:
+    """Names a clip in a URL. File names can repeat across folders."""
+    return hashlib.sha256(os.fsencode(clip)).hexdigest()[:16]
+
+
+def sounds(soundboard: Soundboard, phrases: PhraseBook) -> list[Sound]:
     from ..content.evergreen import PHRASE_TEXTS
     from ..engine.sources import animal_phrase
 
     out = []
     for clip in soundboard.clips():
         phrase = animal_phrase(clip)
-        item = store.content.phrase(phrase) if phrase else None
-        said = media_file(store, item, "audio") is not None
-        out.append(Sound(clip.name, clip.stem.replace("_", " ").capitalize(),
-                         PHRASE_TEXTS.get(phrase) if said else None,
-                         item.media["audio"] if said else None))
+        says_clip = phrases.path_for(phrase) if phrase else None
+        # A file name need not be valid UTF-8, but the page must be.
+        name = os.fsencode(clip.stem).decode("utf-8", "replace")
+        name = re.sub(r"-[0-9a-f]{8}$", "", name)
+        out.append(Sound(clip, name.replace("_", " ").capitalize(),
+                         PHRASE_TEXTS.get(phrase) if says_clip else None, says_clip))
     return sorted(out, key=lambda s: (s.says is None, s.name))
 
 
