@@ -261,18 +261,18 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 <section class="card"><h2>What {{ child_name }} gets today</h2>
 {% if h.items is none %}<p class="warn">Unavailable.</p>
 {% else %}<p class="small muted">Each press prints the next card in this order. The story has its own button.</p>
-{% for t in h.items %}<div class="today">
-{% if t.item and t.kind != 'story' %}<a class="pic" href="/card/{{ t.item.id }}.png"><img loading="lazy" width="112" height="150" src="/card/{{ t.item.id }}.png" alt="The {{ t.kind }} card, full size"></a>{% endif %}
-<div><h3>{{ t.kind|capitalize }}{% set name = t.item and (t.item.meta.get('title') or t.item.meta.get('letter') or t.item.meta.get('summary')) %}{{ ': ' ~ name if name }}
-{% if t.done %} <span class="chip ok">{{ 'heard' if t.kind == 'story' else 'printed' }} today</span>
-{% elif t.item or t.kind == 'mood' %} <span class="chip">not {{ 'heard' if t.kind == 'story' else 'printed' }} yet</span>{% endif %}
+{% for t in h.items %}{% set story = t.kind == 'story' %}{% set verb = 'heard' if story else 'printed' %}<div class="today">
+{% if t.item and not story %}<a class="pic" href="/card/{{ t.item.id }}.png"><img loading="lazy" width="112" height="150" src="/card/{{ t.item.id }}.png" alt="The {{ t.kind }} card, full size"></a>{% endif %}
+{% set name = t.item and (t.item.meta.get('title') or t.item.meta.get('letter') or t.item.meta.get('summary')) %}
+<div><h3>{{ t.kind|capitalize }}{{ ': ' ~ name if name }}
+{% if t.done %} <span class="chip ok">{{ verb }} today</span>
+{% elif t.item or t.kind == 'mood' %} <span class="chip">not {{ verb }} yet</span>{% endif %}
 {% if t.next_up %} <span class="chip">next card</span>{% endif %}</h3>
 {% if t.kind == 'mood' %}<p>Prints the feeling {{ child_name }} answers with.</p>
-{% elif not t.item %}<p>Nothing is ready{{ ', so the box skips this card' if t.kind != 'story' }}.{% if t.waiting %} <a href="/approvals">{{ t.waiting }} waiting for approval</a>.{% endif %}</p>{% endif %}
-{% if t.kind == 'story' and t.item %}<details><summary>Read and listen</summary>
-{% for s in t.says %}<div class="text">{{ s }}</div>{% endfor %}{% for rel in t.audio %}{{ m.media(rel) }}{% endfor %}</details>
-{% else %}{% if t.says %}<p>Says: “{{ t.says|join(' ') }}”</p>{% endif %}
-{% if t.audio %}<details><summary>Listen</summary>{% for rel in t.audio %}{{ m.media(rel) }}{% endfor %}</details>{% endif %}{% endif %}
+{% elif not t.item %}<p>Nothing is ready{{ ', so the box skips this card' if not story }}.{% if t.waiting %} <a href="/approvals">{{ t.waiting }} waiting for approval</a>.{% endif %}</p>{% endif %}
+{% set says = t.says|join(' ') %}{% set whole = story and t.item %}
+{% if says and not whole %}<p>Says: “{{ says }}”</p>{% endif %}
+{% if t.audio %}<details><summary>{{ 'Read and listen' if story else 'Listen' }}</summary>{% if whole %}<div class="text">{{ says }}</div>{% endif %}{% for rel in t.audio %}{{ m.media(rel) }}{% endfor %}</details>{% endif %}
 </div></div>{% endfor %}{% endif %}
 </section>
 <div class="grid">
@@ -283,7 +283,7 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% else %}<p class="warn">No recent supervisor report. Engine and sync status unknown.</p>{% endif %}
 </div>
 <div class="card"><h2>Messages</h2>
-{% if h.phone_number %}<p>Number to call: <a href="tel:{{ h.phone_number }}">{{ h.phone_number|phone }}</a></p>{% endif %}
+{% if h.sync and h.sync.phone_number %}<p>Number to call: <a href="tel:{{ h.sync.phone_number }}">{{ h.sync.phone_number|phone }}</a></p>{% endif %}
 {% if h.withholds is none %}<p class="warn">Withhold status unavailable.</p>
 {% elif false in h.withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish until the cloud confirms.</p>{% endif %}
 {% if h.caller_messages is none %}<p class="warn">Messages unavailable.</p>

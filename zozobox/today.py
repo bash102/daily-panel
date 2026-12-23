@@ -1,7 +1,7 @@
-"""What the box prints and plays for a content item.
+"""What the box prints and plays today.
 
 Shared by the engine (engine/builders.py) and the dashboard's preview, so the
-preview shows the card that prints. Nothing here marks an item as served.
+preview shows what the buttons do. Nothing here changes the store.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .config import LETTER_CARD_WORDS
-from .store import Kind
+from .store import PRINT_ROTATION, Kind
 
 if TYPE_CHECKING:  # pragma: no cover
     from PIL import Image
@@ -69,6 +69,27 @@ def card_content(store: "Store", kind: Kind | str) -> "ContentItem | None":
     return c
 
 
+def next_card(store: "Store") -> "tuple[str, ContentItem | None]":
+    """What the next press of the print button plays: the first card from today's
+    place in the rotation that can print. Mood always can, and has no item."""
+    start = store.daily.rotation_index
+    for kind in PRINT_ROTATION[start:] + PRINT_ROTATION[:start]:
+        if kind == "mood":
+            break
+        if c := card_content(store, kind):
+            return kind, c
+    return "mood", None
+
+
+def story_content(store: "Store") -> "ContentItem | None":
+    """Today's story, if any of its sound files can play."""
+    c = store.content.current_for_today(Kind.STORY)
+    if c and not any(media_file(store, c, k) for k in sound_keys(c)):
+        log.warning("story %s has no playable chunks", c.id)
+        return None
+    return c
+
+
 def letter_words(c: "ContentItem") -> list[str]:
     return [str(w) for w in (c.meta.get("words") or []) if str(w).strip()]
 
@@ -103,11 +124,18 @@ def _natural_key(s: str):
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", s)]
 
 
-def story_chunk_keys(item: "ContentItem") -> list[str]:
-    keys = item.meta.get("chunks")
+def sound_keys(c: "ContentItem") -> list[str]:
+    """The item's own media keys that play, in order."""
+    if c.kind is Kind.LETTER:
+        return ["intro", *(f"word_{i}" for i in range(len(letter_words(c))))]
+    if c.kind is Kind.WEATHER:
+        return ["audio"]
+    if c.kind is Kind.COLORING:
+        return ["intro"]
+    keys = c.meta.get("chunks")
     if isinstance(keys, list) and keys:
-        return [str(k) for k in keys if str(k) in item.media]
-    chunked = sorted((k for k in item.media if k.startswith("chunk")), key=_natural_key)
+        return [str(k) for k in keys if str(k) in c.media]
+    chunked = sorted((k for k in c.media if k.startswith("chunk")), key=_natural_key)
     if chunked:
         return chunked
-    return ["audio"] if "audio" in item.media else []
+    return ["audio"] if "audio" in c.media else []
