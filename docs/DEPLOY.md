@@ -345,7 +345,7 @@ zbox zozobox.content bootstrap        # phrases, evergreen, soundboard pack
 
 ## Changing over to the generic names
 
-This applies once, to a box and worker from before the code stopped naming people. **Merging deploys the Pi, so migrate and deploy the worker before the merge.** The old worker cannot use the renamed D1 tables. The old box works with the old and the new worker, so no message is lost on the way. The box is stopped only to make a safe backup, and it stays stopped until it runs the new code so that the backup is complete. Pick a quiet time.
+This applies once, to a box and worker from before the code stopped naming people. **Merging deploys the Pi, so migrate and deploy the worker before the merge.** The old worker cannot use the renamed D1 tables. **"The new worker" in this section is the one at commit `a158458`, not a later one**: later versions refuse the old box's recordings of the child, ignore its commands to withhold them, and their migrations fail on a database that has only `0001`. The old box works with the old worker and with that one, so no message is lost on the way. The box is stopped only to make a safe backup, and it stays stopped until it runs the new code so that the backup is complete. Pick a quiet time.
 
 1. **On the Pi**, stop the box and back up its data. The SQLite database is only safe to copy while the box is stopped.
    ```bash
@@ -354,8 +354,9 @@ This applies once, to a box and worker from before the code stopped naming peopl
      cp -a ~/.local/share/zozobox "$backup" && echo "backup complete: $backup"
    ```
    **If it does not print `backup complete`, stop here**: the backup is missing or partial (a full SD card, for example). Write down the folder name. Rolling back needs it.
-2. **On the computer you deploy the worker from**, check out the branch of the pull request (not `main`), then:
+2. **On the computer you deploy the worker from**, at the top of the repo:
    ```bash
+   git checkout a158458
    cd cloud/worker
    npm ci
    npm run migrate:remote
@@ -411,7 +412,7 @@ npx wrangler secret delete GRANDMA_PIN
 3. Revert the merge on `main`. Do this after the restore: the revert deploys and starts the box.
 4. On the Pi, run the three commands of step 4 above. The last line must now be the revert: the new code would migrate the restored data again. Then run `sudo systemctl start app-zozobox`.
 
-The new worker stays: the migrations are not undone, and it still accepts the old box's paths and keys. The old box imports the messages the new worker recorded, including those left since the backup.
+The worker from `a158458` stays: the migrations are not undone, and it still accepts the old box's paths and keys. **If a later worker is deployed, deploy `a158458` again before you start the old box** (`git checkout a158458`, then `npm ci` and `npm run deploy` in `cloud/worker`). A later one would refuse the child's recordings and ignore a parent's withhold. The old box imports the messages the new worker recorded, including those left since the backup.
 
 **Restoring the backup undoes what parents did on the dashboard since then**: settings, approvals and withheld or deleted messages. A caller message that was withheld or purged after the backup becomes playable again, so withhold it again. The worker keeps the quiet hours, time zone and review delay it was last sent, because the box does not notice that its own went back. If you changed one of them since the backup, change it to something else on the dashboard, wait a minute, then set it to what you want. Anything else saved on the box after the backup is only in the `~/zozobox-migrated-...` folder.
 

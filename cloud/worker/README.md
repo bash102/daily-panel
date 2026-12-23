@@ -73,9 +73,10 @@ Optional vars:
 
 ## Upgrading a worker from before the generic names
 
-`migrations/0002` renames the D1 tables, and the old worker cannot use the renamed tables. Run the migrations and the deploy back to back, and calls that arrive in between fail:
+`migrations/0002` renames the D1 tables, and the old worker cannot use the renamed tables. Do this upgrade from commit `a158458`: in later versions `0002` fails on a database that has only `0001`, and the worker refuses the old box's paths for the child's messages. Run the migrations and the deploy back to back, and calls that arrive in between fail:
 
 ```bash
+git checkout a158458
 npm ci
 npm run migrate:remote
 npm run deploy
