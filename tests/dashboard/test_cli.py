@@ -42,7 +42,7 @@ def test_main_runs_uvicorn_with_args(tmp_path, monkeypatch):
     assert (tmp_path / "d" / "zozobox.db").exists()
 
 
-def test_main_uses_the_boxs_soundboard_folder(tmp_path, monkeypatch):
+def test_main_uses_the_boxs_sound_folders(tmp_path, monkeypatch):
     import uvicorn
 
     from zozobox.dashboard import app as dashboard_app
@@ -52,9 +52,14 @@ def test_main_uses_the_boxs_soundboard_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(dashboard_app, "create_app",
                         lambda store, printer, *, config: seen.update(config=config))
     box = tmp_path / "box.toml"
-    box.write_text(f'[app]\nsoundboard_dir = "{tmp_path / "clips"}"\n')
+    box.write_text(f'[app]\nsoundboard_dir = "{tmp_path / "clips"}"\n'
+                   f'phrases_dir = "{tmp_path / "phrases"}"\n')
     assert cli.main(["--data-dir", str(tmp_path / "d"), "--config", str(box)]) == 0
     assert seen["config"].soundboard_dir == tmp_path / "clips"
+    assert seen["config"].phrases_dir == tmp_path / "phrases"
+    box.write_text("bogus = 1\n")
+    assert cli.main(["--data-dir", str(tmp_path / "d"), "--config", str(box)]) == 0
+    assert seen["config"].soundboard_dir is None
 
 
 def test_main_bad_printer(tmp_path, capsys):

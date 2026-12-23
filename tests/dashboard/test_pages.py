@@ -114,27 +114,52 @@ def test_home_plays_the_sounds_the_button_plays(dash, client):
         s.write_media(f"phrases/{key}.wav", b"RIFF")
     for key, approval in (("pig", "approved"), ("owl", "rejected")):
         s.content.add(Kind.SOUNDBOARD, meta={"key": key}, safety="passed", approval=approval,
-                      media={"audio": f"soundboard/{key}-1.wav"})
-        s.write_media(f"soundboard/{key}-1.wav", b"RIFF")
+                      media={"audio": f"soundboard/{key}-1a2b3c4d.wav"})
+        s.write_media(f"soundboard/{key}-1a2b3c4d.wav", b"RIFF")
     t = client.get("/").text
-    assert re.findall(r'src="/sound/([^"]+)"', t) == [
-        "cow.wav", "duck.wav", "pig-1.wav", "row_boat.wav"]
+    urls = dict(re.findall(r'src="(/sound/[^"]+)" aria-label="([^"]+)"', t))
+    assert list(urls.values()) == ["Cow", "That&#39;s a cow!", "Duck", "Pig", "Row boat"]
     assert len(StoreSoundboard(s, s.data_dir / "soundboard").clips()) == 4
-    assert "That&#39;s a cow!" in t and "/media/phrases/animal_cow.wav" in t
-    assert "That&#39;s a duck!" not in t
-    r = client.get("/sound/row_boat.wav")
-    assert r.content == b"RIFFrow_boat" and r.headers["content-type"].startswith("audio/")
+    sounds = {name: client.get(url) for url, name in urls.items()}
+    assert sounds["Row boat"].content == b"RIFFrow_boat"
+    assert sounds["That&#39;s a cow!"].content == b"RIFF"
+    assert all(r.headers["content-type"].startswith("audio/") for r in sounds.values())
+
+
+def test_home_plays_same_named_clips_and_bundled_phrases(dash, client):
+    root = dash.store.data_dir
+    for rel in ("soundboard/a/cow.wav", "soundboard/b/cow.wav", "assets/phrases/animal_cow.wav"):
+        (root / rel).parent.mkdir(parents=True)
+        (root / rel).write_bytes(rel.encode())
+    urls = re.findall(r'src="(/sound/[^"]+)"', client.get("/").text)
+    assert [client.get(u).content for u in urls] == [
+        b"soundboard/a/cow.wav", b"assets/phrases/animal_cow.wav",
+        b"soundboard/b/cow.wav", b"assets/phrases/animal_cow.wav"]
+
+
+def test_home_survives_a_file_name_that_is_not_utf8(client, monkeypatch):
+    from pathlib import Path
+
+    from zozobox.engine import StoreSoundboard
+
+    monkeypatch.setattr(StoreSoundboard, "clips", lambda self: [Path("caf\udce9.wav")])
+    r = client.get("/")
+    assert r.status_code == 200 and "Caf\ufffd" in r.text
 
 
 def test_sound_refuses_what_the_button_does_not_play(dash, client):
+    from zozobox.dashboard.queries import sound_id
+
     s = dash.store
     (s.data_dir / "soundboard" / "starter").mkdir(parents=True)
     (s.data_dir / "soundboard" / "starter" / "old.wav").write_bytes(b"RIFF")
     (s.data_dir / "soundboard" / "cow.wav").write_bytes(b"RIFF")
-    for path in ("old.wav", "nope.wav", "zozobox.db", "..%2Fzozobox.db"):
+    old = sound_id(s.data_dir / "soundboard" / "starter" / "old.wav")
+    for path in (old, "cow.wav", "zozobox.db", "..%2Fzozobox.db"):
         assert client.get(f"/sound/{path}").status_code == 404
-    assert client.get("/sound/cow.wav").status_code == 200
-    assert dash.client().get("/sound/cow.wav").status_code == 303
+    cow = sound_id(s.data_dir / "soundboard" / "cow.wav")
+    assert client.get(f"/sound/{cow}").status_code == 200
+    assert dash.client().get(f"/sound/{cow}").status_code == 303
 
 
 @pytest.mark.parametrize("number, shown", [
