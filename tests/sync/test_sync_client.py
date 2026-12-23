@@ -118,7 +118,7 @@ def test_config_the_worker_spells_differently_is_not_pushed_again(client, cloud,
 
 def test_number_callers_dial_is_kept_for_the_dashboard(client, cloud, clock):
     client.run_once()
-    assert load_status(client.store.data_dir).phone_number is None  # an older worker
+    assert load_status(client.store.data_dir).phone_number is None
     cloud.config["phone_number"] = "+15555550123"
     clock.advance(hours=1)
     rep = client.run_once()
