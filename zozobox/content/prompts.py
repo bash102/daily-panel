@@ -261,6 +261,8 @@ def review_text_prompt(kind: str, text: str) -> str:
 def review_image_prompt(kind: str, meant: str) -> str:
     return (
         f"Review this generated {kind} image. It was meant to show: {meant}. Fail it if it "
-        "breaks any image or content rule, contains any text or letters, or does not "
-        "clearly show something friendly a toddler would recognise."
+        "breaks any image or content rule, contains any text or letters, has a border or "
+        "frame around the page, is drawn wrong (a missing, extra or misplaced head, face, "
+        "limb or main part), or does not clearly show something friendly a toddler would "
+        "recognise. A simple cartoon style is fine."
     )
