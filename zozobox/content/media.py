@@ -54,7 +54,7 @@ class MediaResult:
 
 class MediaAPI(Protocol):
     def tts(self, text: str, style: str | None = None) -> MediaResult: ...  # WAV
-    def image(self, prompt: str) -> MediaResult: ...  # PNG or JPEG
+    def image(self, prompt: str) -> MediaResult: ...  # some models send a JPEG, whatever `ext` says
 
 
 def secret(name: str) -> str:
