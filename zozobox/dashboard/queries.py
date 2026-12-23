@@ -282,7 +282,7 @@ class SyncInfo:
     last_error: str | None
     stale: bool          # no successful pass for SYNC_STALE_S (or never)
     never: bool          # the sync client has never reported
-    phone_number: str | None  # the number callers dial, once the cloud has reported it
+    phone_number: str | None
 
 
 def _parse_iso(v: Any) -> datetime | None:
@@ -338,18 +338,18 @@ def withhold_status(store: Store) -> dict[str, bool]:
     return {r["id"]: r["status"] == "done" for r in rows}
 
 
-# -- today --------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class TodayItem:
-    kind: str                  # a PRINT_ROTATION item, or "story"
-    item: ContentItem | None   # None for mood, and when nothing is ready
+    """A card in the print rotation, or the story. `item` is None for mood, and
+    when nothing is ready; `waiting` counts items of this kind to approve."""
+
+    kind: str
+    item: ContentItem | None
     says: tuple[str, ...]
-    audio: tuple[str, ...]     # media paths
-    done: bool                 # printed, or the story heard to the end
-    next_up: bool              # the next press of the print button
-    waiting: int               # items of this kind waiting for approval
+    audio: tuple[str, ...]
+    done: bool
+    next_up: bool
+    waiting: int
 
 
 def _says(kind: str, c: ContentItem | None) -> list[Any]:

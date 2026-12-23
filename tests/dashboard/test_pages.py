@@ -56,7 +56,7 @@ def test_home_previews_what_prints_and_is_said(dash, client, items):
     assert "Nothing is ready, so the box skips this card" in rows["coloring"]
     assert "1 waiting for approval" in rows["coloring"]
     assert "How are you feeling today?" in rows["mood"]
-    assert "Your story is still being made" in rows["story"]  # not approved yet
+    assert "Your story is still being made" in rows["story"]
 
 
 def test_home_previews_approved_story_and_coloring(dash, client, items):
@@ -68,12 +68,12 @@ def test_home_previews_approved_story_and_coloring(dash, client, items):
     assert "Once upon a time Buddy shared." in rows["story"] and "heard today" in rows["story"]
     assert items["story"].media["chunk_0"] in rows["story"]
     assert "A happy whale" in rows["coloring"] and "not printed yet" in rows["coloring"]
-    for k in ("story", "letter", "weather", "coloring"):  # looking uses nothing up
+    for k in ("story", "letter", "weather", "coloring"):
         assert not s.content.find(items[k].id).served
 
 
 def test_home_marks_what_the_next_press_plays(dash, client):
-    assert "next press" in today_rows(client)["mood"]  # nothing else is ready
+    assert "next press" in today_rows(client)["mood"]
     dash.store.content.add(Kind.WEATHER, meta={"summary": "Sunny", "sentence": "It is sunny!"},
                            safety="passed", approval="auto", for_date=dash.store.box_day())
     rows = today_rows(client)
@@ -105,7 +105,7 @@ def test_number_to_call_on_home_and_settings(dash, client, number, shown):
     from zozobox.sync.state import SyncState, save_state, state_path
 
     for page in ("/", "/settings"):
-        assert "Number to call" not in client.get(page).text  # not reported yet
+        assert "Number to call" not in client.get(page).text
     state = SyncState()
     state.status.phone_number = number
     save_state(state_path(dash.store.data_dir), state)
