@@ -1,0 +1,173 @@
+"""Drawings through OpenRouter, plus what the speech client shares with them.
+
+Requests go only to providers that keep no data (`zdr`). The key comes from
+OPENROUTER_API_KEY. `FakeMedia` returns tiny valid WAV/PNG bytes for tests.
+"""
+
+from __future__ import annotations
+
+import base64
+import http.client
+import io
+import json
+import os
+import re
+import struct
+import threading
+import time
+import urllib.error
+import urllib.request
+import wave
+import zlib
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from .spend import Usage, openrouter_image_usage
+
+DEFAULT_IMAGE_MODEL = "microsoft/mai-image-2.7-flash"
+
+
+class MediaError(RuntimeError):
+    def __init__(self, msg: str, usage: Usage | None = None, *, retryable: bool = True):
+        super().__init__(msg)
+        self.usage = usage
+        self.retryable = retryable
+
+
+@dataclass(frozen=True)
+class MediaResult:
+    data: bytes
+    usage: Usage | None = None
+    ext: str = "wav"
+
+
+class MediaAPI(Protocol):
+    def tts(self, text: str, style: str | None = None) -> MediaResult: ...  # WAV
+    def image(self, prompt: str) -> MediaResult: ...  # PNG or JPEG
+
+
+def secret(name: str) -> str:
+    """The key in `name`, or "" when it is missing or could not be sent."""
+    key = os.environ.get(name, "").strip()
+    # http.client quotes a header value it rejects in its error.
+    return key if re.fullmatch(r"[!-~]+", key) else ""
+
+
+class OpenRouterMedia:
+    def __init__(self, *, image_model: str = DEFAULT_IMAGE_MODEL, timeout_s: float = 180.0,
+                 max_retries: int = 2):
+        self.image_model = image_model
+        self.timeout_s = timeout_s
+        self.max_retries = max_retries
+
+    def image(self, prompt: str) -> MediaResult:
+        key = secret("OPENROUTER_API_KEY")
+        if not key:
+            raise MediaError("image: OPENROUTER_API_KEY is missing or invalid", retryable=False)
+        body = {"model": self.image_model, "modalities": ["image"],
+                "messages": [{"role": "user", "content": prompt}],
+                "provider": {"zdr": True, "data_collection": "deny"}}
+        raw = self._send(urllib.request.Request(
+            "https://openrouter.ai/api/v1/chat/completions", json.dumps(body).encode(),
+            {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}),
+            "image", "OPENROUTER_API_KEY")
+        try:
+            reply = json.loads(raw)
+        except ValueError:
+            reply = None
+        usage = openrouter_image_usage(self.image_model, reply)
+        try:
+            url = reply["choices"][0]["message"]["images"][0]["image_url"]["url"]
+            head, _, b64 = url.partition(";base64,")
+            data = base64.b64decode(b64, validate=True)
+        except (LookupError, TypeError, ValueError, AttributeError):
+            data = b""
+        if not data:
+            raise MediaError("image: no image data returned", usage)
+        return MediaResult(data, usage, "jpg" if head == "data:image/jpeg" else "png")
+
+    def _send(self, req: urllib.request.Request, what: str, settings: str) -> bytes:
+        for attempt in range(self.max_retries + 1):
+            try:
+                return self._post(req, what, settings)
+            except MediaError as e:
+                if not e.retryable or attempt == self.max_retries:
+                    raise
+                time.sleep(2 ** attempt)
+        raise AssertionError("unreachable")
+
+    def _post(self, req: urllib.request.Request, what: str, settings: str) -> bytes:
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 402:
+                raise MediaError(f"{what}: the account is out of credit", retryable=False) from None
+            hint = f" (check {settings})" if e.code in (401, 403) else ""
+            raise MediaError(f"{what}: API error {e.code}: {e.reason}{hint}",
+                             retryable=e.code in (408, 429) or e.code >= 500) from None
+        except TimeoutError:
+            raise MediaError(f"{what}: request timed out") from None
+        except (OSError, http.client.HTTPException):
+            raise MediaError(f"{what}: network error") from None
+
+
+# ----------------------------------------------------------------- fakes ----
+
+
+def tiny_wav(seconds: float = 0.1, rate: int = 16000) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"\x00\x00" * int(seconds * rate))
+    return buf.getvalue()
+
+
+def tiny_png(w: int = 8, h: int = 8) -> bytes:
+    """A white grayscale PNG, no Pillow needed."""
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        c = struct.pack(">I", len(data)) + tag + data
+        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    raw = b"".join(b"\x00" + b"\xff" * w for _ in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+class FakeMedia:
+    """Records prompts; returns tiny WAV/PNG. `fail_tts` / `fail_image` may be
+    a predicate on the text/prompt, or True, to raise MediaError."""
+
+    def __init__(self, *, fail_tts: Any = False, fail_image: Any = False,
+                 usd_tts: float = 0.001, usd_image: float = 0.04):
+        self.fail_tts = fail_tts
+        self.fail_image = fail_image
+        self.usd_tts = usd_tts
+        self.usd_image = usd_image
+        self.tts_texts: list[str] = []
+        self.tts_styles: list[str | None] = []
+        self.image_prompts: list[str] = []
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _fails(rule: Any, arg: str) -> bool:
+        return rule(arg) if callable(rule) else bool(rule)
+
+    def tts(self, text: str, style: str | None = None) -> MediaResult:
+        with self._lock:
+            self.tts_texts.append(text)
+            self.tts_styles.append(style)
+        usage = Usage("azure", "fake-voice", len(text), 0, self.usd_tts)
+        if self._fails(self.fail_tts, text):
+            raise MediaError("fake tts failure", usage)
+        return MediaResult(tiny_wav(), usage, "wav")
+
+    def image(self, prompt: str) -> MediaResult:
+        with self._lock:
+            self.image_prompts.append(prompt)
+        usage = Usage("openrouter", DEFAULT_IMAGE_MODEL, 0, 1, self.usd_image)
+        if self._fails(self.fail_image, prompt):
+            raise MediaError("fake image failure", usage)
+        return MediaResult(tiny_png(), usage, "png")

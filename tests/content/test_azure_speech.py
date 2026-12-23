@@ -8,6 +8,7 @@ import pytest
 
 from zozobox.content import MediaError, tiny_wav
 from zozobox.content import azure_speech as az
+from zozobox.content import media
 
 NS = {"s": "http://www.w3.org/2001/10/synthesis", "m": "https://www.w3.org/2001/mstts"}
 
@@ -17,7 +18,7 @@ def azure(monkeypatch):
     """Records requests; answers each with the next of `replies` (then a WAV)."""
     monkeypatch.setenv("AZURE_SPEECH_KEY", "k3y")
     monkeypatch.setenv("AZURE_SPEECH_REGION", "eastus")
-    monkeypatch.setattr(az.time, "sleep", lambda s: None)
+    monkeypatch.setattr(media.time, "sleep", lambda s: None)
     requests, replies = [], []
 
     def urlopen(req, timeout):

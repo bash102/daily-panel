@@ -243,10 +243,11 @@ Return the places."""
 
 def image_prompt(subject: str) -> str:
     return (
-        f"A children's coloring book page for a 2-year-old: {subject}. "
+        f"Black line art for a 2-year-old to color in: {subject}. One large subject, centered, "
+        "with plain empty white space all the way to every edge of the image. "
         "Thick, bold, clean black outlines on a pure white background. Simple large shapes, "
-        "friendly and cute, centered, lots of white space. No shading, no grey, no colour, "
-        "no text, no letters, no numbers, no border."
+        "friendly and cute. No shading, no grey, no colour, no text, no letters, no numbers, "
+        "no border, no frame."
     )
 
 

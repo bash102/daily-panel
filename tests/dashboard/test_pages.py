@@ -566,7 +566,7 @@ def test_world_section_and_location_button(dash, client):
     assert t.index("<h2>Weather location</h2>") < title < t.index("<h2>Box</h2>")
     assert ("Used now and then in stories and coloring pages. These lists are sent to Claude. "
             "What a story or coloring page uses from them is also sent to Microsoft (the voice) "
-            "and OpenAI (the drawings), and kept in your cloud archive.") in t
+            "and through OpenRouter to Microsoft (the drawings), and kept in your cloud archive.") in t
     assert '<button type="button" id="use-location">Use my location</button>' in t
     assert 'id="use-location-msg" role="status"' in t
     assert not re.search(r"\son\w+=", t)

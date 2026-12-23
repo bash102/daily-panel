@@ -135,7 +135,7 @@ def test_every_paid_call_logs_spend(pipeline, store, claude, media):
     assert len(spend) == n_paid
     p = spend[0].payload
     assert set(p) == {"provider", "model", "purpose", "usd", "input_units", "output_units"}
-    assert {e.payload["provider"] for e in spend} == {"anthropic", "openai", "azure"}
+    assert {e.payload["provider"] for e in spend} == {"anthropic", "openrouter", "azure"}
     purposes = {e.payload["purpose"] for e in spend}
     assert {"story", "story_review", "story_tts", "coloring_image", "coloring_image_review",
             "weather", "weather_tts"} <= purposes
@@ -1068,7 +1068,7 @@ def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
         "coloring_image_review": "f5c8c93910d9819a",
         "evergreen_coloring_image_review": "db6bc0eaefdfc050",
         "evergreen_letter_image_review": "7894652efbc223d6",
-        "image": "a20d55e4aa783cbd",
+        "image": "9d0709fa0974792c",
         "tts": "e0b2c1f2e8ec4aee",
     }
 

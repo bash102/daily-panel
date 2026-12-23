@@ -25,16 +25,14 @@ def test_unknown_model_priced_pessimistically():
     known = S.anthropic_usage("claude-opus-5-5", NS(input_tokens=1000, output_tokens=1000))
     unknown = S.anthropic_usage("mystery", NS(input_tokens=1000, output_tokens=1000))
     assert unknown.usd > known.usd
-    assert S.openai_image_usage("gpt-image-2", None).usd == S.PRICES["gpt-image-2"]["per_image"]
     assert S.azure_tts_usage(DEFAULT_VOICE, "x" * 1000).usd == pytest.approx(0.022)
-    assert S.openai_stt_usage("gpt-4o-mini-transcribe", 60).usd == pytest.approx(0.003)
 
 
 def test_meter_records_and_caps(store, clock):
     m = SpendMeter(store, clock)
-    m.record(S.Usage("openai", "gpt-image-2", 10, 20, 0.5), "coloring_image")
+    m.record(S.Usage("openrouter", "img-x", 10, 20, 0.5), "coloring_image")
     ev = store.events.query("spend")[0]
-    assert ev.payload == {"provider": "openai", "model": "gpt-image-2", "purpose": "coloring_image",
+    assert ev.payload == {"provider": "openrouter", "model": "img-x", "purpose": "coloring_image",
                           "usd": 0.5, "input_units": 10, "output_units": 20}
     assert m.month_to_date() == 0.5 and m.run_usd == 0.5
     m.ensure_budget("x")  # under the cap

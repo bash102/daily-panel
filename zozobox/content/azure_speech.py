@@ -7,35 +7,31 @@ for every clip (SPEC 7.0).
 
 from __future__ import annotations
 
-import http.client
 import os
 import re
-import time
-import urllib.error
 import urllib.request
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
-from .openai_media import MediaError, MediaResult, OpenAIMedia
+from .media import MediaError, MediaResult, OpenRouterMedia, secret
 from .spend import azure_tts_usage
 
 DEFAULT_VOICE = "en-US-Tiana:DragonHDLatestNeural"
 DEFAULT_VOICE_STYLE = "happy"
 
 
-class AzureSpeechMedia(OpenAIMedia):
-    """Azure for speech; pictures and transcription stay with OpenAI."""
+class AzureSpeechMedia(OpenRouterMedia):
+    """Azure for speech; drawings come from OpenRouter."""
 
-    def __init__(self, *, voice: str = DEFAULT_VOICE, **openai_kw: Any):
-        super().__init__(**openai_kw)
+    def __init__(self, *, voice: str = DEFAULT_VOICE, **image_kw: Any):
+        super().__init__(**image_kw)
         self.voice = voice
 
     def tts(self, text: str, style: str | None = None) -> MediaResult:
         """`style` (an Azure HD style name) overrides DEFAULT_VOICE_STYLE for this line."""
-        key = os.environ.get("AZURE_SPEECH_KEY", "").strip()
+        key = secret("AZURE_SPEECH_KEY")
         region = "".join(os.environ.get("AZURE_SPEECH_REGION", "").split()).lower()
-        # Check the key first: http.client quotes a header value it rejects in its error.
-        if not re.fullmatch(r"[!-~]+", key) or not re.fullmatch(r"[a-z0-9]+", region):
+        if not key or not re.fullmatch(r"[a-z0-9]+", region):
             raise MediaError("tts: AZURE_SPEECH_KEY or AZURE_SPEECH_REGION is missing or invalid",
                              retryable=False)
         # Azure refuses the whole line if it holds a character XML forbids.
@@ -51,29 +47,7 @@ class AzureSpeechMedia(OpenAIMedia):
              "X-Microsoft-OutputFormat": "riff-48khz-16bit-mono-pcm",
              "User-Agent": "button-box"})
         usage = azure_tts_usage(self.voice, spoken)
-        for attempt in range(self.max_retries + 1):
-            try:
-                data = self._post(req)
-                break
-            except MediaError as e:
-                if not e.retryable or attempt == self.max_retries:
-                    raise
-                time.sleep(2 ** attempt)
+        data = self._send(req, "tts", "AZURE_SPEECH_KEY and AZURE_SPEECH_REGION")
         if not data:
             raise MediaError("tts: empty audio", usage)
         return MediaResult(data, usage, "wav")
-
-    def _post(self, req: urllib.request.Request) -> bytes:
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
-                return r.read()
-        except urllib.error.HTTPError as e:
-            if e.code in (401, 403):
-                raise MediaError("tts: authentication failed (check AZURE_SPEECH_KEY and "
-                                 "AZURE_SPEECH_REGION)", retryable=False) from None
-            raise MediaError(f"tts: API error {e.code}: {e.reason}",
-                             retryable=e.code in (408, 429) or e.code >= 500) from None
-        except TimeoutError:
-            raise MediaError("tts: request timed out") from None
-        except (OSError, http.client.HTTPException):
-            raise MediaError("tts: network error") from None
