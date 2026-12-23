@@ -29,7 +29,7 @@ The unit runs `python -m zozobox.run`, a small supervisor ([`zozobox/run.py`](..
 | `mood` | `python -m zozobox.mood reprocess` | Hourly: mood takes recorded while offline. |
 | `bootstrap` | `python -m zozobox.content bootstrap` | Automatically while fixed phrases, the callers' names included, are missing (not just awaiting approval). Checked a minute after start and then every 6 hours, and run at most once every 12 hours. |
 
-`nightly`, `mood` and `bootstrap` need both AI keys. These three heavy jobs never run at the same time (the supervisor waits, and content also holds its own lock), and the content CLI enforces the spend cap. A child that exits with its configuration-error status (engine or dashboard `2`, a bad `box.toml` or a store that cannot be opened; sync `3`) is not restarted in a loop: the supervisor logs the error and retries every 5 minutes. Any other exit, an uncaught exception (`1`) included, is restarted with backoff. Anything missing from the env file is logged once at start-up and only the parts that need it are skipped, so the engine and the dashboard keep running and the health check stays green.
+`nightly`, `mood` and `bootstrap` need the Anthropic and OpenAI keys; `nightly` and `bootstrap` also need the Azure key and region. These three heavy jobs never run at the same time (the supervisor waits, and content also holds its own lock), and the content CLI enforces the spend cap. A child that exits with its configuration-error status (engine or dashboard `2`, a bad `box.toml` or a store that cannot be opened; sync `3`) is not restarted in a loop: the supervisor logs the error and retries every 5 minutes. Any other exit, an uncaught exception (`1`) included, is restarted with backoff. Anything missing from the env file is logged once at start-up and only the parts that need it are skipped, so the engine and the dashboard keep running and the health check stays green.
 
 Limits the supervisor puts on its jobs, because the unit is one cgroup:
 
@@ -102,6 +102,7 @@ Edit the env file as the service user: `nano ~/.config/zozobox/env`. Keep it mod
 |---|---|
 | `ANTHROPIC_API_KEY` | Anthropic Console. Create a **separate key** in a "zozobox" workspace and set a workspace spend limit (SPEC 7.0). |
 | `OPENAI_API_KEY` | OpenAI. Create a key in a separate project and set a project budget. |
+| `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Azure. In the Azure portal, create a Foundry resource on the Standard (S0) tier in **East US** (`eastus`), East US 2 or West US 2, which have the HD voices. The resource's page shows its key. |
 | `ZOZOBOX_CLOUD_URL` | The worker's `PUBLIC_BASE_URL` (step 5), an `https://` URL. Sync is not started (and the token is never sent) while this or the token is still `replace-me`, or when the URL is not https. |
 | `ZOZOBOX_BOX_TOKEN` | The same value as the worker's `BOX_TOKEN` secret. |
 
@@ -181,7 +182,7 @@ journalctl -u app-zozobox -g setup        # the same token, in the dashboard's l
 
 From a tailnet device, open `https://raspberryfly.tailaba449.ts.net:8792/setup?token=<token>` and choose the password. The token file is deleted once the password is set.
 
-**Content bootstrap.** Once both AI keys are in the env file, the supervisor notices that the fixed phrases are missing (about a minute after start) and runs `python -m zozobox.content bootstrap` by itself: the phrases, the evergreen fallbacks and the soundboard starter pack. Follow it with `journalctl -u app-zozobox -g bootstrap -f`. It respects the spend cap; if it stops early, the supervisor tries again after 12 hours while phrases are still missing. To run it now instead, see "Run content by hand" under Operating.
+**Content bootstrap.** Once the Anthropic, OpenAI and Azure values are in the env file, the supervisor notices that the fixed phrases are missing (about a minute after start) and runs `python -m zozobox.content bootstrap` by itself: the phrases, the evergreen fallbacks and the soundboard starter pack. Follow it with `journalctl -u app-zozobox -g bootstrap -f`. It respects the spend cap; if it stops early, the supervisor tries again after 12 hours while phrases are still missing. To run it now instead, see "Run content by hand" under Operating.
 
 **Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (it starts as `Buddy`), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases; this is the first-month approval rule (SPEC 7.1). The nightly run (about 02:30) makes new content each night, and that content also waits for approval during the first month, except the weather, which needs no approval. The first nightly run is at the first 02:30 after the first start.
 
@@ -200,7 +201,8 @@ Famous characters and brands are still not allowed in stories and drawings, so a
 **Where these settings go.**
 
 - **Claude** gets the three lists, with the child's name and age range, each time it writes or reviews a story or a coloring page. It gets the town's name only when you press **Suggest places**, and never the coordinates.
-- **OpenAI** speaks the stories and the coloring page introductions, so it gets any name or place in that text. For drawings it gets a short description of the picture, which can include a place or what a comfort thing looks like. Saved caregiver and comfort-thing names are taken out of drawing requests as you typed them, or with more capitals. Part of a name, a plural or a different spelling can slip through. One exception: an everyday lowercase word that is part of its own description (`blanket: a soft blue blanket`) stays.
+- **Microsoft Azure** speaks the stories and the coloring page introductions, so it gets any name or place in that text.
+- **OpenAI** makes the drawings. It gets a short description of the picture, which can include a place or what a comfort thing looks like. Saved caregiver and comfort-thing names are taken out of drawing requests as you typed them, or with more capitals. Part of a name, a plural or a different spelling can slip through. One exception: an everyday lowercase word that is part of its own description (`blanket: a soft blue blanket`) stays.
 - **Open-Meteo**, the weather service, gets the coordinates and no names.
 - **Your Cloudflare archive (R2)** keeps finished stories and coloring pages (text, audio and drawings) and printed pages, with any names and places in them. The lists themselves are not uploaded. Deleting an item on the dashboard, even permanently, does not delete the archive's copy.
 
@@ -241,7 +243,7 @@ Weather, letter words and the fixed phrases never use the lists.
 | Cloudflare R2: `control/config.json` | The list | Until the next change |
 | Cloudflare R2: `phrases/`, `content/index/` | The voiced names, no numbers | Kept |
 
-**Who receives them.** Names go to Cloudflare, Twilio (which greets callers by name) and OpenAI (which speaks them for the box). Numbers go to Cloudflare and Twilio. Nothing from the list goes to Claude. Backups of the box's data hold all of it too.
+**Who receives them.** Names go to Cloudflare, Twilio (which greets callers by name) and Microsoft Azure (which speaks them for the box). Numbers go to Cloudflare and Twilio. Nothing from the list goes to Claude. Backups of the box's data hold all of it too.
 
 ### Soundboard clips
 
@@ -523,6 +525,21 @@ It asks for the PIN again, lets in anyone who has it, ignores the caller list an
 The new worker can stay. The old box imports the messages left since the backup, but plays only the newest one, whoever left it, and doesn't say who it is from. The worker keeps using the saved caller list until you change the quiet hours, time zone, review delay or child's name on the old box. After that only `REPLY_CONTACT_NUMBER` can call.
 
 What parents did on the dashboard since the backup is undone, as described at the end of "Changing over to the generic names". If you move forward again later, start from step 1 and save the list again. Older messages have then lost their caller: saving the list gives them all to Grandma-La or, if she isn't listed by that name, to the person who hears the child's messages. Only the last one the old box held plays.
+
+## Changing over to the Azure voice
+
+This applies once, to a box that already runs with the OpenAI voice. **Merging deploys the Pi, so add the Azure values before the merge.** Without them the box makes no new content, and the story button soon says only that the story is still being made.
+
+1. **Before the merge, on the Pi**, add `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` to `~/.config/zozobox/env` (step 4). The old program ignores them. If the file sets `ZOZOBOX_TTS_VOICE`, remove that line: OpenAI's voice names don't work with Azure.
+2. **Merge**, and wait until `git-deploy status daily-panel` shows the new commit as `active`.
+3. **Re-record the old clips**, or the box speaks in two voices. Bootstrap by itself only makes clips that are missing. Define `zbox` as in "Run content by hand" under [Operating](#operating), then:
+   ```bash
+   zbox zozobox.content bootstrap --force --force-evergreen-audio
+   ```
+   This is 190 clips, about $0.40. Add `--force-soundboard` only if the box still plays the spoken starter clips: it also makes the ones you rejected again.
+4. **Approve the new phrases** in **Approvals** during the first-month approval period. Until then the box plays the old ones. The ready-made stories, cards and weather lines change without approval. Stories and cards the box has already made keep the old voice.
+
+To go back, revert the merge on GitHub. This works only until OpenAI's old voice shuts down on January 6, 2027. The old program ignores the Azure values and plays the new clips.
 
 ## Moving from the old standalone install
 

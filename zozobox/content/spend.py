@@ -2,7 +2,7 @@
 
 After every paid API call the pipeline logs a store event of type `spend`:
 
-    {provider: "anthropic"|"openai", model, purpose, usd, input_units, output_units}
+    {provider: "anthropic"|"openai"|"azure", model, purpose, usd, input_units, output_units}
 
 `usd` is an estimate from the call's usage and the price table below (verify
 the prices at build time; providers change them). Before each paid call the
@@ -25,19 +25,19 @@ SPEND_EVENT = "spend"
 CAP_EVENT = "spend_cap_reached"
 
 # USD per 1M units. Anthropic: tokens. OpenAI images: tokens (text in, image
-# out). OpenAI TTS: input characters (no usage is returned for speech).
+# out). Azure speech: billed characters, which include the style tag.
 # OpenAI STT: audio seconds -> per-minute price below. VERIFY AT BUILD.
 # Verified 2026-11-28 against platform.claude.com model pricing and
 # developers.openai.com/api/docs/pricing (gpt-image-2: text in $5, image in
-# $8, image out $30; gpt-4o-mini-tts: text in $0.60 + audio out $12 per 1M
-# tokens, approximated per character; gpt-4o-mini-transcribe: $0.003/min).
+# $8, image out $30; gpt-4o-mini-transcribe: $0.003/min). Azure HD voices: $22 per 1M characters
+# (prices.azure.com, eastus, 2026-12-23).
 PRICES: dict[str, dict[str, float]] = {
     "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20},
     "claude-opus-5": {"input": 5.00, "output": 25.00, "cache_read": 0.50},
     "claude-opus-4-8": {"input": 5.00, "output": 25.00, "cache_read": 0.50},
     "gpt-image-2": {"input": 5.00, "output": 30.00, "per_image": 0.05},
     "gpt-image-1": {"input": 5.00, "output": 40.00, "per_image": 0.05},
-    "gpt-4o-mini-tts": {"input_chars": 15.00},
+    "en-US-Tiana:DragonHDLatestNeural": {"input_chars": 22.00},
     "gpt-4o-mini-transcribe": {"per_minute": 0.003},
 }
 # Unknown models are priced pessimistically so the cap still bites.
@@ -88,9 +88,9 @@ def openai_image_usage(model: str, usage) -> Usage:
     return Usage("openai", model, inp, out, round(usd, 6))
 
 
-def openai_tts_usage(model: str, text: str) -> Usage:
-    n = len(text)
-    return Usage("openai", model, n, 0, round(n * _price(model, "input_chars") / 1e6, 6))
+def azure_tts_usage(voice: str, spoken: str) -> Usage:
+    n = len(spoken)
+    return Usage("azure", voice, n, 0, round(n * _price(voice, "input_chars") / 1e6, 6))
 
 
 def openai_stt_usage(model: str, seconds: float) -> Usage:

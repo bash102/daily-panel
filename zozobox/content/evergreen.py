@@ -51,13 +51,10 @@ PHRASE_TEXTS: dict[str, str] = {
     "animal_lion": "That's a lion!",
 }
 
-# Per-phrase voice style overrides (default: openai_media.DEFAULT_VOICE_INSTRUCTIONS).
+# Per-phrase voice style overrides (default: azure_speech.DEFAULT_VOICE_STYLE).
 # The quiet-hours lines must sound sleepy, not cheerful.
-_SLEEPY_VOICE = ("A soft, sing-song bedtime voice, like a gentle lullaby teacher tucking a "
-                 "toddler in. Quiet, slow and soothing; 'night-night' sung softly, falling "
-                 "gently to sleep.")
-PHRASE_VOICE_INSTRUCTIONS: dict[str, str] = {
-    k: _SLEEPY_VOICE for k in PHRASE_TEXTS if k == "sleepy" or k.startswith("sleepy_")
+PHRASE_VOICE_STYLES: dict[str, str] = {
+    k: "quiet" for k in PHRASE_TEXTS if k == "sleepy" or k.startswith("sleepy_")
 }
 
 

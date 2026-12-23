@@ -135,7 +135,7 @@ def test_every_paid_call_logs_spend(pipeline, store, claude, media):
     assert len(spend) == n_paid
     p = spend[0].payload
     assert set(p) == {"provider", "model", "purpose", "usd", "input_units", "output_units"}
-    assert {e.payload["provider"] for e in spend} == {"anthropic", "openai"}
+    assert {e.payload["provider"] for e in spend} == {"anthropic", "openai", "azure"}
     purposes = {e.payload["purpose"] for e in spend}
     assert {"story", "story_review", "story_tts", "coloring_image", "coloring_image_review",
             "weather", "weather_tts"} <= purposes
@@ -483,12 +483,12 @@ class BlockingTTS(FakeMedia):
         self.gate, self.blocked = threading.Event(), threading.Event()
         self.block_at, self.n = block_at, 0
 
-    def tts(self, text, instructions=None):
+    def tts(self, text, style=None):
         self.n += 1
         if self.n >= self.block_at:
             self.blocked.set()
             self.gate.wait(10)
-        return super().tts(text, instructions)
+        return super().tts(text, style)
 
 
 def _leftovers(store):
@@ -910,8 +910,8 @@ def test_real_ffmpeg_normalizer(store, clients, clock):
 def test_phrase_voice_overrides_reach_tts(store, clients, clock, media):
     # The sleeping line is hushed; every other phrase uses the default voice style.
     Pipeline(store, clients, clock).bootstrap_phrases()
-    by_text = dict(zip(media.tts_texts, media.tts_instructions))
-    assert by_text[eg.PHRASE_TEXTS["sleepy"]] == eg.PHRASE_VOICE_INSTRUCTIONS["sleepy"]
+    by_text = dict(zip(media.tts_texts, media.tts_styles))
+    assert by_text[eg.PHRASE_TEXTS["sleepy"]] == "quiet"
     assert by_text[eg.PHRASE_TEXTS["praise_well_done"]] is None  # client default
     assert "Night-night" in eg.PHRASE_TEXTS["sleepy"]
 
@@ -926,13 +926,6 @@ def test_force_evergreen_audio_rerecords_only_speech(store, clients, clock, medi
     assert set(out.values()) == {"ready"}
     assert len(media.tts_texts) == 2 * n_tts  # every clip re-recorded
     assert len(media.image_prompts) == n_img  # the coloring art is kept
-
-
-def test_default_voice_is_the_bring_up_choice():
-    from zozobox.content import openai_media as om
-
-    assert om.DEFAULT_VOICE == "marin"
-    assert "upward lift" in om.DEFAULT_VOICE_INSTRUCTIONS
 
 
 # ---------------------------------------------------------- child's name ----
@@ -1061,7 +1054,7 @@ def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
         claude.setdefault(c.purpose, []).append(
             [c.system, c.content, c.schema, c.effort, c.max_tokens])
     sent = {**claude, "image": media.image_prompts,
-            "tts": [media.tts_texts, media.tts_instructions]}
+            "tts": [media.tts_texts, media.tts_styles]}
     assert {k: digest(v) for k, v in sent.items()} == {
         "weather": "789efc32e4537af6",
         "weather sentence_review": "b4060a36af081413",
@@ -1076,7 +1069,7 @@ def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
         "evergreen_coloring_image_review": "db6bc0eaefdfc050",
         "evergreen_letter_image_review": "7894652efbc223d6",
         "image": "a20d55e4aa783cbd",
-        "tts": "82955083421a2b82",
+        "tts": "e0b2c1f2e8ec4aee",
     }
 
 

@@ -8,6 +8,7 @@ import pytest
 from zozobox.content import Clients, FakeClaude, FakeMedia, FakeWeather, SpendCapReached, SpendMeter
 from zozobox.content import __main__ as cli
 from zozobox.content import spend as S
+from zozobox.content.azure_speech import DEFAULT_VOICE
 from zozobox.store import Store
 
 
@@ -25,7 +26,7 @@ def test_unknown_model_priced_pessimistically():
     unknown = S.anthropic_usage("mystery", NS(input_tokens=1000, output_tokens=1000))
     assert unknown.usd > known.usd
     assert S.openai_image_usage("gpt-image-2", None).usd == S.PRICES["gpt-image-2"]["per_image"]
-    assert S.openai_tts_usage("gpt-4o-mini-tts", "x" * 1000).usd == pytest.approx(0.015)
+    assert S.azure_tts_usage(DEFAULT_VOICE, "x" * 1000).usd == pytest.approx(0.022)
     assert S.openai_stt_usage("gpt-4o-mini-transcribe", 60).usd == pytest.approx(0.003)
 
 
