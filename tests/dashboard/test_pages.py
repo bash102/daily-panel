@@ -99,6 +99,44 @@ def test_card_picture_refuses_what_has_no_card(dash, client, items):
     assert dash.client().get(f"/card/{items['letter'].id}.png").status_code == 303
 
 
+def test_home_plays_the_sounds_the_button_plays(dash, client):
+    from zozobox.engine import StoreSoundboard
+
+    s = dash.store
+    assert "No sounds yet" in client.get("/").text
+    folder = s.data_dir / "soundboard" / "imported"
+    folder.mkdir(parents=True)
+    for n in ("cow", "duck", "row_boat"):
+        (folder / f"{n}.wav").write_bytes(b"RIFF" + n.encode())
+    for key, approval in (("animal_cow", "approved"), ("animal_duck", "pending")):
+        s.content.add(Kind.PHRASE, meta={"key": key}, safety="passed", approval=approval,
+                      media={"audio": f"phrases/{key}.wav"})
+        s.write_media(f"phrases/{key}.wav", b"RIFF")
+    for key, approval in (("pig", "approved"), ("owl", "rejected")):
+        s.content.add(Kind.SOUNDBOARD, meta={"key": key}, safety="passed", approval=approval,
+                      media={"audio": f"soundboard/{key}-1.wav"})
+        s.write_media(f"soundboard/{key}-1.wav", b"RIFF")
+    t = client.get("/").text
+    assert re.findall(r'src="/sound/([^"]+)"', t) == [
+        "cow.wav", "duck.wav", "pig-1.wav", "row_boat.wav"]
+    assert len(StoreSoundboard(s, s.data_dir / "soundboard").clips()) == 4
+    assert "That&#39;s a cow!" in t and "/media/phrases/animal_cow.wav" in t
+    assert "That&#39;s a duck!" not in t
+    r = client.get("/sound/row_boat.wav")
+    assert r.content == b"RIFFrow_boat" and r.headers["content-type"].startswith("audio/")
+
+
+def test_sound_refuses_what_the_button_does_not_play(dash, client):
+    s = dash.store
+    (s.data_dir / "soundboard" / "starter").mkdir(parents=True)
+    (s.data_dir / "soundboard" / "starter" / "old.wav").write_bytes(b"RIFF")
+    (s.data_dir / "soundboard" / "cow.wav").write_bytes(b"RIFF")
+    for path in ("old.wav", "nope.wav", "zozobox.db", "..%2Fzozobox.db"):
+        assert client.get(f"/sound/{path}").status_code == 404
+    assert client.get("/sound/cow.wav").status_code == 200
+    assert dash.client().get("/sound/cow.wav").status_code == 303
+
+
 @pytest.mark.parametrize("number, shown", [
     ("+15555550123", "(555) 555-0123"), ("+442079460000", "+442079460000")])
 def test_number_to_call_on_home_and_settings(dash, client, number, shown):

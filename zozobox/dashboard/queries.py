@@ -381,6 +381,34 @@ def today_items(store: Store, pending: list[ContentItem]) -> list[TodayItem]:
             row("story", story_content(store), day.story_heard)]
 
 
+# -- soundboard ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Sound:
+    """A clip the soundboard button can play, and the words said after it."""
+
+    file: str
+    name: str
+    says: str | None
+    says_audio: str | None
+
+
+def sounds(store: Store, soundboard: Any) -> list[Sound]:
+    from ..content.evergreen import PHRASE_TEXTS
+    from ..engine.sources import animal_phrase
+
+    out = []
+    for clip in soundboard.clips():
+        phrase = animal_phrase(clip)
+        item = store.content.phrase(phrase) if phrase else None
+        said = media_file(store, item, "audio") is not None
+        out.append(Sound(clip.name, clip.stem.replace("_", " ").capitalize(),
+                         PHRASE_TEXTS.get(phrase) if said else None,
+                         item.media["audio"] if said else None))
+    return sorted(out, key=lambda s: (s.says is None, s.name))
+
+
 # -- home ---------------------------------------------------------------------
 
 

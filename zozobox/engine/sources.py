@@ -251,6 +251,13 @@ class StoreSoundboard:
         return sorted(out)
 
 
+def animal_phrase(clip: Path) -> str | None:
+    """The phrase that names the animal after a clip named after one
+    (cow.wav -> animal_cow). Starter clips (cow-<id>.wav) already say it."""
+    name = f"animal_{clip.stem}"
+    return name if name in PHRASES else None
+
+
 class FakeSoundboard:
     def __init__(self, clips: Iterable[str | Path] = ()):
         self._clips = [Path(c) for c in clips]

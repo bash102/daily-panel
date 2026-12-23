@@ -65,6 +65,7 @@ margin:4px 0}
 .today .pic{flex:0 0 112px}
 .today .pic img{display:block;width:112px;height:150px;object-fit:contain;background:#fff;
 border:1px solid var(--line)}
+#soundboard{scroll-margin-top:130px}
 summary{cursor:pointer;padding:11px 0}
 .bar{background:var(--chip);border-radius:6px;height:14px;overflow:hidden}
 .bar>span{display:block;height:100%;background:var(--accent)}
@@ -275,6 +276,15 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% if t.audio %}<details><summary>{{ 'Read and listen' if story else 'Listen' }}</summary>{% if whole %}<div class="text">{{ says }}</div>{% endif %}{% for rel in t.audio %}{{ m.media(rel) }}{% endfor %}</details>{% endif %}
 </div></div>{% endfor %}{% endif %}
 </section>
+<section class="card" id="soundboard"><h2>Soundboard</h2>
+{% if sounds is none %}<p class="warn">Unavailable.</p>
+{% elif not sounds %}<p class="muted">No sounds yet.</p>
+{% else %}<p class="small muted">Each press plays one of these at random. After an animal's sound, the box says its name.</p>
+<details><summary>Listen to all {{ sounds|length }}</summary><div class="grid">
+{% for s in sounds %}<div><h3>{{ s.name }}</h3><audio controls preload="none" src="/sound/{{ s.file|urlencode }}" aria-label="{{ s.name }}"></audio>
+{% if s.says %}<p class="small">Then says: “{{ s.says }}”</p>{{ m.media(s.says_audio) }}{% endif %}</div>
+{% endfor %}</div></details>{% endif %}
+</section>
 <div class="grid">
 <div class="card"><h2>Box processes</h2>
 {% if h.processes %}{% for name, state in h.processes.items() %}
@@ -356,6 +366,7 @@ ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 <div><label for="day">Day</label><input id="day" type="date" name="day" value="{{ day or '' }}"></div>
 <div style="align-self:end"><button>Show</button> {% if day %}<a class="btn" href="/archive?kind={{ kind }}">All days</a>{% endif %}</div></form>
 <p></p>
+{% if kind == 'soundboard' %}<p>These are computer-voice clips. The sounds the button plays now are on <a href="/#soundboard">Home</a>.</p>{% endif %}
 {% if kind in content_kinds %}
 {% for item in items %}<div class="card"><b><a href="/archive/item/{{ item.id }}">{{ item.meta.get('title') or item.meta.get('letter') or (item.meta.get('key') and (item.meta.get('text') or item.meta.get('key'))) or item.meta.get('summary') or item.kind.value }}</a></b>
 <span class="small muted">{{ item.created_at|local }}{% if item.for_date %} · for {{ item.for_date }}{% endif %}</span><br>{{ m.content_status(item) }}</div>

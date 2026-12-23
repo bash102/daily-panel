@@ -21,7 +21,7 @@ from ..store.recordings import next_message
 from ..today import (card_content, card_image, letter_words, media_file, next_card, sound_keys,
                      story_content)
 from .experience import Experience
-from .sources import PHRASES, RECOGNIZED_MOODS, MoodResult
+from .sources import RECOGNIZED_MOODS, MoodResult, animal_phrase
 from .steps import CallStep, ClassifyStep, PauseStep, PlayStep, PrintStep, RecordStep, Step
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -346,14 +346,12 @@ def build_soundboard(eng: "Engine", btn: Btn) -> Experience | None:
 
 
 def _clip_steps(eng: "Engine") -> list[Step]:
-    """A random clip, then the animal's name when the clip is named after one
-    (cow.wav -> the phrase animal_cow). Starter clips (cow-<id>.wav) already
-    say it themselves."""
+    """A random clip, then the animal's name if it has one."""
     clip = eng.pick_clip()
     if clip is None:
         return []
     steps: list[Step] = [PlayStep(clip, label=f"clip:{clip.name}")]
-    if (name := f"animal_{clip.stem}") in PHRASES:
+    if name := animal_phrase(clip):
         steps.append(PlayStep(phrase=name))
     return steps
 
