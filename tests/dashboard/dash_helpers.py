@@ -122,7 +122,7 @@ class Dash:
         story_audio = self.media("content/story/2026/03/10/a/chunk_0.wav", WAV)
         out["story"] = s.content.add(
             Kind.STORY, media={"chunk_0": story_audio},
-            meta={"title": "Zozo and the Kind Cloud", "text": "Once upon a time Zozo shared."},
+            meta={"title": "Buddy and the Kind Cloud", "text": "Once upon a time Buddy shared."},
             safety="passed", approval="pending")
         art = self.media("content/coloring/2026/03/10/b/art.png", png_bytes((400, 400)))
         out["coloring"] = s.content.add(Kind.COLORING, media={"art": art},
@@ -142,7 +142,7 @@ class Dash:
         out["print"] = s.events.record_print("letter", png_bytes(), extra={"letter": "B"})
         s.daily.mark_printed("letter")
         # recordings
-        zrel = self.media("recordings/zozo/2026/03/10/100000000-abcd1234.wav", WAV)
+        zrel = self.media("recordings/child_user/2026/03/10/100000000-abcd1234.wav", WAV)
         out["child"] = s.recordings.put(Slot.CHILD_USER, zrel, duration_s=4.5)
         grel = self.media("recordings/grandma/2026/03/09/g1.wav", WAV)
         out["caller"] = s.recordings.put(Slot.ALLOWED_CALLERS, grel, duration_s=12.0,

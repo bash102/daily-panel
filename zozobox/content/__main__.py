@@ -32,7 +32,7 @@ def _bad(results: Any) -> bool:
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m zozobox.content",
-                                 description="Zozo box nightly content pipeline")
+                                 description="Button box nightly content pipeline")
     ap.add_argument("command", choices=["nightly", "bootstrap", "weather", "status"])
     ap.add_argument("--data-dir", default=str(data_dir_from_env()))
     ap.add_argument("--force", action="store_true",

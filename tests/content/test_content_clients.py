@@ -178,13 +178,13 @@ def test_openai_tts():
     pytest.importorskip("openai")
     fake = FakeOpenAI()
     m = OpenAIMedia(client=fake, voice="sage")
-    res = m.tts("Hello Zozo")
+    res = m.tts("Hello Buddy")
     assert res.data.startswith(b"RIFF") and res.ext == "wav"
     kw = fake.speech_kw
     assert kw["model"] == "gpt-4o-mini-tts" and kw["voice"] == "sage"
-    assert kw["input"] == "Hello Zozo" and kw["response_format"] == "wav"
+    assert kw["input"] == "Hello Buddy" and kw["response_format"] == "wav"
     assert kw["instructions"] == DEFAULT_VOICE_INSTRUCTIONS
-    assert res.usage.provider == "openai" and res.usage.input_units == len("Hello Zozo")
+    assert res.usage.provider == "openai" and res.usage.input_units == len("Hello Buddy")
     m.tts("Night-night", instructions="whisper")  # a per-line style override wins
     assert fake.speech_kw["instructions"] == "whisper"
 

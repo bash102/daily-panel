@@ -1,6 +1,6 @@
 """A whole box day, end to end, with fake hardware and fake cloud clients:
 
-nightly content (bootstrap + nightly) -> parent approves -> Zozo presses
+nightly content (bootstrap + nightly) -> parent approves -> the child presses
 through the Print rotation, Story and the Soundboard, and records a message ->
 prints archived -> the sync client drains the outbox to a fake worker over real
 localhost HTTP (docs/SYNC.md) -> caller calls in a
@@ -127,15 +127,15 @@ def test_simulated_day(tmp_path, worker):
         press(Role.MESSAGES)
         assert len(audio.plays) == n + 1 and store.recordings.live(Slot.CHILD_USER) is None
 
-        # A parent asks for a message, and Zozo records it.
+        # A parent asks for a message, and the child records it.
         store.requests.add("record_message")
         clock.advance(1)
         eng.tick()
         assert audio.playing[-1].path == store.media_path(
             store.content.phrase(invite_key("Grandma-La")).media["audio"])
         step_through(eng, audio, clock)
-        zozo = store.recordings.live(Slot.CHILD_USER)
-        assert zozo is not None and zozo.duration_s == 4.0
+        reply = store.recordings.live(Slot.CHILD_USER)
+        assert reply is not None and reply.duration_s == 4.0
         # SPEC: the box speaker is muted while recording (mood take + reply).
         assert audio_in.muted_during == [True, True]
         assert not audio.speaker_is_muted
@@ -168,19 +168,19 @@ def test_simulated_day(tmp_path, worker):
         cloud = worker.cloud
         keys = set(cloud.objects)
         assert sum(k.startswith("prints/") for k in keys) == 4
-        assert zozo.media in keys
+        assert reply.media in keys
         assert any(k.startswith("mood/") for k in keys)
-        assert f"control/child_user/{zozo.id}.json" in keys
-        assert cloud.child[zozo.id].media_key == zozo.media
+        assert f"control/child_user/{reply.id}.json" in keys
+        assert cloud.child[reply.id].media_key == reply.media
         assert cloud.config is not None and "quiet_hours" in cloud.config
 
         # -- caller calls in; the worker archives her message -----------------
         with worker.lock:
             cloud.add_caller("RE0123456789abcdef", CALLER_WAV, clock.t, 6.0)
-            cloud.publish(zozo.id, clock.t.isoformat().replace("+00:00", "Z"))
+            cloud.publish(reply.id, clock.t.isoformat().replace("+00:00", "Z"))
         rep = sync.run_once()
         assert rep.imported == ["RE0123456789abcdef"], rep.errors
-        assert rep.published == [zozo.id]
+        assert rep.published == [reply.id]
         g = store.recordings.live(Slot.ALLOWED_CALLERS)
         assert g is not None and store.media_path(g.media).read_bytes().startswith(b"NORM:")
 
@@ -189,7 +189,7 @@ def test_simulated_day(tmp_path, worker):
         eng.tick()
         assert led(Role.MESSAGES) is LedState.PULSE_NEW
 
-        # Zozo listens: it plays, and the LED goes back to dim.
+        # The child listens: it plays, and the LED goes back to dim.
         press(Role.MESSAGES)
         assert any(p.path.name.startswith("RE0123456789abcdef") for p in audio.plays)
         assert led(Role.MESSAGES) is LedState.DIM

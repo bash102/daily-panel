@@ -33,7 +33,7 @@ from ..store import (
     Slot,
     Store,
 )
-from ..sync.client import WITHHOLD_PREFIXES
+from ..sync.client import CONTROL_PREFIX
 
 log = logging.getLogger(__name__)
 
@@ -327,9 +327,9 @@ def withhold_status(store: Store) -> dict[str, bool]:
     here and never shows as a parent's pending withhold."""
     rows = store.db.query(
         "SELECT r.id, o.status FROM outbox o JOIN recordings r "
-        "ON o.remote_key IN (? || r.id || '-withhold.json', ? || r.id || '-withhold.json') "
+        "ON o.remote_key = ? || r.id || '-withhold.json' "
         "WHERE r.status = ? ORDER BY o.id",
-        (*WITHHOLD_PREFIXES, RecStatus.WITHHELD.value),
+        (CONTROL_PREFIX, RecStatus.WITHHELD.value),
     )
     return {r["id"]: r["status"] == "done" for r in rows}
 

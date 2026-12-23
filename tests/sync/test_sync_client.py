@@ -24,8 +24,8 @@ from zozobox.sync.fake import fake_normalizer
 TOKEN = "box-token-for-tests"
 
 
-def save_zozo_take(store, name="a", created_at=None, data=b"RIFFzozo"):
-    """What the engine does when Zozo's reply is saved."""
+def save_child_take(store, name="a", created_at=None, data=b"RIFFchild"):
+    """What the engine does when the child's reply is saved."""
     rel = f"recordings/child_user/2026/11/25/{name}.wav"
     path = store.write_media(rel, data)
     rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at)
@@ -43,7 +43,7 @@ def test_first_pass_pushes_config(client, cloud):
         "quiet_hours": {"start": "19:00", "end": "07:00"},
         "timezone": "America/New_York",
         "review_delay_s": 3600,
-        "child_name": "Zozo",
+        "child_name": "Buddy",
         "phone_line": {"callers": [], "reply_contact": None},
     }
     assert cloud.puts() == [CONFIG_KEY]
@@ -110,7 +110,7 @@ def test_config_the_worker_lost_is_pushed_again(client, cloud, store, clock, fie
 def test_config_the_worker_spells_differently_is_not_pushed_again(client, cloud, store, clock):
     client.run_once()
     cloud.config["phone_line"] = None  # what an empty list means to the worker
-    cloud.config["child_name"] = " Zozo "
+    cloud.config["child_name"] = " Buddy "
     clock.advance(hours=1)
     rep = client.run_once()
     assert rep.ok and not rep.config_queued
@@ -288,11 +288,11 @@ def test_respects_max_uploads_per_run(make_client, cloud, store):
     assert c.run_once().uploaded == 3
 
 
-# -- Zozo replies -------------------------------------------------------------------
+# -- child replies ------------------------------------------------------------------
 
 
-def test_announces_a_new_zozo_reply_after_its_audio(client, cloud, store, clock):
-    rec = save_zozo_take(store, created_at=datetime(2026, 11, 25, 14, 59, 30, 123456, tzinfo=timezone.utc))
+def test_announces_a_new_child_reply_after_its_audio(client, cloud, store, clock):
+    rec = save_child_take(store, created_at=datetime(2026, 11, 25, 14, 59, 30, 123456, tzinfo=timezone.utc))
     rep = client.run_once()
     assert rep.announced == [rec.id]
     puts = cloud.puts()
@@ -312,15 +312,15 @@ def test_announces_a_new_zozo_reply_after_its_audio(client, cloud, store, clock)
 
 
 def test_superseded_and_withheld_replies_are_not_announced(client, cloud, store, clock):
-    old = save_zozo_take(store, "old")
+    old = save_child_take(store, "old")
     clock.advance(minutes=1)
-    new = save_zozo_take(store, "new")
+    new = save_child_take(store, "new")
     assert store.recordings.get(old.id).status is RecStatus.SUPERSEDED
     rep = client.run_once()
     assert rep.announced == [new.id]
 
     clock.advance(minutes=1)
-    third = save_zozo_take(store, "third")
+    third = save_child_take(store, "third")
     store.recordings.withhold(third.id)
     enqueue_withhold(store, third.id)  # what the dashboard does
     rep = client.run_once()
@@ -332,7 +332,7 @@ def test_superseded_and_withheld_replies_are_not_announced(client, cloud, store,
 
 
 def test_dashboard_withhold_after_announce(client, cloud, store):
-    rec = save_zozo_take(store)
+    rec = save_child_take(store)
     client.run_once()
     store.recordings.withhold(rec.id)
     enqueue_withhold(store, rec.id)
@@ -347,7 +347,7 @@ def test_reply_withheld_while_offline_is_never_announced(client, cloud, store, c
     must go out on the first pass back online."""
     client.run_once()  # config out of the way
     cloud.offline = True
-    rec = save_zozo_take(store)  # 15:00
+    rec = save_child_take(store)  # 15:00
     for _ in range(4):  # offline passes queue and try the "new" command
         clock.advance(minutes=10)
         client.run_once()
@@ -372,7 +372,7 @@ def test_reply_withheld_while_offline_is_never_announced(client, cloud, store, c
 
 
 def test_withhold_goes_first_and_ignores_its_backoff(client, cloud, store, clock):
-    rec = save_zozo_take(store)
+    rec = save_child_take(store)
     client.run_once()  # announced and uploaded
     cloud.offline = True
     store.recordings.withhold(rec.id)
@@ -392,7 +392,7 @@ def test_withhold_goes_first_and_ignores_its_backoff(client, cloud, store, clock
 
 def test_new_command_for_purged_reply_is_dropped(client, cloud, store):
     cloud.offline = True
-    rec = save_zozo_take(store)
+    rec = save_child_take(store)
     client.run_once()
     store.recordings.purge(rec.id, confirm=True)
     cloud.offline = False
@@ -402,7 +402,7 @@ def test_new_command_for_purged_reply_is_dropped(client, cloud, store):
 
 
 def test_marks_published_replies(client, cloud, store):
-    rec = save_zozo_take(store)
+    rec = save_child_take(store)
     client.run_once()
     cloud.publish(rec.id, "2026-11-25T16:00:00.000Z")
     rep = client.run_once()
@@ -835,10 +835,10 @@ def test_real_ffmpeg_normalization_of_a_twilio_style_wav(make_client, cloud, sto
 def test_replaced_offline_announcement_is_never_sent(client, cloud, store, clock, withdraw):
     client.run_once()
     cloud.offline = True
-    old = save_zozo_take(store, "old")
+    old = save_child_take(store, "old")
     assert client.run_once().announced == [old.id]
     clock.advance(minutes=2)
-    new = save_zozo_take(store, "new")
+    new = save_child_take(store, "new")
     if withdraw:
         store.recordings.withhold(new.id)
         enqueue_withhold(store, new.id)
@@ -853,18 +853,18 @@ def test_replaced_offline_announcement_is_never_sent(client, cloud, store, clock
 
 
 def test_already_published_history_survives_replacement(client, cloud, store, clock):
-    old = save_zozo_take(store, "old")
+    old = save_child_take(store, "old")
     client.run_once()
     cloud.publish(old.id, clock().isoformat())
     clock.advance(minutes=2)
-    save_zozo_take(store, "new")
+    save_child_take(store, "new")
     client.run_once()
     assert cloud.child[old.id].status == "published"
 
 
 def test_unconfirmed_withhold_stays_queued(client, cloud, store, monkeypatch):
     client.run_once()
-    rec = save_zozo_take(store)
+    rec = save_child_take(store)
     client.run_once()
     store.recordings.withhold(rec.id)
     enqueue_withhold(store, rec.id)
@@ -885,7 +885,7 @@ def test_unapplied_new_command_stays_queued(client, cloud, store, clock, monkeyp
     def old_worker(key, record):
         return {"ok": True, "key": key, "applied": False}
 
-    rec = save_zozo_take(store)
+    rec = save_child_take(store)
     with monkeypatch.context() as m:
         m.setattr(client.api, "put_json", old_worker)
         assert client.run_once().failed == 1
@@ -902,7 +902,7 @@ def test_unapplied_new_command_stays_queued(client, cloud, store, clock, monkeyp
 @pytest.mark.parametrize("result", ["registered", "superseded", "exists", "withheld"])
 def test_every_worker_answer_to_a_new_command_finishes_it(client, store, monkeypatch, result):
     client.run_once()
-    save_zozo_take(store)
+    save_child_take(store)
     monkeypatch.setattr(client.api, "put_json", lambda key, record: {
         "ok": True, "key": key, "applied": True, "result": result})
     assert client.run_once().failed == 0
@@ -948,28 +948,10 @@ def test_imports_old_and_new_keys(client, cloud):
     assert client.run_once().imported == ["RE1", "RE2"]
 
 
-def test_announces_recording_with_old_media_path(client, cloud, store):
-    rel = "recordings/zozo/2026/11/25/a.wav"
-    path = store.write_media(rel, b"RIFF")
-    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0)
-    store.outbox.enqueue(rel, path=path, content_type="audio/wav")
-    rep = client.run_once()
-    assert rep.ok and rep.announced == [rec.id]
-    assert cloud.json_object(f"control/child_user/{rec.id}.json")["media_key"] == rel
-
-
-def test_old_queued_withhold_sent_first(client, cloud, store):
-    store.outbox.enqueue("content/index/a.json", record={})
-    store.outbox.enqueue("control/zozo/x-withhold.json",
-                         record={"action": "withhold", "rec_id": "x"})
-    assert client.run_once().ok
-    assert cloud.puts()[0] == "control/zozo/x-withhold.json"
-
-
 @pytest.mark.parametrize("withheld", [False, True])
-def test_old_queued_new_command_sent_only_while_live(client, cloud, store, withheld):
-    rec = save_zozo_take(store)
-    key = f"control/zozo/{rec.id}.json"
+def test_queued_new_command_sent_only_while_live(client, cloud, store, withheld):
+    rec = save_child_take(store)
+    key = f"control/child_user/{rec.id}.json"
     store.outbox.enqueue(key, record={"action": "new", "rec_id": rec.id, "media_key": rec.media,
                                       "recorded_at": rec.created_at.isoformat(), "duration_s": 4.0})
     if withheld:

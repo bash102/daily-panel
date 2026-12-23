@@ -1,6 +1,6 @@
 /** Tiny TwiML builder. Every interpolated value is XML-escaped. */
 
-/** Escape text content (quotes are fine there, so "Zozo's" stays readable). */
+/** Escape text content (quotes are fine there, so "Buddy's" stays readable). */
 export function escapeXml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

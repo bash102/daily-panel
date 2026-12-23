@@ -89,7 +89,7 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
 
   if (req.method !== "GET") return err(405, "method not allowed");
 
-  // /api/grandma and /api/zozo are old names: remove with the PIN code
+  // /api/grandma is the old name: remove with the PIN code
   if (path === "/api/allowed_callers/messages" || path === "/api/grandma/messages") {
     const range = listRange(url);
     if (range instanceof Response) return range;
@@ -111,7 +111,7 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
     );
   }
 
-  if (path === "/api/child_user/messages" || path === "/api/zozo/messages") {
+  if (path === "/api/child_user/messages") {
     const rows = await d.repo.listChildMessages(50);
     return json(
       rows.map((r) => ({

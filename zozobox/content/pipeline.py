@@ -55,7 +55,6 @@ from typing import Any, Callable, Iterator
 
 from ..config import LETTER_CARD_WORDS
 from ..phone_line import caller_phrases, effective
-from ..store.settings import DEFAULT_CHILD_NAME
 from . import evergreen as eg
 from . import prompts as P
 from .claude import AnthropicClaude, ClaudeAPI, ClaudeError, DEFAULT_CLAUDE_MODEL, image_block
@@ -812,11 +811,9 @@ class Pipeline:
 
     @staticmethod
     def eg_story_media(s: eg.EvergreenStory, child: str) -> dict[str, str]:
-        # The clips say the name, so each other name has its own; a hash is
+        # The clips say the name, so each name has its own; a hash is
         # safe in a path whatever the name contains.
-        d = f"evergreen/story/{s.slug}"
-        if child != DEFAULT_CHILD_NAME:
-            d += f"-{hashlib.sha256(child.encode()).hexdigest()[:12]}"
+        d = f"evergreen/story/{s.slug}-{hashlib.sha256(child.encode()).hexdigest()[:12]}"
         return {f"chunk_{i}": f"{d}/chunk_{i}.wav"
                 for i in range(len(s.chunks))}
 

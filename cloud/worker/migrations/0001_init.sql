@@ -1,4 +1,4 @@
--- Zozo's button box worker state (D1). Timestamps are ISO 8601 UTC strings
+-- Button box worker state (D1). Timestamps are ISO 8601 UTC strings
 -- from Date.toISOString(): fixed width, so they sort lexically in time order.
 
 -- Box config pushed by the Pi (control/config.json). One row, id = 1.
@@ -11,8 +11,8 @@ CREATE TABLE config (
   updated_at TEXT NOT NULL
 );
 
--- Zozo's replies to grandma (control/zozo/<rec_id>.json).
-CREATE TABLE zozo_messages (
+-- The child's replies (control/child_user/<rec_id>.json).
+CREATE TABLE child_replies (
   rec_id TEXT PRIMARY KEY,
   media_key TEXT,
   recorded_at TEXT,
@@ -27,7 +27,7 @@ CREATE TABLE zozo_messages (
   sms_attempts INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
-CREATE INDEX zozo_status ON zozo_messages(status, recorded_at);
+CREATE INDEX child_replies_status ON child_replies(status, recorded_at);
 
 -- Grandma's messages, archived in R2 under recordings/grandma/.
 CREATE TABLE grandma_messages (

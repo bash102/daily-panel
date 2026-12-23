@@ -176,7 +176,7 @@ def test_box_day_across_dst(store):
 
 
 def test_child_name(store):
-    assert store.settings.child_name == "Zozo"
+    assert store.settings.child_name == "Buddy"
     for raw, saved in (("  Ada ", "Ada"), ("Zoë 🦆/Ann", "Zoë 🦆/Ann"), ("x" * 30, "x" * 30)):
         store.settings.child_name = raw
         assert store.settings.child_name == saved

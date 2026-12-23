@@ -68,8 +68,8 @@ def test_empty_store_pages_render(client):
 
 def test_approvals_page_lists_pending(client, items):
     t = client.get("/approvals").text
-    assert "Zozo and the Kind Cloud" in t
-    assert "Once upon a time Zozo shared." in t
+    assert "Buddy and the Kind Cloud" in t
+    assert "Once upon a time Buddy shared." in t
     assert '<audio controls' in t and items["story"].media["chunk_0"] in t
     assert '<img class="preview"' in t
     assert f"/approvals/{items['story'].id}/approve" in t
@@ -84,7 +84,7 @@ def test_approve_and_reject(dash, client, items):
     assert r.status_code == 303
     assert dash.store.content.get(items["coloring"].id).approval.value == "rejected"
     t = client.get("/approvals").text
-    assert "Zozo and the Kind Cloud" not in t and "A happy whale" not in t
+    assert "Buddy and the Kind Cloud" not in t and "A happy whale" not in t
     types = [e.type for e in dash.store.events.query(["dashboard_approve", "dashboard_reject"])]
     assert types == ["dashboard_approve", "dashboard_reject"]
 
@@ -163,9 +163,9 @@ def test_archive_tabs(client, items, kind):
 
 def test_archive_content_by_day(client, items):
     t = client.get("/archive?kind=story&day=2026-03-10").text
-    assert "Zozo and the Kind Cloud" in t
+    assert "Buddy and the Kind Cloud" in t
     t = client.get("/archive?kind=story&day=2026-03-01").text
-    assert "Zozo and the Kind Cloud" not in t and "Nothing here" in t
+    assert "Buddy and the Kind Cloud" not in t and "Nothing here" in t
     assert client.get("/archive?kind=story&day=garbage").status_code == 200
     assert client.get("/archive?kind=bogus").status_code == 200
 
@@ -257,7 +257,7 @@ def test_withhold_child_enqueues_control_record(dash, client, items):
     assert dash.store.events.query("dashboard_withhold")[0].payload == {
         "rec_id": rid, "slot": "child_user"}
     t = client.get("/recordings").text
-    assert "No live message from Zozo" in t and "withheld" in t
+    assert "No live message from Buddy" in t and "withheld" in t
 
 
 def test_withhold_after_review_window_still_sends_control(dash, client, items):
@@ -271,7 +271,7 @@ def test_withhold_after_review_window_still_sends_control(dash, client, items):
 def test_withhold_superseded_child_message(dash, client, items):
     old = items["child"]
     dash.clock.advance(minutes=5)
-    rel = dash.media("recordings/zozo/2026/03/10/new.wav", b"RIFF")
+    rel = dash.media("recordings/child_user/2026/03/10/new.wav", b"RIFF")
     dash.store.recordings.put(Slot.CHILD_USER, rel)
     assert dash.store.recordings.get(old.id).status is RecStatus.SUPERSEDED
     client.post(f"/recordings/{old.id}/withhold")
@@ -785,7 +785,7 @@ def test_flash_codes_are_not_reflected(client):
     assert "<b>hi</b>" not in t and "&lt;b&gt;" not in t
 
 
-# -- regression: purge of Zozo's message must reach the cloud ---------------------------
+# -- regression: purge of Buddy's message must reach the cloud ---------------------------
 
 
 def _ctl_keys(dash):
@@ -804,7 +804,7 @@ def test_purge_live_child_queues_withhold_first(dash, client, items):
 def test_purge_superseded_child_also_queues_withhold(dash, client, items):
     old = items["child"]
     dash.clock.advance(minutes=5)
-    dash.store.recordings.put(Slot.CHILD_USER, dash.media("recordings/zozo/2026/03/10/n.wav", b"RIFF"))
+    dash.store.recordings.put(Slot.CHILD_USER, dash.media("recordings/child_user/2026/03/10/n.wav", b"RIFF"))
     client.post("/archive/purge", {"target": "recording", "item_id": old.id, "confirm": "PURGE"})
     assert f"control/child_user/{old.id}-withhold.json" in _ctl_keys(dash)
 
@@ -907,7 +907,7 @@ def test_review_window_paused_by_quiet_hours(dash, client):
     # quiet 19:00-07:00 (default), delay 1 h, recorded 18:30: 30 min run before
     # quiet hours, the other 30 min after 07:00 -> publishes 07:30 next day.
     dash.clock.set_local(2026, 3, 10, 18, 30)
-    rec = dash.store.recordings.put(Slot.CHILD_USER, dash.media("recordings/zozo/x.wav", b"RIFF"))
+    rec = dash.store.recordings.put(Slot.CHILD_USER, dash.media("recordings/child_user/x.wav", b"RIFF"))
     dash.clock.set_local(2026, 3, 10, 19, 30)
     t = client.get("/recordings").text
     assert "In review (paused for quiet hours)" in t and "review window is over" not in t
@@ -1035,14 +1035,6 @@ def test_extend_review_flash_says_whether_the_deadline_moved(dash, client):
     assert "msg=review_unchanged" in r.headers["location"]
 
 
-def test_old_withhold_shows_as_pending(dash, items):
-    rid = items["child"].id
-    dash.store.recordings.withhold(rid)
-    dash.store.outbox.enqueue(f"control/zozo/{rid}-withhold.json",
-                              record={"action": "withhold", "rec_id": rid})
-    assert withhold_status(dash.store) == {rid: False}
-
-
 # -- the child's name ------------------------------------------------------------------------
 
 
@@ -1054,10 +1046,10 @@ def _name_pages(client):
 
 def test_pages_show_the_childs_name(dash, client, items):
     for page, t in _name_pages(client).items():
-        assert "Zozo" in t.replace("Zozo box", ""), page
+        assert "Buddy" in t.replace("Button box", ""), page
     dash.store.settings.child_name = "Ada"
     for page, t in _name_pages(client).items():
-        assert "Ada" in t and "Zozo" not in t.replace("Zozo box", ""), page
+        assert "Ada" in t and "Buddy" not in t.replace("Button box", ""), page
     assert "Withheld. Ada won&#39;t hear this message." in t
 
 
@@ -1080,7 +1072,7 @@ LA = Caller("la1", "Grandma-La", "+15552345678")
 EMPTY = ("", "", "")
 EMPTY_LIST_WARNING = "Once you save a list, only these numbers can call. Include Grandma-La."
 FALLBACK = ("Until then, Grandma-La can call from the number set up with the phone line, and she "
-            "hears Zozo's messages.")
+            "hears Buddy's messages.")
 
 
 def _row(c):
@@ -1234,7 +1226,7 @@ def test_phone_line_errors_name_the_row_and_keep_input(dash, client, caplog, row
 def test_phone_line_chosen_row_must_be_filled(dash, client, last):
     _save_line(dash, AVA, LA, reply="la1")
     t = _phone_error(client, dash, _phone(_row(AVA), last, reply="2"),
-                     "Caller 2 is chosen for Zozo's messages, but that row is empty. "
+                     "Caller 2 is chosen for Buddy's messages, but that row is empty. "
                      "Choose someone else, or Nobody.")
     assert _phone_rows(t) == ([_row(AVA), last], "2")
 
@@ -1257,7 +1249,7 @@ def test_phone_line_needs_a_choice_of_who_hears_the_messages(dash, client, reply
     assert chosen is None
     rows.append(("", "Ben", "5553456789"))
     t = _phone_error(client, dash, _phone(*rows, reply=reply),
-                     "choose who hears Zozo's messages, or Nobody")
+                     "choose who hears Buddy's messages, or Nobody")
     assert _phone_rows(t) == (rows, None)
 
 
@@ -1363,7 +1355,7 @@ def test_phone_line_card_explains_itself(dash, client):
             "messages stop playing but stay in the archive.") in t
     assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
             "phone service. They are used to recognize callers, greet them by name and text "
-            "whoever hears Zozo's messages. Names also go to OpenAI to be spoken. Nothing from "
+            "whoever hears Buddy's messages. Names also go to OpenAI to be spoken. Nothing from "
             "this list goes to Claude.") in t
     _save_line(dash, AVA)
     t = client.get("/settings").text
@@ -1476,7 +1468,7 @@ def test_messages_show_who_left_them_and_which_ones_play(dash, client):
         ("Ava's mom", PLAYS), ("Ben", "withheld"), ("Cleo", REMOVED),
         ("Someone not on the list", REMOVED), ("Ava's mom", REPLACED)]
     t = client.get("/recordings").text
-    section = t[t.index("<h2>Messages for Zozo"):t.index("<h2>History")]
+    section = t[t.index("<h2>Messages for Buddy"):t.index("<h2>History")]
     assert "Ava&#39;s mom" in section and "Cleo" not in section
     assert "/recordings/ava_new/withhold" in section and "ava_old" not in section
 
@@ -1494,7 +1486,7 @@ def test_old_messages_belong_to_the_reply_contact_or_grandma_la(dash, client):
 
 
 def test_home_covers_every_callers_message(dash, client):
-    assert "No messages for Zozo." in _home_messages(client)
+    assert "No messages for Buddy." in _home_messages(client)
     _save_line(dash, AVA, BEN)
     _message(dash, "ava", "ava1", hours=2)
     _message(dash, "ben", "ben1", hours=1)
@@ -1601,18 +1593,18 @@ def test_record_button_needs_someone_to_hear_it(dash, client):
     _save_line(dash, AVA)
     t = _recordings(client)
     assert BUTTON not in t and "Record a message for" not in t
-    assert "Nobody is chosen to hear Zozo's messages." in t
+    assert "Nobody is chosen to hear Buddy's messages." in t
     assert '<a href="/settings">Choose someone in Settings</a>' in t
 
 
 @pytest.mark.parametrize("status,shown", [
-    (RequestStatus.STARTED, "The box started at 10:01. If Zozo left a message, it's on this page."),
+    (RequestStatus.STARTED, "The box started at 10:01. If Buddy left a message, it's on this page."),
     (RequestStatus.DROPPED_STALE, "The box couldn't start the recording you asked for at 10:00. "
                                   "It may have been busy or restarted, or the parent buttons were held. "
                                   "You can ask again."),
     (RequestStatus.DROPPED_QUIET, "The request from 10:00 was dropped because of quiet hours."),
     (RequestStatus.DROPPED_NO_CONTACT, "The request from 10:00 was dropped because nobody was "
-                                       "chosen to hear Zozo's messages."),
+                                       "chosen to hear Buddy's messages."),
 ])
 def test_record_request_outcome(dash, client, status, shown):
     req = dash.store.requests.add(RECORD_MESSAGE)

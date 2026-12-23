@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "zozobox"
 version = "0.1.0"
-description = "Zozo's button box: Raspberry Pi 3 toddler panel"
+description = "Button box: Raspberry Pi 3 toddler panel"
 requires-python = ">=3.11"
 dependencies = []
 

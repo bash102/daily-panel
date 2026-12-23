@@ -219,7 +219,7 @@ def default_fake_response(call: ClaudeCall) -> dict[str, Any]:
         return {"verdict": "pass", "reasons": []}
     if p.startswith("story"):
         m = re.search(r"^- (.+) \(aged ", call.text(), re.M)
-        child = m.group(1) if m else "Zozo"
+        child = m.group(1) if m else "Buddy"
         return {
             "title": f"{child} and the Sharing Picnic",
             "theme": "sharing at a picnic",
