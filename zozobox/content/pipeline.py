@@ -87,8 +87,8 @@ class ContentConfig:
     gen_effort: str = "medium"
     review_effort: str = "low"  # pass/fail classification
     job_timeout_s: float = 900.0
-    # Per HTTP attempt; the SDKs retry max_retries times, so one call is
-    # bounded by about api_timeout_s * (api_max_retries + 1).
+    # Per HTTP attempt, and a stalled one can take twice this. The clients retry
+    # max_retries times, so keep the total well under job_timeout_s.
     api_timeout_s: float = 120.0
     api_max_retries: int = 1
     cancel_grace_s: float = 30.0  # wait for a timed-out job to stop

@@ -145,6 +145,19 @@ def test_blanks_do_not_outlast_the_time_limit(router, monkeypatch):
     assert ei.value.retryable and clock[0] == 150
 
 
+def test_a_drawing_that_arrives_late_is_kept(router, monkeypatch):
+    class Late(io.BytesIO):
+        def read1(self, size=-1):
+            clock[0] += 150
+            return super().read1(size)
+
+    clock = [0.0]
+    monkeypatch.setattr(media_mod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(media_mod.urllib.request, "urlopen",
+                        lambda req, timeout: Late(b"  " + drawing()))
+    assert CloudMedia(timeout_s=120, max_retries=0).image("a cat").data == tiny_png()
+
+
 @pytest.mark.parametrize("head, body", [
     (b"Content-Length: 99", b"RIFFcut"),
     (b"Transfer-Encoding: chunked", b"63\r\nRIFFcut"),
