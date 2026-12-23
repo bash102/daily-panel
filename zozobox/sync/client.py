@@ -455,6 +455,8 @@ class SyncClient:
                                    (CONFIG_KEY, DONE)):
             return  # not there yet, or refused: the outbox keeps retrying it
         theirs = self.api.config()
+        if isinstance(number := theirs.get("phone_number"), str):  # an older worker sends none
+            self.state.status.phone_number = number or None
         if "phone_line" not in theirs:
             return  # an older worker drops the list, so it would always differ
         changed = [k for k, v in cfg.items()

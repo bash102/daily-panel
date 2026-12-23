@@ -7,18 +7,18 @@ is nothing to do). The engine starts it and drives its steps.
 from __future__ import annotations
 
 import logging
-import re
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..audio import Output
-from ..config import Btn, Role, LETTER_CARD_WORDS
+from ..config import Btn, Role
 from ..phone_line import announce_key, effective, invite_key
-from ..printer import render_coloring_page, render_letter_card, render_mood_card, render_weather_card
+from ..printer import render_mood_card
 from ..store import Kind, PRINT_ROTATION, Slot
 from ..store.events import EventType
 from ..store.recordings import next_message
+from ..today import card_content, card_image, letter_words, media_file, story_chunk_keys
 from .experience import Experience
 from .sources import PHRASES, RECOGNIZED_MOODS, MoodResult
 from .steps import CallStep, ClassifyStep, PauseStep, PlayStep, PrintStep, RecordStep, Step
@@ -35,40 +35,10 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------- helpers ---
 
 
-def media_file(eng: "Engine", item: "ContentItem | None", key: str) -> Path | None:
-    """Absolute path of item.media[key] if it exists on disk."""
-    if item is None or key not in item.media:
-        return None
-    try:
-        p = eng.store.media_path(item.media[key])
-    except Exception:
-        log.warning("bad media path %r in %s", item.media.get(key), item.id)
-        return None
-    return p if p.is_file() else None
-
-
 def new_media_rel(eng: "Engine", prefix: str, suffix: str = ".wav") -> str:
     local = eng.store.settings.local(eng.store.now())
     stamp = local.strftime("%H%M%S") + f"{local.microsecond // 1000:03d}"
     return f"{prefix}/{local:%Y/%m/%d}/{stamp}-{uuid.uuid4().hex[:8]}{suffix}"
-
-
-def _natural_key(s: str):
-    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", s)]
-
-
-def _open_image(path: Path | None):
-    if path is None:
-        return None
-    try:
-        from PIL import Image
-
-        with Image.open(path) as im:
-            im.load()
-            return im.copy()
-    except Exception:
-        log.exception("could not open image %s", path)
-        return None
 
 
 def printable_items(eng: "Engine") -> list[str]:
@@ -79,25 +49,11 @@ def printable_items(eng: "Engine") -> list[str]:
             out.append(item)
             continue
         try:
-            if _content_for(eng, item) is not None:
+            if card_content(eng.store, item) is not None:
                 out.append(item)
         except Exception:
             log.exception("content lookup failed for %s", item)
     return out
-
-
-def _content_for(eng: "Engine", item: str) -> "ContentItem | None":
-    kind = {"letter": Kind.LETTER, "weather": Kind.WEATHER, "coloring": Kind.COLORING}[item]
-    c = eng.store.content.current_for_today(kind)
-    if c is None:
-        return None
-    if item == "coloring" and media_file(eng, c, "art") is None:
-        return None
-    if item == "letter":
-        letter = str(c.meta.get("letter") or "").strip()
-        if len(letter) != 1 or not letter.isalpha():
-            return None
-    return c
 
 
 def all_printed(eng: "Engine") -> bool:
@@ -113,7 +69,7 @@ def build_print(eng: "Engine", btn: Btn) -> Experience:
     # Skip cards with no content today (not generated yet, or waiting for
     # approval): a press plays the next card that can print. Mood always can.
     item, content = store.daily.print_item, None
-    while item != "mood" and (content := _content_for(eng, item)) is None:
+    while item != "mood" and (content := card_content(eng.store, item)) is None:
         log.info("print: skipping %s (no content today)", item)
         item = store.daily.advance_rotation()
     day = store.box_day()
@@ -166,61 +122,29 @@ def _print_tail(item: str, render: Callable[[], Any], *, content_id: str | None 
 
 def letter_steps(eng: "Engine", c: "ContentItem", will_print: bool) -> list[Step]:
     letter = str(c.meta.get("letter")).strip()
-    words = [str(w) for w in (c.meta.get("words") or []) if str(w).strip()]
-    steps: list[Step] = [PlayStep(media_file(eng, c, "intro"), label=f"letter:{letter}:intro")]
-    for i, w in enumerate(words):
-        steps.append(PlayStep(media_file(eng, c, f"word_{i}"), label=f"letter:{letter}:word:{w}"))
+    steps: list[Step] = [PlayStep(media_file(eng.store, c, "intro"), label=f"letter:{letter}:intro")]
+    for i, w in enumerate(letter_words(c)):
+        steps.append(PlayStep(media_file(eng.store, c, f"word_{i}"), label=f"letter:{letter}:word:{w}"))
         steps.append(PauseStep(eng.settings.repeat_pause_s))
     praise = eng.pick_praise()
     if praise:
         steps.append(PlayStep(phrase=praise))
     if will_print:
-        # One drawing per printed word; letters made before that have one
-        # "drawing", of the first word.
-        paths = [media_file(eng, c, f"drawing_{i}") for i in range(LETTER_CARD_WORDS)]
-        paths[0] = paths[0] or media_file(eng, c, "drawing")
-
-        def render():
-            return render_letter_card(letter, words, [_open_image(p) for p in paths])
-
-        steps += _print_tail("letter", render, content_id=c.id, extra={"letter": letter})
+        steps += _print_tail("letter", lambda: card_image(eng.store, c), content_id=c.id, extra={"letter": letter})
     return steps
 
 
 def weather_steps(eng: "Engine", c: "ContentItem", will_print: bool) -> list[Step]:
-    m = c.meta
-    steps: list[Step] = [PlayStep(media_file(eng, c, "audio"), label="weather:summary")]
+    steps: list[Step] = [PlayStep(media_file(eng.store, c, "audio"), label="weather:summary")]
     if will_print:
-        def render():
-            return render_weather_card(
-                str(m.get("summary") or ""), str(m.get("icon") or "cloudy"),
-                _num(m.get("hi_c")), _num(m.get("lo_c")),
-            )
-
-        steps += _print_tail("weather", render, content_id=c.id)
+        steps += _print_tail("weather", lambda: card_image(eng.store, c), content_id=c.id)
     return steps
 
 
-def _num(v) -> float:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return float("nan")
-
-
 def coloring_steps(eng: "Engine", c: "ContentItem", will_print: bool) -> list[Step]:
-    steps: list[Step] = [PlayStep(media_file(eng, c, "intro"), label="coloring:intro")]
+    steps: list[Step] = [PlayStep(media_file(eng.store, c, "intro"), label="coloring:intro")]
     if will_print:
-        art_path = media_file(eng, c, "art")
-        title = c.meta.get("title")
-
-        def render():
-            art = _open_image(art_path)
-            if art is None:
-                raise RuntimeError(f"coloring art unreadable: {art_path}")
-            return render_coloring_page(art, title=title if isinstance(title, str) else None)
-
-        steps += _print_tail("coloring", render, content_id=c.id)
+        steps += _print_tail("coloring", lambda: card_image(eng.store, c), content_id=c.id)
     return steps
 
 
@@ -442,20 +366,10 @@ def _soundboard_next(eng: "Engine", exp: Experience) -> None:
 # ------------------------------------------------------------------ story ---
 
 
-def story_chunk_keys(item: "ContentItem") -> list[str]:
-    keys = item.meta.get("chunks")
-    if isinstance(keys, list) and keys:
-        return [str(k) for k in keys if str(k) in item.media]
-    chunked = sorted((k for k in item.media if k.startswith("chunk")), key=_natural_key)
-    if chunked:
-        return chunked
-    return ["audio"] if "audio" in item.media else []
-
-
 def build_story(eng: "Engine", btn: Btn) -> Experience:
     store = eng.store
     item = store.content.current_for_today(Kind.STORY)
-    paths = [media_file(eng, item, k) for k in story_chunk_keys(item)] if item else []
+    paths = [media_file(eng.store, item, k) for k in story_chunk_keys(item)] if item else []
     paths = [p for p in paths if p is not None]
     if item is None or not paths:
         if item is not None:

@@ -8,7 +8,7 @@
  *   GET  /api/child_user/messages              review/publish state of the child's messages
  *   GET  /api/phone/rejected?since=            calls that were turned away, oldest first
  *   POST /api/transcribe                       the words in a WAV clip, which is not stored
- *   GET  /api/config                           the config the worker is using
+ *   GET  /api/config                           the config the worker is using, and the number callers dial
  *   GET  /api/health                           auth + liveness check
  */
 
@@ -141,7 +141,7 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
     return json(await d.repo.rejectedSince(range.since, range.limit));
   }
 
-  if (path === "/api/config") return json(await d.repo.getConfig());
+  if (path === "/api/config") return json({ ...(await d.repo.getConfig()), phone_number: d.settings.fromNumber });
   if (path === "/api/health") return json({ ok: true, now: iso(d.now()) });
   return err(404, "not found");
 }
