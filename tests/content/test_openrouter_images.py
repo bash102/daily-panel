@@ -35,11 +35,11 @@ def test_draws_only_where_no_data_is_kept(router):
     assert (res.usage.provider, res.usage.usd) == ("openrouter", 0.0104)
 
 
-def test_other_models_may_answer_with_a_jpeg(router):
+def test_another_model_can_be_chosen(router):
     router[1].append(drawing("image/jpeg", cost=0.035))
     res = CloudMedia(image_model="google/x").image("a cat")
     assert json.loads(router[0][0].data)["model"] == "google/x"
-    assert res.ext == "jpg" and res.usage.usd == 0.035
+    assert res.data == tiny_png() and res.usage.usd == 0.035
 
 
 @pytest.mark.parametrize("cost", [None, 0, "x"])

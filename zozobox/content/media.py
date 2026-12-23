@@ -86,13 +86,12 @@ class CloudMedia:
         usage = openrouter_image_usage(self.image_model, reply)
         try:
             url = reply["choices"][0]["message"]["images"][0]["image_url"]["url"]
-            head, _, b64 = url.partition(";base64,")
-            data = base64.b64decode(b64, validate=True)
+            data = base64.b64decode(url.partition(";base64,")[2], validate=True)
         except (LookupError, TypeError, ValueError, AttributeError):
             data = b""
         if not data:
             raise MediaError("image: no image data returned", usage)
-        return MediaResult(data, usage, "jpg" if head == "data:image/jpeg" else "png")
+        return MediaResult(data, usage, "png")
 
     def tts(self, text: str, style: str | None = None) -> MediaResult:
         """`style` (an Azure HD style name) overrides DEFAULT_VOICE_STYLE for this line."""
