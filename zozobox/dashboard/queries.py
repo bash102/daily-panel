@@ -12,7 +12,6 @@ import json
 import logging
 import math
 import os
-import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -393,8 +392,7 @@ class Sound:
 
     clip: Path
     name: str
-    says: str | None
-    says_clip: Path | None
+    says: tuple[str, Path] | None
 
 
 def sound_id(clip: Path) -> str:
@@ -404,17 +402,16 @@ def sound_id(clip: Path) -> str:
 
 def sounds(soundboard: Soundboard, phrases: PhraseBook) -> list[Sound]:
     from ..content.evergreen import PHRASE_TEXTS
-    from ..engine.sources import animal_phrase
+    from ..engine.sources import animal_phrase, clip_name
 
     out = []
     for clip in soundboard.clips():
         phrase = animal_phrase(clip)
-        says_clip = phrases.path_for(phrase) if phrase else None
+        said = phrases.path_for(phrase) if phrase else None
         # A file name need not be valid UTF-8, but the page must be.
-        name = os.fsencode(clip.stem).decode("utf-8", "replace")
-        name = re.sub(r"-[0-9a-f]{8}$", "", name)
+        name = os.fsencode(clip_name(clip)).decode("utf-8", "replace")
         out.append(Sound(clip, name.replace("_", " ").capitalize(),
-                         PHRASE_TEXTS.get(phrase) if says_clip else None, says_clip))
+                         (PHRASE_TEXTS[phrase], said) if said else None))
     return sorted(out, key=lambda s: (s.says is None, s.name))
 
 

@@ -55,11 +55,11 @@ def test_main_uses_the_boxs_sound_folders(tmp_path, monkeypatch):
     box.write_text(f'[app]\nsoundboard_dir = "{tmp_path / "clips"}"\n'
                    f'phrases_dir = "{tmp_path / "phrases"}"\n')
     assert cli.main(["--data-dir", str(tmp_path / "d"), "--config", str(box)]) == 0
-    assert seen["config"].soundboard_dir == tmp_path / "clips"
-    assert seen["config"].phrases_dir == tmp_path / "phrases"
+    assert seen["config"].app.soundboard_dir == tmp_path / "clips"
+    assert seen["config"].app.phrases_dir == tmp_path / "phrases"
     box.write_text("bogus = 1\n")
     assert cli.main(["--data-dir", str(tmp_path / "d"), "--config", str(box)]) == 0
-    assert seen["config"].soundboard_dir is None
+    assert seen["config"].app.soundboard_dir is None
 
 
 def test_main_bad_printer(tmp_path, capsys):
