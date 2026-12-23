@@ -184,7 +184,7 @@ class CloudMedia:
                 # OpenRouter sends blanks while it works, which reset the socket's timeout.
                 while chunk := r.read1(65536):
                     data += chunk
-                    if time.monotonic() > deadline and not data.strip():
+                    if time.monotonic() > deadline + (self.timeout_s if data.strip() else 0):
                         raise TimeoutError
                 # Unlike read(), read1() does not raise when the reply is cut short.
                 if getattr(r, "length", None):

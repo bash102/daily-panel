@@ -131,18 +131,19 @@ def test_a_failure_on_the_choice_is_retried(router, sleeps):
     assert CloudMedia().image("a cat").data and sleeps == [1]
 
 
-def test_blanks_do_not_outlast_the_time_limit(router, monkeypatch):
+@pytest.mark.parametrize("sent, stops_at", [(b" ", 150), (b"x", 250)])
+def test_a_stalled_reply_has_a_time_limit(router, monkeypatch, sent, stops_at):
     class Stalled(io.BytesIO):
         def read1(self, size=-1):
             clock[0] += 50
-            return b" "
+            return sent
 
     clock = [0.0]
     monkeypatch.setattr(media_mod.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(media_mod.urllib.request, "urlopen", lambda req, timeout: Stalled())
     with pytest.raises(MediaError, match="timed out") as ei:
         CloudMedia(timeout_s=120, max_retries=0).image("a cat")
-    assert ei.value.retryable and clock[0] == 150
+    assert ei.value.retryable and clock[0] == stops_at
 
 
 def test_a_drawing_that_arrives_late_is_kept(router, monkeypatch):
