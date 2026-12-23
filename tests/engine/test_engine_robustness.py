@@ -197,12 +197,12 @@ def test_run_loop_thread_consumes_queue(box):
 
 
 def test_render_error_is_a_print_failure(box, monkeypatch):
-    from zozobox.engine import builders
+    from zozobox import printer
 
     def broken(*a, **k):
         raise ValueError("bad letter")
 
-    monkeypatch.setattr(builders, "render_letter_card", broken)
+    monkeypatch.setattr(printer, "render_letter_card", broken)
     box.add_letter()
     box.press(Role.PRINT)
     box.step_through()

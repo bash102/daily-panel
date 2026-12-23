@@ -116,6 +116,18 @@ def test_config_the_worker_spells_differently_is_not_pushed_again(client, cloud,
     assert rep.ok and not rep.config_queued
 
 
+def test_number_callers_dial_is_kept_for_the_dashboard(client, cloud, clock):
+    client.run_once()
+    assert load_status(client.store.data_dir).phone_number is None  # an older worker
+    cloud.config["phone_number"] = "+15555550123"
+    clock.advance(hours=1)
+    rep = client.run_once()
+    assert rep.ok and not rep.config_queued
+    del cloud.config["phone_number"]
+    client.run_once()
+    assert load_status(client.store.data_dir).phone_number == "+15555550123"
+
+
 def test_older_worker_without_a_phone_line_is_left_alone(client, cloud, clock):
     client.run_once()
     del cloud.config["phone_line"]

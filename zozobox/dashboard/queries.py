@@ -11,11 +11,12 @@ import json
 import logging
 import math
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from typing import Any, Callable
 
+from ..content.evergreen import PHRASE_TEXTS, letter_intro, word_prompt_text
 from ..phone_line import DEFAULT_ID, effective, normalize_number
 from ..store import (
     PRINT_ROTATION,
@@ -34,6 +35,7 @@ from ..store import (
     Store,
 )
 from ..sync.client import CONTROL_PREFIX
+from ..today import card_content, letter_words, media_file, story_chunk_keys
 
 log = logging.getLogger(__name__)
 
@@ -334,6 +336,70 @@ def withhold_status(store: Store) -> dict[str, bool]:
     return {r["id"]: r["status"] == "done" for r in rows}
 
 
+def phone_number(store: Store) -> str | None:
+    """The number callers dial, once the cloud has reported it."""
+    from ..sync.state import load_status
+
+    n = load_status(store.data_dir).phone_number
+    return n if isinstance(n, str) and n else None
+
+
+# -- today --------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class TodayItem:
+    kind: str                  # a PRINT_ROTATION item, or "story"
+    item: ContentItem | None   # None for mood, and when nothing is ready
+    says: tuple[str, ...]
+    audio: tuple[str, ...]     # media paths
+    done: bool                 # printed, or the story heard to the end
+    next_up: bool = False      # the next press of the print button
+    waiting: int = 0           # items of this kind waiting for approval
+
+
+def _speech(c: ContentItem) -> tuple[list[Any], list[str]]:
+    """The words the box says for an item, and the media keys that say them."""
+    m = c.meta
+    if c.kind is Kind.LETTER:
+        letter, words = str(m["letter"]).strip(), letter_words(c)
+        return ([letter_intro(letter), *(word_prompt_text(letter, w) for w in words)],
+                ["intro", *(f"word_{i}" for i in range(len(words)))])
+    if c.kind is Kind.WEATHER:
+        return [m.get("sentence")], ["audio"]
+    if c.kind is Kind.COLORING:
+        return [m.get("intro_text")], ["intro"]
+    return [m.get("text")], story_chunk_keys(c)
+
+
+def today_items(store: Store) -> list[TodayItem]:
+    """What the box prints and says today, in print order, then the story. The
+    engine makes the same choices when a button is pressed."""
+    day = store.daily.snapshot()
+    waiting = Counter(i.kind.value for i in pending_approvals(store))
+
+    def row(kind: str, c: ContentItem | None, done: bool, missing: str = "") -> TodayItem:
+        if c is None:
+            return TodayItem(kind, None, (missing,) if missing else (), (), done,
+                             waiting=waiting[kind])
+        says, keys = _speech(c)
+        return TodayItem(kind, c, tuple(str(s) for s in says if s),
+                         tuple(c.media[k] for k in keys if media_file(store, c, k)), done)
+
+    rows = [row(kind, None, kind in day.printed, PHRASE_TEXTS["ask_mood"]) if kind == "mood"
+            else row(kind, card_content(store, kind), kind in day.printed)
+            for kind in PRINT_ROTATION]
+    start = day.rotation_index
+    for i in [*range(start, len(rows)), *range(start)]:
+        if rows[i].item or rows[i].kind == "mood":
+            rows[i] = replace(rows[i], next_up=True)
+            break
+    story = store.content.current_for_today(Kind.STORY)
+    if story and not any(media_file(store, story, k) for k in story_chunk_keys(story)):
+        story = None
+    return [*rows, row("story", story, day.story_heard, PHRASE_TEXTS["no_story_yet"])]
+
+
 # -- home ---------------------------------------------------------------------
 
 
@@ -341,10 +407,9 @@ def withhold_status(store: Store) -> dict[str, bool]:
 class Home:
     today: date | None = None
     quiet: bool | None = None
-    content: list[dict[str, Any]] = field(default_factory=list)
+    items: list[TodayItem] | None = None
+    phone_number: str | None = None
     pending_approvals: int | None = None
-    snapshot: Any = None
-    rotation: tuple[str, ...] = PRINT_ROTATION
     caller_messages: list[CallerMessage] | None = None
     reply_name: str | None = None
     child_review: ReviewInfo | None = None
@@ -366,16 +431,9 @@ def home(store: Store) -> Home:
     h.today = safe(store.box_day, None, "box day")
     h.quiet = safe(store.is_quiet, None, "quiet hours")
 
-    def content_rows():
-        rows = []
-        for kind in ("story", "letter", "weather", "coloring"):
-            item = store.content.current_for_today(kind)
-            rows.append({"kind": kind, "item": item})
-        return rows
-
-    h.content = safe(content_rows, [], "today's content")
+    h.items = safe(lambda: today_items(store), None, "today's content")
+    h.phone_number = safe(lambda: phone_number(store), None, "phone number")
     h.pending_approvals = safe(lambda: len(pending_approvals(store)), None, "approvals")
-    h.snapshot = safe(store.daily.snapshot, None, "daily state")
     h.caller_messages = safe(lambda: caller_messages(store), None, "caller messages")
     h.reply_name = safe(lambda: reply_name(store), None, "phone line")
     h.child_review = safe(lambda: review_info(store, store.recordings.live(Slot.CHILD_USER)), None,

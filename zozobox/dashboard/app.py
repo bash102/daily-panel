@@ -206,6 +206,12 @@ def _fmt_size(n: Any) -> str:
     return f"{f:.1f} TB"
 
 
+def _fmt_phone(n: str) -> str:
+    """+15555550123 -> (555) 555-0123; other countries' numbers stay as they are."""
+    m = re.fullmatch(r"\+1(\d{3})(\d{3})(\d{4})", n)
+    return "({}) {}-{}".format(*m.groups()) if m else n
+
+
 def _fmt_remaining(s: Any) -> str:
     try:
         s = float(s)
@@ -276,6 +282,7 @@ def create_app(
         remaining=_fmt_remaining,
         media_kind=Q.media_kind,
         media_url=lambda rel: "/media/" + quote(str(rel), safe="/"),
+        phone=_fmt_phone,
         tojson_pretty=lambda v: json.dumps(v, indent=2, ensure_ascii=False, default=str),
     )
 
@@ -519,6 +526,22 @@ def create_app(
     def home(request: Request, _s: Session = Depends(authed)):
         return render(request, "home.html", active="/", title="Home", h=Q.home(store))
 
+    @app.get("/card/{item_id}.png")
+    def card(item_id: str, _s: Session = Depends(authed)):
+        from ..today import card_image
+
+        item = store.content.find(item_id)
+        if item is None:
+            raise _NotFound()
+        out = io.BytesIO()
+        try:
+            card_image(store, item).save(out, "PNG")
+        except Exception:
+            log.exception("dashboard: cannot draw the card of %s", item_id)
+            raise _NotFound() from None
+        return Response(out.getvalue(), media_type="image/png",
+                        headers={"Cache-Control": "private, max-age=3600"})
+
     # -- approvals --------------------------------------------------------------------
     @app.get("/approvals")
     def approvals(request: Request, _s: Session = Depends(authed)):
@@ -737,6 +760,7 @@ def create_app(
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
                       unsaved=unsaved, max_callers=MAX_CALLERS,
                       no_callers=not store.settings.phone_line.callers,
+                      phone_number=Q.safe(lambda: Q.phone_number(store), None, "phone number"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
                       unknown_days=Q.UNKNOWN_CALLER_DAYS)
 
