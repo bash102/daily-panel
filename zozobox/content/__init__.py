@@ -10,7 +10,7 @@ cache, in the shape docs/ENGINE.md "Content contract for M6" describes.
     run_nightly(store, Clients.from_env(), clock)
 
 Cloud clients sit behind small Protocols with Fake twins (`FakeClaude`,
-`FakeMedia`, `FakeWeather`); the SDKs are imported lazily. Keys come only
+`FakeMedia`, `FakeWeather`); the Anthropic SDK is imported lazily. Keys come only
 from the environment (ANTHROPIC_API_KEY, OPENROUTER_API_KEY, AZURE_SPEECH_KEY).
 """
 

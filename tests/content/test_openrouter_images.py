@@ -63,7 +63,7 @@ def test_a_reply_without_a_drawing_is_an_error_but_still_logged(router, reply):
 
 
 @pytest.mark.parametrize("code, match", [
-    (400, "400"), (401, "OPENROUTER_API_KEY"), (402, "out of credit"),
+    (400, "ZOZOBOX_IMAGE_MODEL"), (404, "ZOZOBOX_IMAGE_MODEL"), (401, "OPENROUTER_API_KEY"), (402, "out of credit"),
 ])
 def test_permanent_errors_are_not_retried(router, code, match):
     router[1].append(urllib.error.HTTPError("https://x", code, "nope", {}, None))
@@ -84,11 +84,11 @@ def test_a_late_provider_failure_is_retried(router, sleeps):
     router[1].extend([failed, failed])
     with pytest.raises(MediaError, match="502") as ei:
         CloudMedia(max_retries=1).image("a cat")
-    assert ei.value.retryable and ei.value.usage is not None and len(router[0]) == 4
+    assert ei.value.retryable and len(router[0]) == 4
     router[1].append(b'{"error": {"code": 403, "message": "flagged"}}')
-    with pytest.raises(MediaError, match="no image data"):
+    with pytest.raises(MediaError, match="403.*OPENROUTER_API_KEY") as ei:
         CloudMedia().image("a cat")
-    assert len(router[0]) == 5
+    assert not ei.value.retryable and len(router[0]) == 5
 
 
 @pytest.mark.parametrize("code, header, wait", [

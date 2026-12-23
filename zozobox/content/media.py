@@ -32,6 +32,8 @@ from .spend import Usage, azure_tts_usage, openrouter_image_usage
 DEFAULT_IMAGE_MODEL = "microsoft/mai-image-2.7-flash"
 DEFAULT_VOICE = "en-US-Tiana:DragonHDLatestNeural"
 DEFAULT_VOICE_STYLE = "happy"
+IMAGE_SETTINGS = "OPENROUTER_API_KEY and ZOZOBOX_IMAGE_MODEL"
+SPEECH_SETTINGS = "AZURE_SPEECH_KEY, AZURE_SPEECH_REGION and ZOZOBOX_TTS_VOICE"
 
 
 class MediaError(RuntimeError):
@@ -58,19 +60,39 @@ class MediaAPI(Protocol):
 def secret(name: str) -> str:
     """The key in `name`, or "" when it is missing or could not be sent."""
     key = os.environ.get(name, "").strip()
-    # http.client quotes a header value it rejects in its error.
+    # http.client quotes a bad header value in its error, which would log the key.
     return key if re.fullmatch(r"[!-~]+", key) else ""
-
-
-def _passing(code: int) -> bool:
-    """Whether an HTTP status is worth a retry."""
-    return code in (408, 429) or code >= 500
 
 
 def _retry_after(e: urllib.error.HTTPError) -> float:
     """The reply's Retry-After in seconds, at most a minute; 0 without a usable one."""
     value = (e.headers.get("Retry-After") or "").strip() if e.headers else ""
     return min(float(value), 60.0) if re.fullmatch(r"[0-9]+(\.[0-9]+)?", value) else 0.0
+
+
+def _api_error(what: str, code: int, settings: str, wait: float = 0.0) -> MediaError:
+    # OpenRouter sends a 402 with Retry-After while it is still settling recent calls.
+    if code == 402 and not wait:
+        return MediaError(f"{what}: the account is out of credit", retryable=False)
+    hint = f" (check {settings})" if code in (400, 401, 403, 404) else ""
+    reason = http.client.responses.get(code, "error")
+    return MediaError(f"{what}: API error {code}: {reason}{hint}",
+                      retryable=code in (402, 408, 429) or code >= 500, retry_after=wait)
+
+
+def _read_reply(raw: bytes) -> Any:
+    """OpenRouter's reply, or None if it is not JSON. When a provider fails late,
+    the status is 200 and the body holds only an error with the real code."""
+    try:
+        reply = json.loads(raw)
+    except ValueError:
+        return None
+    if isinstance(reply, dict) and not reply.get("choices"):
+        error = reply.get("error")
+        code = error.get("code") if isinstance(error, dict) else None
+        if isinstance(code, int):
+            raise _api_error("image", code, IMAGE_SETTINGS)
+    return reply
 
 
 class CloudMedia:
@@ -91,7 +113,7 @@ class CloudMedia:
         reply = self._send(urllib.request.Request(
             "https://openrouter.ai/api/v1/chat/completions", json.dumps(body).encode(),
             {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}),
-            "image", "OPENROUTER_API_KEY", self._read_reply)
+            "image", IMAGE_SETTINGS, _read_reply)
         usage = openrouter_image_usage(self.image_model, reply)
         try:
             url = reply["choices"][0]["message"]["images"][0]["image_url"]["url"]
@@ -101,21 +123,6 @@ class CloudMedia:
         if not data:
             raise MediaError("image: no image data returned", usage)
         return MediaResult(data, usage, "png")
-
-    def _read_reply(self, raw: bytes) -> Any:
-        """OpenRouter's reply, or None if it is not JSON. When a provider fails late,
-        the status is 200 and the body holds only an error with the real code."""
-        try:
-            reply = json.loads(raw)
-        except ValueError:
-            return None
-        if isinstance(reply, dict) and not reply.keys() & {"choices", "usage"}:
-            error = reply.get("error")
-            code = error.get("code") if isinstance(error, dict) else None
-            if isinstance(code, int) and _passing(code):
-                raise MediaError(f"image: provider error {code}",
-                                 openrouter_image_usage(self.image_model, reply))
-        return reply
 
     def tts(self, text: str, style: str | None = None) -> MediaResult:
         """`style` (an Azure HD style name) overrides DEFAULT_VOICE_STYLE for this line."""
@@ -137,7 +144,7 @@ class CloudMedia:
              "X-Microsoft-OutputFormat": "riff-48khz-16bit-mono-pcm",
              "User-Agent": "button-box"})
         usage = azure_tts_usage(self.voice, spoken)
-        data = self._send(req, "tts", "AZURE_SPEECH_KEY and AZURE_SPEECH_REGION")
+        data = self._send(req, "tts", SPEECH_SETTINGS)
         if not data:
             raise MediaError("tts: empty audio", usage)
         return MediaResult(data, usage, "wav")
@@ -159,14 +166,7 @@ class CloudMedia:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
-            wait = _retry_after(e)
-            # With Retry-After, a 402 only means OpenRouter is still settling recent calls.
-            if e.code == 402 and not wait:
-                raise MediaError(f"{what}: the account is out of credit", retryable=False) from None
-            hint = f" (check {settings})" if e.code in (401, 403) else ""
-            raise MediaError(f"{what}: API error {e.code}: {e.reason}{hint}",
-                             retryable=e.code == 402 or _passing(e.code),
-                             retry_after=wait) from None
+            raise _api_error(what, e.code, settings, _retry_after(e)) from None
         except TimeoutError:
             raise MediaError(f"{what}: request timed out") from None
         except (OSError, http.client.HTTPException):

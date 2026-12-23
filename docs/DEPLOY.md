@@ -101,7 +101,7 @@ Edit the env file as the service user: `nano ~/.config/zozobox/env`. Keep it mod
 | Variable | Where it comes from |
 |---|---|
 | `ANTHROPIC_API_KEY` | Anthropic Console. Create a **separate key** in a "zozobox" workspace and set a workspace spend limit (SPEC 7.0). |
-| `OPENROUTER_API_KEY` | OpenRouter, for the drawings. Add credit, then create a key with a credit limit. |
+| `OPENROUTER_API_KEY` | OpenRouter, for the drawings. Add credit, then create a key with a credit limit. In its [privacy settings](https://openrouter.ai/settings/privacy), enforce zero data retention and choose **ZDR only**. |
 | `OPENAI_API_KEY` | OpenAI, for mood answers. Create a key in a separate project and set a project budget. |
 | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Azure. In the Azure portal, create a Foundry resource on the Standard (S0) tier in **East US** (`eastus`), East US 2 or West US 2, which have the HD voices. The resource's page shows its key. |
 | `ZOZOBOX_CLOUD_URL` | The worker's `PUBLIC_BASE_URL` (step 5), an `https://` URL. Sync is not started (and the token is never sent) while this or the token is still `replace-me`, or when the URL is not https. |
@@ -548,6 +548,7 @@ This applies once, to a box that already runs with OpenAI's drawings. **Merging 
 
 1. **Before the merge, on the Pi**, add `OPENROUTER_API_KEY` to `~/.config/zozobox/env` (step 4). The old program ignores it. If the file sets `ZOZOBOX_IMAGE_MODEL`, remove that line: OpenAI's own model names don't work with OpenRouter. Keep `OPENAI_API_KEY`, which mood answers still need.
 2. **Merge**, and wait until `git-deploy status daily-panel` shows the new commit as `active`.
+3. **Check the next letter card and coloring page** on the dashboard. The nightly job draws them once the current ones are used.
 
 Drawings the box already has are kept. To go back, revert the merge on GitHub and restore any `ZOZOBOX_IMAGE_MODEL` line you removed. This works only until OpenAI shuts down `gpt-image-2` on February 10, 2027.
 
