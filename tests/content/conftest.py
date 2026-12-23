@@ -83,7 +83,13 @@ def pipeline(store, clients, clock):
 
 
 @pytest.fixture
-def cloud(monkeypatch):
+def sleeps():
+    """The waits between retries, in seconds."""
+    return []
+
+
+@pytest.fixture
+def cloud(monkeypatch, sleeps):
     """`cloud(default)` fakes the network and returns (requests, replies). Each
     request gets the next of `replies` (raised if it is an exception), then `default`."""
     def install(default: bytes):
@@ -96,7 +102,7 @@ def cloud(monkeypatch):
                 raise reply
             return io.BytesIO(reply)
 
-        monkeypatch.setattr(media_mod.time, "sleep", lambda s: None)
+        monkeypatch.setattr(media_mod.time, "sleep", sleeps.append)
         monkeypatch.setattr(media_mod.urllib.request, "urlopen", urlopen)
         return requests, replies
 

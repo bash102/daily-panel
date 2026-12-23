@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import random
 import re
@@ -1239,3 +1240,17 @@ def test_failing_name_does_not_block_other_phrases(store, clients, clock, media)
     media.fail_tts = lambda text: "Aunt Jo" in text
     out = Pipeline(store, clients, clock).bootstrap_phrases()
     assert [k for k, v in out.items() if v != "generated"] == [announce_key("Aunt Jo")]
+
+
+@pytest.mark.parametrize("px", [64, 1024])
+def test_a_clear_background_is_reviewed_as_white(pipeline, px):
+    image = pytest.importorskip("PIL.Image")
+    art = image.new("RGBA", (px, px), (0, 0, 0, 0))
+    art.paste((0, 0, 0, 255), (0, 0, px // 2, px))
+    buf = io.BytesIO()
+    art.save(buf, "PNG")
+    data, media_type = pipeline._review_copy(buf.getvalue())
+    seen = image.open(io.BytesIO(data))
+    assert (media_type, seen.mode) == ("image/png", "RGB")
+    assert seen.getpixel((0, 0)) == (0, 0, 0)
+    assert seen.getpixel((seen.width - 1, 0)) == (255, 255, 255)

@@ -417,9 +417,13 @@ class Pipeline:
             with Image.open(io.BytesIO(data)) as im:
                 im.load()
                 px = self.config.review_image_px
-                if max(im.size) <= px and mt == "image/png":
+                if (max(im.size) <= px and mt == "image/png" and im.mode in ("1", "L", "RGB")
+                        and "transparency" not in im.info):
                     return data, mt
-                im = im.convert("RGB")
+                # On white, as it prints: dropping the alpha can turn clear areas black.
+                rgba = im.convert("RGBA")
+                im = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"),
+                                           rgba).convert("RGB")
                 im.thumbnail((px, px))
                 buf = io.BytesIO()
                 im.save(buf, format="PNG")

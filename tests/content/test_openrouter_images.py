@@ -77,6 +77,29 @@ def test_passing_errors_are_retried(router):
     assert CloudMedia().image("a cat").data and len(router[0]) == 2
 
 
+def test_a_late_provider_failure_is_retried(router, sleeps):
+    failed = b'{"id": "gen-1", "error": {"code": 502, "message": "upstream"}}'
+    router[1].append(failed)
+    assert CloudMedia().image("a cat").data and sleeps == [1]
+    router[1].extend([failed, failed])
+    with pytest.raises(MediaError, match="502") as ei:
+        CloudMedia(max_retries=1).image("a cat")
+    assert ei.value.retryable and ei.value.usage is not None and len(router[0]) == 4
+    router[1].append(b'{"error": {"code": 403, "message": "flagged"}}')
+    with pytest.raises(MediaError, match="no image data"):
+        CloudMedia().image("a cat")
+    assert len(router[0]) == 5
+
+
+@pytest.mark.parametrize("code, header, wait", [
+    (429, "30", 30), (503, "9999", 60), (402, "5", 5),
+    (429, "0", 1), (429, "Wed, 23 Dec 2026 10:00:00 GMT", 1),
+])
+def test_a_retry_waits_as_long_as_asked(router, sleeps, code, header, wait):
+    router[1].append(urllib.error.HTTPError("https://x", code, "wait", {"Retry-After": header}, None))
+    assert CloudMedia().image("a cat").data and sleeps == [wait]
+
+
 @pytest.mark.parametrize("key", ["", "k3y\nk3y", "k3y\u2013"])
 def test_a_missing_or_bad_key_sends_nothing(router, monkeypatch, key):
     monkeypatch.setenv("OPENROUTER_API_KEY", key)

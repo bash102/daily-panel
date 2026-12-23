@@ -542,6 +542,15 @@ This applies once, to a box that already runs with the OpenAI voice. **Merging d
 
 To go back, revert the merge on GitHub. This works only until OpenAI's old voice shuts down on January 6, 2027. The old program ignores the Azure values and plays the new clips.
 
+## Changing over to the OpenRouter drawings
+
+This applies once, to a box that already runs with OpenAI's drawings. **Merging deploys the Pi, so add the OpenRouter key before the merge.** Without it the box makes no new content at all, the stories and the weather included.
+
+1. **Before the merge, on the Pi**, add `OPENROUTER_API_KEY` to `~/.config/zozobox/env` (step 4). The old program ignores it. If the file sets `ZOZOBOX_IMAGE_MODEL`, remove that line: OpenAI's own model names don't work with OpenRouter. Keep `OPENAI_API_KEY`, which mood answers still need.
+2. **Merge**, and wait until `git-deploy status daily-panel` shows the new commit as `active`.
+
+Drawings the box already has are kept. To go back, revert the merge on GitHub and restore any `ZOZOBOX_IMAGE_MODEL` line you removed. This works only until OpenAI shuts down `gpt-image-2` on February 10, 2027.
+
 ## Moving from the old standalone install
 
 Earlier versions installed to `/opt/zozobox`, `/etc/zozobox` and `/var/lib/zozobox` with their own `zozobox-*` units and a `zozobox` system user. To move a box over:
