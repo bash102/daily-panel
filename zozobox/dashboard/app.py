@@ -104,7 +104,7 @@ _REC_ID = re.compile(r"^[A-Za-z0-9_]{1,100}$")  # docs/SYNC.md rec_id rule
 @dataclass
 class DashboardConfig:
     auth_file: Path | None = None            # default: <data_dir>/dashboard_auth.json
-    app: AppSettings | None = None
+    app: "AppSettings | None" = None
     cookie_secure: bool = False              # True when served over HTTPS only
     session_max_age_s: float = 30 * 86400
     login_max_failures: int = 5              # per client, per window
