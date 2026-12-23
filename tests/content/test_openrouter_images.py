@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import urllib.error
 
@@ -106,3 +107,23 @@ def test_a_missing_or_bad_key_sends_nothing(router, monkeypatch, key):
     with pytest.raises(MediaError, match="missing or invalid") as ei:
         CloudMedia().image("a cat")
     assert not ei.value.retryable and router[0] == [] and "k3y" not in str(ei.value)
+
+
+@pytest.mark.parametrize("body", [
+    {"error": {"code": 403, "message": "Budget limit\nexceeded"}},
+    {"choices": [{"finish_reason": "error",
+                  "error": {"code": 403, "message": "Budget limit\nexceeded"}}]},
+])
+@pytest.mark.parametrize("status", [200, 403])
+def test_a_refusal_says_why(router, body, status):
+    raw = json.dumps(body).encode()
+    router[1].append(raw if status == 200 else
+                     urllib.error.HTTPError("https://x", 403, "no", {}, io.BytesIO(raw)))
+    with pytest.raises(MediaError, match="403: Budget limit exceeded .*credit limit") as ei:
+        CloudMedia().image("a cat")
+    assert not ei.value.retryable and len(router[0]) == 1
+
+
+def test_a_failure_on_the_choice_is_retried(router, sleeps):
+    router[1].append(b'{"choices": [{"error": {"code": 502, "message": "upstream"}}]}')
+    assert CloudMedia().image("a cat").data and sleeps == [1]

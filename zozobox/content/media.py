@@ -32,7 +32,7 @@ from .spend import Usage, azure_tts_usage, openrouter_image_usage
 DEFAULT_IMAGE_MODEL = "microsoft/mai-image-2.7-flash"
 DEFAULT_VOICE = "en-US-Tiana:DragonHDLatestNeural"
 DEFAULT_VOICE_STYLE = "happy"
-IMAGE_SETTINGS = "OPENROUTER_API_KEY and ZOZOBOX_IMAGE_MODEL"
+IMAGE_SETTINGS = "OPENROUTER_API_KEY, its credit limit and ZOZOBOX_IMAGE_MODEL"
 SPEECH_SETTINGS = "AZURE_SPEECH_KEY, AZURE_SPEECH_REGION and ZOZOBOX_TTS_VOICE"
 
 
@@ -70,28 +70,43 @@ def _retry_after(e: urllib.error.HTTPError) -> float:
     return min(float(value), 60.0) if re.fullmatch(r"[0-9]+(\.[0-9]+)?", value) else 0.0
 
 
-def _api_error(what: str, code: int, settings: str, wait: float = 0.0) -> MediaError:
+def _api_error(what: str, code: int, settings: str, message: Any = "",
+               wait: float = 0.0) -> MediaError:
     # OpenRouter sends a 402 with Retry-After while it is still settling recent calls.
     if code == 402 and not wait:
         return MediaError(f"{what}: the account is out of credit", retryable=False)
+    reason = " ".join(str(message or "").split())[:200] or http.client.responses.get(code, "error")
     hint = f" (check {settings})" if code in (400, 401, 403, 404) else ""
-    reason = http.client.responses.get(code, "error")
     return MediaError(f"{what}: API error {code}: {reason}{hint}",
                       retryable=code in (402, 408, 429) or code >= 500, retry_after=wait)
 
 
-def _read_reply(raw: bytes) -> Any:
-    """OpenRouter's reply, or None if it is not JSON. When a provider fails late,
-    the status is 200 and the body holds only an error with the real code."""
+def _json(raw: bytes) -> dict:
     try:
         reply = json.loads(raw)
     except ValueError:
-        return None
-    if isinstance(reply, dict) and not reply.get("choices"):
-        error = reply.get("error")
-        code = error.get("code") if isinstance(error, dict) else None
-        if isinstance(code, int):
-            raise _api_error("image", code, IMAGE_SETTINGS)
+        return {}
+    return reply if isinstance(reply, dict) else {}
+
+
+def _reply_error(reply: dict) -> dict:
+    """The error object in a reply, at the top or on its first choice; {} without one."""
+    error = reply.get("error")
+    if not error:
+        try:
+            error = reply["choices"][0]["error"]
+        except (LookupError, TypeError):
+            error = None
+    return error if isinstance(error, dict) else {}
+
+
+def _read_reply(raw: bytes) -> dict:
+    """OpenRouter's reply, {} if it is not a JSON object. When a provider fails late,
+    the status is 200 and the body holds the error with the real code."""
+    reply = _json(raw)
+    error = _reply_error(reply)
+    if isinstance(error.get("code"), int):
+        raise _api_error("image", error["code"], IMAGE_SETTINGS, error.get("message"))
     return reply
 
 
@@ -166,7 +181,11 @@ class CloudMedia:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
-            raise _api_error(what, e.code, settings, _retry_after(e)) from None
+            try:
+                message = _reply_error(_json(e.read())).get("message")
+            except (OSError, http.client.HTTPException):
+                message = None
+            raise _api_error(what, e.code, settings, message, _retry_after(e)) from None
         except TimeoutError:
             raise MediaError(f"{what}: request timed out") from None
         except (OSError, http.client.HTTPException):

@@ -158,7 +158,8 @@ def trim(img: Image.Image, pad: int = 8) -> Image.Image:
 
 def flatten(img: Image.Image) -> Image.Image:
     """Any input mode -> 'L' on a white background (transparency becomes white)."""
-    if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
+    if img.mode in ("RGBA", "LA", "PA") or (
+            img.mode in ("1", "L", "P", "RGB") and "transparency" in img.info):
         rgba = img.convert("RGBA")
         bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
         img = Image.alpha_composite(bg, rgba)
