@@ -41,7 +41,7 @@ In the URL path the key is percent-encoded segment by segment (slashes kept), an
 
 ## Old names
 
-The box and the worker used to name these after people. Nothing already stored is moved, and the old box may still have uploads queued, so the old names keep working:
+The box and the worker used to name these after people. Nothing already stored is moved, so these old names keep working:
 
 | Old | New | Still accepted |
 |---|---|---|
