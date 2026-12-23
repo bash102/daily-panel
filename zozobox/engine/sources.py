@@ -12,6 +12,7 @@ the ones naming a caller have keys from `zozobox.phone_line`.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -256,6 +257,11 @@ def animal_phrase(clip: Path) -> str | None:
     (cow.wav -> animal_cow). Starter clips (cow-<id>.wav) already say it."""
     name = f"animal_{clip.stem}"
     return name if name in PHRASES else None
+
+
+def clip_name(clip: Path) -> str:
+    """A clip's name without the id that starter clips end in."""
+    return re.sub(r"-[0-9a-f]{8}$", "", clip.stem)
 
 
 class FakeSoundboard:

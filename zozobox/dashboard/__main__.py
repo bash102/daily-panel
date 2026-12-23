@@ -131,10 +131,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"dashboard: cannot set up printer {args.printer!r}: {e}", file=sys.stderr)
         return 2
     try:
-        dirs = load_app_config(args.config, required=bool(args.config)).app
+        box = load_app_config(args.config, required=bool(args.config)).app
     except ConfigError as e:
         log.warning("dashboard: using the default sound folders: %s", e)
-        dirs = AppSettings()
+        box = AppSettings()
     try:
         store = Store(args.data_dir)  # never recover_outbox: the sync client owns leases
     except Exception as e:
@@ -145,8 +145,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         token = None if args.open_setup else setup_token(args.data_dir)
         app = create_app(store, printer, config=DashboardConfig(
-            cookie_secure=args.secure_cookies, setup_token=token,
-            soundboard_dir=dirs.soundboard_dir, phrases_dir=dirs.phrases_dir,
+            app=box, cookie_secure=args.secure_cookies, setup_token=token,
             setup_token_file=Path(args.data_dir) / SETUP_TOKEN_FILE if token else None))
         uvicorn.run(app, host=args.host, port=args.port, log_level="info" if args.verbose
                     else "warning", proxy_headers=False, server_header=False)

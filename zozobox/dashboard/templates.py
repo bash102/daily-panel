@@ -282,7 +282,7 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% else %}<p class="small muted">Each press plays one of these at random. After an animal's sound, the box says its name.</p>
 <details><summary>Listen to all {{ sounds|length }}</summary><div class="grid">
 {% for s in sounds %}<div><h3>{{ s.name }}</h3><audio controls preload="none" src="{{ s.clip|sound_url }}" aria-label="{{ s.name }}"></audio>
-{% if s.says %}<p class="small">Then says: “{{ s.says }}”</p><audio controls preload="none" src="{{ s.says_clip|sound_url }}" aria-label="{{ s.says }}"></audio>{% endif %}</div>
+{% if s.says %}<p class="small">Then says: “{{ s.says[0] }}”</p><audio controls preload="none" src="{{ s.says[1]|sound_url }}" aria-label="{{ s.says[0] }}"></audio>{% endif %}</div>
 {% endfor %}</div></details>{% endif %}
 </section>
 <div class="grid">
