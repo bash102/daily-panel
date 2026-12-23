@@ -1,4 +1,4 @@
-# Button Box — Specification (v1)
+# Button Box: Specification (v1)
 
 > **Name:** The child's grandmother is called **Grandma-La**. Everything the box, the phone line, the texts and the dashboard say or show uses that name. Code, file paths, config keys and secrets use role names instead (`messages`, `allowed_callers`, `child_user`, `REPLY_CONTACT_NUMBER`, `CALLER_PIN`; old names still accepted are listed in [docs/SYNC.md](docs/SYNC.md)). The child's name is a setting that starts as "Buddy" (section 8).
 
