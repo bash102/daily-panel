@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3 (SQLite settings, FastAPI/Jinja2, Anthropic and OpenAI clients behind fakes), plain JavaScript, pytest.
 
-**Spec:** `docs/superpowers/specs/2026-12-20-personalization-design.md`. It predates the generic names: read "Zozo" as `settings.child_name`, "Zozo's world" as "<child's name>'s world", and the prompt constants as today's functions of `child`.
+**Spec:** `docs/superpowers/specs/2026-12-20-personalization-design.md`. It predates the generic names: read `{child}` as `settings.child_name`, "the child's world" as "<child's name>'s world", and the prompt constants as today's functions of `child`.
 
 ## Global Constraints
 

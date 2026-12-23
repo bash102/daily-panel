@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Replace "grandma" and "zozo" in code and stored names with `allowed_callers`, `reply_contact` and `child_user`, with no change in what the box or phone line does.
+**Goal:** Replace "grandma" and the child's name in code and stored names with `allowed_callers`, `reply_contact` and `child_user`, with no change in what the box or phone line does.
 
-**Architecture:** The cloud worker changes first and accepts old and new names, so it can be deployed before the box. The box then migrates its own database and state on start and uses the new names. The child's name becomes a setting that defaults to "Zozo".
+**Architecture:** The cloud worker changes first and accepts old and new names, so it can be deployed before the box. The box then migrates its own database and state on start and uses the new names. The child's name becomes a setting that defaults to "Buddy".
 
 **Tech Stack:** TypeScript Cloudflare Worker (D1, R2, vitest), Python 3 (SQLite, FastAPI/Jinja2, pytest).
 
@@ -24,11 +24,11 @@
 | Old | New |
 |---|---|
 | `Slot.GRANDMA` = `grandma_message` | `Slot.ALLOWED_CALLERS` = `allowed_callers` |
-| `Slot.ZOZO` = `zozo_message` | `Slot.CHILD_USER` = `child_user` |
+| `Slot.<CHILD>` = `<child>_message` | `Slot.CHILD_USER` = `child_user` |
 | `Role.GRANDMA` = `grandma` | `Role.MESSAGES` = `messages` |
-| D1 `grandma_messages`, `zozo_messages` | `caller_messages`, `child_messages` |
-| `/api/grandma/messages`, `/api/zozo/messages` | `/api/allowed_callers/messages`, `/api/child_user/messages` |
-| `control/zozo/<id>.json`, `<id>-withhold.json` | `control/child_user/<id>.json`, `<id>-withhold.json` |
+| D1 `grandma_messages`, `<child>_messages` | `caller_messages`, `child_messages` |
+| `/api/grandma/messages`, `/api/<child>/messages` | `/api/allowed_callers/messages`, `/api/child_user/messages` |
+| `control/<child>/<id>.json`, `<id>-withhold.json` | `control/child_user/<id>.json`, `<id>-withhold.json` |
 | secrets `GRANDMA_NUMBER`, `GRANDMA_PIN` | `REPLY_CONTACT_NUMBER`, `CALLER_PIN` |
 | daily `grandma_heard` | `message_heard` |
 
@@ -50,11 +50,11 @@
 - Test: `cloud/worker/test/{api,cron,index,ivr}.test.ts`, `helpers.ts`, `fakes.ts`
 
 **Interfaces:**
-- Produces: `Settings.replyContactNumber: string`, `Settings.callerPin: string`; control kinds `child_new`, `child_withhold`; types `ChildRow`, `CallerMessageRow`; Repo methods `getChildMessage`, `registerChildMessage`, `withholdChildMessage`, `pendingChildMessages`, `markChildPublished`, `childMessagesNeedingSms`, `latestPublishedChildMessage`, `listChildMessages`, `insertCallerMessage`, `callerMessagesSince` (signatures as today's `Zozo`/`Grandma` methods); `replyContactSmsBody(fromNumber)`.
+- Produces: `Settings.replyContactNumber: string`, `Settings.callerPin: string`; control kinds `child_new`, `child_withhold`; types `ChildRow`, `CallerMessageRow`; Repo methods `getChildMessage`, `registerChildMessage`, `withholdChildMessage`, `pendingChildMessages`, `markChildPublished`, `childMessagesNeedingSms`, `latestPublishedChildMessage`, `listChildMessages`, `insertCallerMessage`, `callerMessagesSince` (signatures as today's `the child`/`Grandma` methods); `replyContactSmsBody(fromNumber)`.
 
 - [ ] **Step 1: Write failing tests**
-  - `api.test.ts` "old and new message paths return the same rows": insert one caller message and one child message; `GET /api/grandma/messages` equals `GET /api/allowed_callers/messages`, and `GET /api/zozo/messages` equals `GET /api/child_user/messages`; both non-empty.
-  - `api.test.ts` "old control keys still apply": PUT `control/zozo/r1.json` with `media_key: "recordings/zozo/2026/12/20/a.wav"`, then `control/zozo/r1-withhold.json`; `r1` is `withheld`. Repeat with `control/child_user/r2.json` and `recordings/child_user/...`.
+  - `api.test.ts` "old and new message paths return the same rows": insert one caller message and one child message; `GET /api/grandma/messages` equals `GET /api/allowed_callers/messages`, and `GET /api/<child>/messages` equals `GET /api/child_user/messages`; both non-empty.
+  - `api.test.ts` "old control keys still apply": PUT `control/<child>/r1.json` with `media_key: "recordings/<child>/2026/12/20/a.wav"`, then `control/<child>/r1-withhold.json`; `r1` is `withheld`. Repeat with `control/child_user/r2.json` and `recordings/child_user/...`.
   - `api.test.ts` "a withhold under the new key stops a message registered under the old key".
   - `index.test.ts` "old secret names still work": an env with only `GRANDMA_NUMBER` and `GRANDMA_PIN` gives settings with those values; when both old and new are set, the new one wins.
   - `ivr.test.ts`: an ingested recording's key starts with `recordings/allowed_callers/`.
@@ -62,30 +62,30 @@
 - [ ] **Step 3: Write the migration**
 
 ```sql
-ALTER TABLE zozo_messages RENAME TO child_messages;
+ALTER TABLE <child>_messages RENAME TO child_messages;
 ALTER TABLE grandma_messages RENAME TO caller_messages;
-DROP INDEX zozo_status;
+DROP INDEX <child>_status;
 DROP INDEX grandma_recorded;
 CREATE INDEX child_status ON child_messages(status, recorded_at);
 CREATE INDEX caller_recorded ON caller_messages(recorded_at);
 ```
 
   `FakeD1` must apply every file in `migrations/` in order.
-- [ ] **Step 4: Rename the code** using the table and interfaces above. `PUT_PREFIXES` keeps `recordings/zozo/` and adds `recordings/child_user/`; `GET_PREFIXES` also has both caller prefixes; the control key pattern is `^control\/(?:zozo|child_user)\/([A-Za-z0-9_]{1,100})(-withhold)?\.json$`. Mark each old name `// old name: remove with the PIN code`.
+- [ ] **Step 4: Rename the code** using the table and interfaces above. `PUT_PREFIXES` keeps `recordings/<child>/` and adds `recordings/child_user/`; `GET_PREFIXES` also has both caller prefixes; the control key pattern is `^control\/(?:<child>|child_user)\/([A-Za-z0-9_]{1,100})(-withhold)?\.json$`. Mark each old name `// old name: remove with the PIN code`.
 - [ ] **Step 5: Run `npm test && npm run typecheck`.** Expected: pass.
 - [ ] **Step 6: Commit** `refactor(worker): generic names, old ones still accepted`
 
 ### Task 2: Box store names and migration
 
 **Files:**
-- Modify: `zozobox/store/{recordings,db,daily}.py` and every `Slot.GRANDMA` / `Slot.ZOZO` user in `zozobox/`
+- Modify: `zozobox/store/{recordings,db,daily}.py` and every `Slot.GRANDMA` / `Slot.<CHILD>` user in `zozobox/`
 - Test: `tests/store/test_store_{db,recordings,daily}.py`
 
 **Interfaces:**
-- Produces: `Slot.ALLOWED_CALLERS`, `Slot.CHILD_USER`; `Slot("grandma_message")` and `Slot("zozo_message")` still resolve to them; `DaySnapshot.message_heard`, `DailyState.message_heard`, `DailyState.mark_message_heard()`.
+- Produces: `Slot.ALLOWED_CALLERS`, `Slot.CHILD_USER`; `Slot("grandma_message")` and `Slot("<child>_message")` still resolve to them; `DaySnapshot.message_heard`, `DailyState.message_heard`, `DailyState.mark_message_heard()`.
 
 - [ ] **Step 1: Write failing tests**
-  - `test_migration_renames_slots`: build a database with `MIGRATIONS[:1]`, insert live rows with slots `grandma_message` and `zozo_message`, open it with all migrations; `live(Slot.ALLOWED_CALLERS)` and `live(Slot.CHILD_USER)` return them with `heard_at` and `media` unchanged.
+  - `test_migration_renames_slots`: build a database with `MIGRATIONS[:1]`, insert live rows with slots `grandma_message` and `<child>_message`, open it with all migrations; `live(Slot.ALLOWED_CALLERS)` and `live(Slot.CHILD_USER)` return them with `heard_at` and `media` unchanged.
   - `test_old_slot_values_resolve`: both old strings map to the new members; `Slot("nope")` raises `ValueError`.
   - `test_old_daily_flag_is_read`: a daily row `{"grandma_heard": true}` gives `message_heard is True`; after `mark_message_heard()` the saved JSON has `message_heard` and no `grandma_heard`.
 - [ ] **Step 2: Run them.** Expected: fail.
@@ -101,13 +101,13 @@ CREATE INDEX caller_recorded ON caller_messages(recorded_at);
 
 **Interfaces:**
 - Consumes: Task 1 paths and keys, Task 2 slots.
-- Produces: `CallerMessage` (was `GrandmaMessage`), `ChildMessageStatus` (was `ZozoStatus`), `CloudApi.caller_messages(since, limit)`, `CloudApi.child_messages()`; `SyncState.caller_since`, `caller_imported`, `caller_skipped`, `caller_failures`; constants `CALLER_PREFIXES`, `CHILD_PREFIXES`, `WITHHOLD_PREFIXES`, each a tuple with the new prefix first and the old one second.
+- Produces: `CallerMessage` (was `GrandmaMessage`), `ChildMessageStatus` (was `<Child>Status`), `CloudApi.caller_messages(since, limit)`, `CloudApi.child_messages()`; `SyncState.caller_since`, `caller_imported`, `caller_skipped`, `caller_failures`; constants `CALLER_PREFIXES`, `CHILD_PREFIXES`, `WITHHOLD_PREFIXES`, each a tuple with the new prefix first and the old one second.
 
 - [ ] **Step 1: Write failing tests**
   - `test_old_sync_state_is_kept`: a state file with `grandma_since`, `grandma_imported=["RE1"]`, `grandma_skipped`, `grandma_failures` loads into the new fields, and a pass whose cloud returns `RE1` imports nothing.
   - `test_imports_old_and_new_keys`: messages keyed `recordings/grandma/...` and `recordings/allowed_callers/...` both import.
-  - `test_announces_recording_with_old_media_path`: a live child recording at `recordings/zozo/...` is announced under `control/child_user/<id>.json` with its media key unchanged.
-  - `test_old_queued_withhold_sent_first`: a pending `control/zozo/x-withhold.json` outbox item is sent before other uploads.
+  - `test_announces_recording_with_old_media_path`: a live child recording at `recordings/<child>/...` is announced under `control/child_user/<id>.json` with its media key unchanged.
+  - `test_old_queued_withhold_sent_first`: a pending `control/<child>/x-withhold.json` outbox item is sent before other uploads.
   - `test_old_withhold_shows_as_pending` (dashboard): the same item is reported for recording `x`.
 - [ ] **Step 2: Run them.** Expected: fail.
 - [ ] **Step 3: Implement** with the constants above. Queries match both withhold prefixes; the recording id is the key's last path part minus `-withhold.json`.
@@ -138,16 +138,16 @@ CREATE INDEX caller_recorded ON caller_messages(recorded_at);
 - Test: `tests/store/test_store_settings.py`, `tests/content/test_content_pipeline.py`, `tests/dashboard/test_pages.py`, `tests/sync/test_sync_client.py`, worker `ivr`, `cron` and `api` tests
 
 **Interfaces:**
-- Produces: setting `child_name: str` (default `"Zozo"`, trimmed, 1 to 30 characters, no control characters or line breaks); prompt functions and constants that used `CHILD` take `child: str`; `config_record` includes `child_name`; worker `BoxConfig.child_name: string`, defaulting to `"Zozo"` when absent.
+- Produces: setting `child_name: str` (default `"Buddy"`, trimmed, 1 to 30 characters, no control characters or line breaks); prompt functions and constants that used `CHILD` take `child: str`; `config_record` includes `child_name`; worker `BoxConfig.child_name: string`, defaulting to `"Buddy"` when absent.
 
 - [ ] **Step 1: Write failing tests**
-  - Settings: default `"Zozo"`; `"  Ada "` saves as `"Ada"`; `""`, 31 characters and `"A\nB"` are rejected.
-  - Pipeline: with `child_name="Ada"`, the story prompt and both system prompts contain `Ada` and not `Zozo`; with the default they are byte-identical to today's (compare with text captured before the change).
+  - Settings: default `"Buddy"`; `"  Ada "` saves as `"Ada"`; `""`, 31 characters and `"A\nB"` are rejected.
+  - Pipeline: with `child_name="Ada"`, the story prompt and both system prompts contain `Ada` and not `Buddy`; with the default they are byte-identical to today's (compare with text captured before the change).
   - Evergreen: with the default name, media paths are unchanged; with `Ada`, story text and path differ, so new audio is made and the old audio is not reused.
   - Dashboard: the settings page saves the name, and pages show `Ada` where they showed the child's name.
-  - Worker: a config without `child_name` is accepted and calls say "Zozo"; with `"Ada"` the greeting, menu and text message say "Ada". A non-string or over-long value gives 422.
+  - Worker: a config without `child_name` is accepted and calls say "Buddy"; with `"Ada"` the greeting, menu and text message say "Ada". A non-string or over-long value gives 422.
 - [ ] **Step 2: Run them.** Expected: fail.
-- [ ] **Step 3: Implement.** Evergreen texts use a `{child}` placeholder. The media path gains a suffix from the name only when it isn't `"Zozo"`. Escape the name in TwiML with the existing `say` helper.
+- [ ] **Step 3: Implement.** Evergreen texts use a `{child}` placeholder. The media path gains a suffix from the name only when it isn't `"Buddy"`. Escape the name in TwiML with the existing `say` helper.
 - [ ] **Step 4: Run both suites.** Expected: pass.
 - [ ] **Step 5: Commit** `feat: child's name is a setting`
 
@@ -158,6 +158,6 @@ CREATE INDEX caller_recorded ON caller_messages(recorded_at);
 
 - [ ] **Step 1: Update the docs** to the new code names. Dated logs (`BRINGUP.md`, finished `PLAN.md` items) stay as written.
 - [ ] **Step 2: Write the changeover in DEPLOY.md:** back up `~/.local/share/zozobox` on the Pi; in `cloud/worker` run `npm run migrate:remote` and then `npm run deploy` straight away (between the two, calls can fail, though Twilio recordings are retried); check `/api/health`; merge the PR so the Pi updates. Old secrets keep working and can be renamed later. Rolling the box back means restoring the backup.
-- [ ] **Step 3: Check leftovers:** `git grep -niE "grandma|zozo([^b]|$)" -- zozobox cloud/worker/src deploy`. Expected: only old-name compatibility lines, the default name `"Zozo"`, the displayed "Grandma-La" and the `say_hi_grandma` phrase. List them in the PR description.
+- [ ] **Step 3: Check leftovers:** `git grep -niE "grandma|<child>" -- zozobox cloud/worker/src deploy`. Expected: only old-name compatibility lines, the default name `"Buddy"`, the displayed "Grandma-La" and the `say_hi_grandma` phrase. List them in the PR description.
 - [ ] **Step 4: Run both suites.** Expected: pass.
 - [ ] **Step 5: Commit** `docs: generic names and changeover steps`, push the branch and open a PR.

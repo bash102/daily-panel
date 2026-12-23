@@ -4,10 +4,10 @@ Date: 2026-12-21. Status: approved by the owner 2026-12-21. A builder check was 
 
 ## Why
 
-Today the phone line is for one person, Grandma-La: anyone with the shared PIN can leave Zozo a
-message, the box holds one message at a time, and Zozo's reply goes back to Grandma-La. The owner
-sees it as a voicemail box for Zozo: family, friends, and the parents of Zozo's friends calling for
-their kid, each leaving Zozo a message. Zozo still sends messages to only one person.
+Today the phone line is for one person, Grandma-La: anyone with the shared PIN can leave the child a
+message, the box holds one message at a time, and the child's reply goes back to Grandma-La. The owner
+sees it as a voicemail box for the child: family, friends, and the parents of the child's friends calling for
+their kid, each leaving the child a message. The child still sends messages to only one person.
 
 ## Goals (owner's decisions, 2026-12-20/21)
 
@@ -18,20 +18,20 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
 - **Red button: one message per press, newest first.** After the last one, it cycles back through
   everyone's latest messages.
 - **No reply prompt after a message** (today's "Say hi to Grandma-La!" + record step goes).
-- **Zozo sends to one person** (the reply person), configurable. A **parent starts** Zozo's message
-  from the dashboard ("Record a message"); the box then invites Zozo, beeps and records.
+- **The child sends to one person** (the reply person), configurable. A **parent starts** the child's message
+  from the dashboard ("Record a message"); the box then invites the child, beeps and records.
 - Messages for other people: out of scope, to be designed later.
 
 ## Non-goals
 
 - Replies to anyone but the reply person; group messages; per-caller replies.
-- A hold/long-press gesture on the box (maybe later, when Zozo is older).
-- Changing how Zozo's message is reviewed, published and texted (review delay, quiet-hours pause,
+- A hold/long-press gesture on the box (maybe later, when the child is older).
+- Changing how the child's message is reviewed, published and texted (review delay, quiet-hours pause,
   SMS) beyond who receives it.
 
 ## Anti-goals
 
-- A stranger reaching Zozo. The allowlist must be checked before anything is recorded.
+- A stranger reaching the child. The allowlist must be checked before anything is recorded.
 - One busy caller hiding everyone else's messages.
 - Accidental recordings by the child.
 - Losing the Grandma-La line during the switch: the box's current data keeps working.
@@ -39,7 +39,7 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
 ## Today (from the code, for the builder)
 
 - Cloud: Cloudflare Worker + D1 + R2 in `cloud/worker`. Twilio voice webhook → `ivr.ts` (PIN
-  prompt, menu 1 = hear Zozo's latest published reply, 2 = record up to 120 s) → `ingestRecording`
+  prompt, menu 1 = hear the child's latest published reply, 2 = record up to 120 s) → `ingestRecording`
   copies audio to R2 `recordings/grandma/...` and inserts a `grandma_messages` row (no caller
   number; the caller lives only in `calls`, pruned after 24 h).
 - Secrets: `GRANDMA_NUMBER` (SMS target + exemption from the line-wide PIN lock), `PARENT_NUMBER`
@@ -48,11 +48,11 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
   `store.settings` through the sync outbox; the worker stores it in D1 `config` (`control.ts`).
 - Pi: `SyncClient._import_grandma` downloads new messages into `store.recordings` slot
   `Slot.GRANDMA`; one live message, a new one supersedes the old. `build_grandma`
-  (`engine/builders.py`) plays it, then `say_hi_grandma`, a beep, and records Zozo's reply into
-  `Slot.ZOZO`, which sync uploads; the worker publishes it after `review_delay_s` and texts
+  (`engine/builders.py`) plays it, then `say_hi_grandma`, a beep, and records the child's reply into
+  `Slot.<CHILD>`, which sync uploads; the worker publishes it after `review_delay_s` and texts
   `GRANDMA_NUMBER`.
-- Dashboard: messages labelled "Grandma-La"; parents can withhold Zozo's reply.
-- `PLAN.md` backlog already lists "More than one person can leave Zozo a message".
+- Dashboard: messages labelled "Grandma-La"; parents can withhold the child's reply.
+- `PLAN.md` backlog already lists "More than one person can leave the child a message".
 
 ## Approaches considered
 
@@ -65,18 +65,18 @@ their kid, each leaving Zozo a message. Zozo still sends messages to only one pe
 
 ### Generic names (owner, 2026-12-21)
 
-Code stops naming real people. Three concepts replace "grandma" and "zozo":
+Code stops naming real people. Three concepts replace "grandma" and the child's name:
 
 | Concept | Name in code | Replaces |
 |---|---|---|
 | People who may leave messages, and the recording slot for their messages | `allowed_callers` (`Slot.ALLOWED_CALLERS`; owner's name) | `Slot.GRANDMA`, `grandma_messages`, `/api/grandma/messages` |
 | The one number the child's messages go to | `reply_contact` | `GRANDMA_NUMBER`, `grandmaNumber` |
-| The child, and the slot for their recordings | `child_user` (`Slot.CHILD_USER`) | `Slot.ZOZO`, `zozo_messages`, `/api/zozo/messages`, `control/zozo/` |
+| The child, and the slot for their recordings | `child_user` (`Slot.CHILD_USER`) | `Slot.<CHILD>`, `<child>_messages`, `/api/<child>/messages`, `control/<child>/` |
 
 The red button's role becomes `Role.MESSAGES` and `GRANDMA_PIN` becomes `CALLER_PIN` (my calls).
 
 - **Names people see or hear come from data:** callers' names from the caller list, and the child's
-  from a new `child_name` setting, default "Zozo" (my call). Spoken phrases, IVR and SMS wording,
+  from a new `child_name` setting, default "Buddy" (my call). Spoken phrases, IVR and SMS wording,
   AI prompts and dashboard labels use it.
 - **Unchanged:** the product name `zozobox` (package, commands, `ZOZOBOX_*` variables, paths).
 - **The rename is its own first PR, with no behavior change** (my call), so the feature PRs are
@@ -119,8 +119,8 @@ The red button's role becomes `Role.MESSAGES` and `GRANDMA_PIN` becomes `CALLER_
     `phone_rejected` events; the dashboard shows recent ones (number, when, how many times) in the
     Phone line section.
   - Listed number: greet by name ("Hi Ava's mom!"), skip the PIN. The reply person gets the
-    current menu (1 hear Zozo's latest message, 2 leave a message); everyone else goes straight to
-    leaving a message (my call: only the reply person can hear Zozo's messages).
+    current menu (1 hear the child's latest message, 2 leave a message); everyone else goes straight to
+    leaving a message (my call: only the reply person can hear the child's messages).
 - **PIN: keep the code until a testing cycle has passed (owner, 2026-12-21).** Listed callers skip
   the PIN by default. The PIN prompt, lockouts and their tests stay behind a worker variable
   `REQUIRE_PIN` (default off, my call); turning it on asks listed callers for the PIN again.
@@ -129,7 +129,7 @@ The red button's role becomes `Role.MESSAGES` and `GRANDMA_PIN` becomes `CALLER_
   every message on the dashboard and being able to withhold it.
 - The `allowed_callers` messages table gains `caller` (E.164) and `caller_name` captured at ingest (migration). The
   API returns them. R2 keys follow "Generic names" above.
-- Zozo's published message is texted to whoever is the reply person **when it is published**, and
+- The child's published message is texted to whoever is the reply person **when it is published**, and
   press 1 plays the newest published message (my call, builder check Q5: no recipient column).
 
 ### Box (Pi)

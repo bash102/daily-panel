@@ -1,6 +1,6 @@
 # zozobox worker
 
-Cloudflare Worker for the Zozo button box (SPEC 7.0, 7.2, 7.3; PLAN M8):
+Cloudflare Worker for the button box (SPEC 7.0, 7.2, 7.3; PLAN M8):
 
 - **The caller line**: a Twilio voice webhook. Only callers on the parents' list get in; anyone else hears one sentence and the call ends. Listed callers record a message for the child (up to 120 s). The reply contact first gets a menu: press 1 to hear the child's latest published message, or press 2 to record.
 - **Review timer**: The child's replies publish `review_delay_s` (default 1 hour) after recording. The review clock pauses during quiet hours. A cron every 5 minutes publishes due messages and texts the reply contact once for each one.

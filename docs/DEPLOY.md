@@ -1,4 +1,4 @@
-# Deploying Zozo's box
+# Deploying the button box
 
 The box runs on its Raspberry Pi under **pi-ops** (`bash102/pi-ops`), the owner's Pi deployment system. pi-ops' `git-deploy` clones this repo onto the Pi, tracks GitHub `main`, and runs it as one systemd unit. **Only merges to `main` deploy**: a push to `main` reaches the Pi through the GitHub webhook (or pi-ops' 10-minute timer), and `git-deploy` pulls, reinstalls when `pyproject.toml` or `deploy/pi.toml` changed, restarts the unit and checks its health. Branches never run on the box.
 
@@ -183,7 +183,7 @@ From a tailnet device, open `https://raspberryfly.tailaba449.ts.net:8792/setup?t
 
 **Content bootstrap.** Once both AI keys are in the env file, the supervisor notices that the fixed phrases are missing (about a minute after start) and runs `python -m zozobox.content bootstrap` by itself: the phrases, the evergreen fallbacks and the soundboard starter pack. Follow it with `journalctl -u app-zozobox -g bootstrap -f`. It respects the spend cap; if it stops early, the supervisor tries again after 12 hours while phrases are still missing. To run it now instead, see "Run content by hand" under Operating.
 
-**Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (it starts as `Zozo`), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases; this is the first-month approval rule (SPEC 7.1). The nightly run (about 02:30) makes new content each night, and that content also waits for approval during the first month, except the weather, which needs no approval. The first nightly run is at the first 02:30 after the first start.
+**Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (it starts as `Buddy`), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases; this is the first-month approval rule (SPEC 7.1). The nightly run (about 02:30) makes new content each night, and that content also waits for approval during the first month, except the weather, which needs no approval. The first nightly run is at the first 02:30 after the first start.
 
 ### The child's world (optional)
 
@@ -279,10 +279,10 @@ Pulling the plug must be safe (SPEC 1). The data side is: SQLite runs in WAL mod
 Optional hardening, for an SD card you want to protect further: put the data on its own ext4 partition, mounted at the data dir. Stop the unit, copy the data across, then mount it with `commit=5`:
 
 ```
-LABEL=zozodata  /home/bash102/.local/share/zozobox  ext4  defaults,noatime,commit=5  0  2
+LABEL=boxdata  /home/bash102/.local/share/zozobox  ext4  defaults,noatime,commit=5  0  2
 ```
 
-(`sudo mkfs.ext4 -L zozodata /dev/mmcblk0p3`; `sudo systemctl stop app-zozobox`; mount it at `/mnt`, `sudo cp -a ~/.local/share/zozobox/. /mnt/`, unmount, `sudo mount ~/.local/share/zozobox`, `sudo chown bash102: ~/.local/share/zozobox`, `chmod 700` it; `sudo systemctl start app-zozobox`.)
+(`sudo mkfs.ext4 -L boxdata /dev/mmcblk0p3`; `sudo systemctl stop app-zozobox`; mount it at `/mnt`, `sudo cp -a ~/.local/share/zozobox/. /mnt/`, unmount, `sudo mount ~/.local/share/zozobox`, `sudo chown bash102: ~/.local/share/zozobox`, `chmod 700` it; `sudo systemctl start app-zozobox`.)
 
 ## Parent shutdown, and a sudo-free alternative
 
