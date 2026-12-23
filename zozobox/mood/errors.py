@@ -11,12 +11,12 @@ from typing import Any
 # is treated as global: the reprocessor stops the run and retries later. Only
 # a speech-to-text "server" error may be either: see reprocess.py.
 PER_TAKE_KINDS: frozenset[tuple[str, str]] = frozenset({
-    ("cloudflare", "bad_request"),  # the worker rejected this audio (empty or too long)
-    ("cloudflare", "unreadable"),   # the audio file can't be read locally
-    ("anthropic", "truncated"),     # Claude stopped early (max_tokens/pause_turn)
+    ("cloudflare", "bad_request"),
+    ("cloudflare", "unreadable"),
+    ("anthropic", "truncated"),  # Claude stopped early (max_tokens/pause_turn)
 })
 
-# Kinds that mean the box is misconfigured (missing package/key, bad key, old cloud worker):
+# Kinds that mean the box is misconfigured (missing package/key, bad key):
 # surfaced to the dashboard as an error event, not only a log line.
 CONFIG_KINDS: frozenset[str] = frozenset({"config", "auth"})
 

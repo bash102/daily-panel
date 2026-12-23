@@ -158,7 +158,6 @@ class CloudApi:
         return self._call("GET", "/api/objects/" + quote_key(key),
                           timeout=self.upload_timeout_s).body
 
-    # -- speech-to-text ---------------------------------------------------------
     def transcribe(self, wav: bytes, *, timeout_s: float) -> str:
         """The words in a WAV clip, "" when nobody speaks. The cloud keeps neither."""
         data = self._json(self._call("POST", "/api/transcribe", body=wav,

@@ -2,6 +2,7 @@
 
 import { bytesToBase64 } from "./crypto";
 
+// Its price is in zozobox/mood/spend.py: change both, or the spend cap counts wrong.
 const MODEL = "@cf/openai/whisper-large-v3-turbo";
 
 const HINT =

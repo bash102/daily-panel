@@ -116,7 +116,7 @@ def reprocess_pending(
             rep.left_pending += len(todo) - i
             break
         if isinstance(result, _PerTakeFailure):
-            label_reason = _note_failure(store, ev, result) if result.counts else None
+            label_reason = _note_failure(store, ev, result) if result.is_attempt else None
             if label_reason is None:  # will be retried on a later run
                 rep.failed += 1
                 rep.left_pending += 1
@@ -161,7 +161,7 @@ def reprocess_pending(
 class _PerTakeFailure:
     provider: str
     kind: str
-    counts: bool = True  # towards MAX_ATTEMPTS
+    is_attempt: bool = True
 
 
 def _attempt(ev) -> dict[str, Any]:
@@ -217,8 +217,8 @@ def _classify_one(store, classifier, ev):
         provider, kind = getattr(res, "provider", ""), getattr(res, "kind", "")
         if getattr(res, "per_take", False):
             return _PerTakeFailure(provider, kind)
-        if (provider, kind) == ("cloudflare", "server"):  # an outage, or only this clip
-            return _PerTakeFailure(provider, kind, counts=False)
+        if (provider, kind) == ("cloudflare", "server"):
+            return _PerTakeFailure(provider, kind, is_attempt=False)
         return None
     label = res.label if res.label in CLASSIFIER_LABELS else "unknown"
     return label, res.transcript, extra

@@ -258,7 +258,7 @@ def test_a_clip_that_whisper_fails_on_does_not_block_the_others(store, clock):
     assert [e.media for e in store.events.moods()] == [good.media]
     for _ in range(MAX_ATTEMPTS):
         reprocess_pending(store, clf)
-    assert [e.id for e in unmatched_pending(store)] == [bad.id]  # never given up
+    assert [e.id for e in unmatched_pending(store)] == [bad.id]
 
 
 def test_a_speech_to_text_outage_stops_the_run_and_loses_nothing(store, clock):

@@ -82,4 +82,4 @@ def test_store_failure_fails_closed_and_never_raises(store):
     led = SpendLedger(store)
     store.close()
     assert led.cap_reached("x") is True
-    led.record(SpendItem("cloudflare", "m", 1.0, 1, 1), "x")  # no raise
+    led.record(SpendItem("cloudflare", "m", 1.0, 1, 1), "x")

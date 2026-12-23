@@ -66,7 +66,7 @@ class FakeCloud:
     child: dict[str, FakeChild] = field(default_factory=dict)
     callers: list[dict[str, Any]] = field(default_factory=list)
     rejected: list[dict[str, Any]] | None = field(default_factory=list)  # None: an older worker
-    heard: str | None = ""  # what speech-to-text answers; None: an older worker
+    heard: str | None = ""
     requests: list[FakeRequest] = field(default_factory=list)
     _fail: list[int] = field(default_factory=list)
 

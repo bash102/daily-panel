@@ -149,7 +149,7 @@ def _errors(store):
 @pytest.mark.parametrize("kind", ["config", "auth"])
 def test_config_error_logged_as_error_event_throttled(wav, store, kind):
     mono = Mono()
-    t = FakeTranscriber([ServiceUnavailable("cloudflare", kind, "AuthenticationError")] * 3)
+    t = FakeTranscriber([ServiceUnavailable("cloudflare", kind, "HTTP 401")] * 3)
     clf = CloudMoodClassifier(t, FakeLabeler(), ledger=SpendLedger(store), monotonic=mono)
     assert clf.classify(wav).offline
     assert clf.classify(wav).offline  # same hour: not logged again
@@ -158,7 +158,7 @@ def test_config_error_logged_as_error_event_throttled(wav, store, kind):
     errs = _errors(store)
     assert len(errs) == 2
     assert errs[0] == {"kind": "mood_config_error", "provider": "cloudflare",
-                       "error_kind": kind, "detail": "AuthenticationError"}
+                       "error_kind": kind, "detail": "HTTP 401"}
 
 
 def test_transient_error_not_logged_as_config_error(wav, store):
