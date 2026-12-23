@@ -57,7 +57,6 @@ def test_home_previews_what_prints_and_is_said(dash, client, items):
     assert "1 waiting for approval" in rows["coloring"]
     assert "How are you feeling today?" in rows["mood"]
     assert "Your story is still being made" in rows["story"]  # not approved yet
-    assert "heard today" in rows["story"]
 
 
 def test_home_previews_approved_story_and_coloring(dash, client, items):
@@ -66,19 +65,19 @@ def test_home_previews_approved_story_and_coloring(dash, client, items):
         s.content.approve(items[k].id)
     s.write_media(items["coloring"].media["art"], png_bytes((400, 400)))
     rows = today_rows(client)
-    assert "Once upon a time Buddy shared." in rows["story"]
+    assert "Once upon a time Buddy shared." in rows["story"] and "heard today" in rows["story"]
     assert items["story"].media["chunk_0"] in rows["story"]
     assert "A happy whale" in rows["coloring"] and "not printed yet" in rows["coloring"]
     for k in ("story", "letter", "weather", "coloring"):  # looking uses nothing up
         assert not s.content.find(items[k].id).served
 
 
-def test_home_marks_the_next_card_that_can_print(dash, client):
-    assert "next card" in today_rows(client)["mood"]  # nothing else is ready
+def test_home_marks_what_the_next_press_plays(dash, client):
+    assert "next press" in today_rows(client)["mood"]  # nothing else is ready
     dash.store.content.add(Kind.WEATHER, meta={"summary": "Sunny", "sentence": "It is sunny!"},
                            safety="passed", approval="auto", for_date=dash.store.box_day())
     rows = today_rows(client)
-    assert "next card" in rows["weather"] and "next card" not in rows["mood"]
+    assert "next press" in rows["weather"] and "next press" not in rows["mood"]
     assert "Says: “It is sunny!”" in rows["weather"]
 
 

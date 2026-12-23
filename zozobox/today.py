@@ -1,7 +1,8 @@
 """What the box prints and plays today.
 
 Shared by the engine (engine/builders.py) and the dashboard's preview, so the
-preview shows what the buttons do. Nothing here changes the store.
+preview shows the item and the card a press would use. Fixed phrases around them
+(praise, "here is your card") are the engine's. Nothing here changes the store.
 """
 
 from __future__ import annotations

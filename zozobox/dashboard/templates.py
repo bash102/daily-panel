@@ -260,14 +260,14 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% if h.pending_approvals %}<div class="flash">{{ h.pending_approvals }} item(s) waiting for <a href="/approvals">approval</a>.</div>{% endif %}
 <section class="card"><h2>What {{ child_name }} gets today</h2>
 {% if h.items is none %}<p class="warn">Unavailable.</p>
-{% else %}<p class="small muted">Each press prints the next card in this order. The story has its own button.</p>
+{% else %}<p class="small muted">Each press plays the next card in this order. A card prints once a day; after that a press only plays its words. The story has its own button.</p>
 {% for t in h.items %}{% set story = t.kind == 'story' %}{% set verb = 'heard' if story else 'printed' %}<div class="today">
 {% if t.item and not story %}<a class="pic" href="/card/{{ t.item.id }}.png"><img loading="lazy" width="112" height="150" src="/card/{{ t.item.id }}.png" alt="The {{ t.kind }} card, full size"></a>{% endif %}
 {% set name = t.item and (t.item.meta.get('title') or t.item.meta.get('letter') or t.item.meta.get('summary')) %}
 <div><h3>{{ t.kind|capitalize }}{{ ': ' ~ name if name }}
 {% if t.done %} <span class="chip ok">{{ verb }} today</span>
 {% elif t.item or t.kind == 'mood' %} <span class="chip">not {{ verb }} yet</span>{% endif %}
-{% if t.next_up %} <span class="chip">next card</span>{% endif %}</h3>
+{% if t.next_up %} <span class="chip">next press</span>{% endif %}</h3>
 {% if t.kind == 'mood' %}<p>Prints the feeling {{ child_name }} answers with.</p>
 {% elif not t.item %}<p>Nothing is ready{{ ', so the box skips this card' if not story }}.{% if t.waiting %} <a href="/approvals">{{ t.waiting }} waiting for approval</a>.{% endif %}</p>{% endif %}
 {% set says = t.says|join(' ') %}{% set whole = story and t.item %}
