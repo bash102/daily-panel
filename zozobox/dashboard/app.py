@@ -34,6 +34,7 @@ from ..phone_line import (
 from ..store import RECORD_MESSAGE, RecStatus, Slot, Store, StoreError
 from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
 from ..sync.client import enqueue_withhold
+from ..today import card_image
 from . import queries as Q
 from .auth import (
     AUTH_FILE_NAME,
@@ -528,8 +529,6 @@ def create_app(
 
     @app.get("/card/{item_id}.png")
     def card(item_id: str, _s: Session = Depends(authed)):
-        from ..today import card_image
-
         item = store.content.find(item_id)
         if item is None:
             raise _NotFound()
@@ -760,7 +759,7 @@ def create_app(
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
                       unsaved=unsaved, max_callers=MAX_CALLERS,
                       no_callers=not store.settings.phone_line.callers,
-                      phone_number=Q.safe(lambda: Q.phone_number(store), None, "phone number"),
+                      phone_number=Q.safe(lambda: Q.sync_info(store).phone_number, None, "phone number"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
                       unknown_days=Q.UNKNOWN_CALLER_DAYS)
 

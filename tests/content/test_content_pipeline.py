@@ -882,12 +882,12 @@ def test_evergreen_image_rejection_is_flagged_as_coloring(store, clients, clock)
 
 def test_story_item_plays_in_engine_builder(store, pipeline):
     """The engine's story builder accepts what the pipeline stores."""
-    from zozobox.engine import builders
+    from zozobox.today import sound_keys
 
     store.settings.approval_required_until = date(2026, 3, 1)
     pipeline.job_story()
     item = servable(store, "story")
-    keys = builders.story_chunk_keys(item)
+    keys = sound_keys(item)
     assert keys == [f"chunk_{i}" for i in range(4)]
     assert all(store.media_path(item.media[k]).is_file() for k in keys)
 

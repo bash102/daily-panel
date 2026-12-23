@@ -15,10 +15,11 @@ from ..audio import Output
 from ..config import Btn, Role
 from ..phone_line import announce_key, effective, invite_key
 from ..printer import render_mood_card
-from ..store import Kind, PRINT_ROTATION, Slot
+from ..store import PRINT_ROTATION, Slot
 from ..store.events import EventType
 from ..store.recordings import next_message
-from ..today import card_content, card_image, letter_words, media_file, story_chunk_keys
+from ..today import (card_content, card_image, letter_words, media_file, next_card, sound_keys,
+                     story_content)
 from .experience import Experience
 from .sources import PHRASES, RECOGNIZED_MOODS, MoodResult
 from .steps import CallStep, ClassifyStep, PauseStep, PlayStep, PrintStep, RecordStep, Step
@@ -68,10 +69,10 @@ def build_print(eng: "Engine", btn: Btn) -> Experience:
     store = eng.store
     # Skip cards with no content today (not generated yet, or waiting for
     # approval): a press plays the next card that can print. Mood always can.
-    item, content = store.daily.print_item, None
-    while item != "mood" and (content := card_content(eng.store, item)) is None:
-        log.info("print: skipping %s (no content today)", item)
-        item = store.daily.advance_rotation()
+    item, content = next_card(store)
+    while (skipped := store.daily.print_item) != item:
+        log.info("print: skipping %s (no content today)", skipped)
+        store.daily.advance_rotation()
     day = store.box_day()
     # A job for this item still printing from an abandoned run counts as printed.
     already = store.daily.printed_today(item) or eng.print_in_flight(item)
@@ -122,9 +123,10 @@ def _print_tail(item: str, render: Callable[[], Any], *, content_id: str | None 
 
 def letter_steps(eng: "Engine", c: "ContentItem", will_print: bool) -> list[Step]:
     letter = str(c.meta.get("letter")).strip()
-    steps: list[Step] = [PlayStep(media_file(eng.store, c, "intro"), label=f"letter:{letter}:intro")]
-    for i, w in enumerate(letter_words(c)):
-        steps.append(PlayStep(media_file(eng.store, c, f"word_{i}"), label=f"letter:{letter}:word:{w}"))
+    intro, *word_keys = sound_keys(c)
+    steps: list[Step] = [PlayStep(media_file(eng.store, c, intro), label=f"letter:{letter}:intro")]
+    for key, w in zip(word_keys, letter_words(c)):
+        steps.append(PlayStep(media_file(eng.store, c, key), label=f"letter:{letter}:word:{w}"))
         steps.append(PauseStep(eng.settings.repeat_pause_s))
     praise = eng.pick_praise()
     if praise:
@@ -135,14 +137,14 @@ def letter_steps(eng: "Engine", c: "ContentItem", will_print: bool) -> list[Step
 
 
 def weather_steps(eng: "Engine", c: "ContentItem", will_print: bool) -> list[Step]:
-    steps: list[Step] = [PlayStep(media_file(eng.store, c, "audio"), label="weather:summary")]
+    steps: list[Step] = [PlayStep(media_file(eng.store, c, k), label="weather:summary") for k in sound_keys(c)]
     if will_print:
         steps += _print_tail("weather", lambda: card_image(eng.store, c), content_id=c.id)
     return steps
 
 
 def coloring_steps(eng: "Engine", c: "ContentItem", will_print: bool) -> list[Step]:
-    steps: list[Step] = [PlayStep(media_file(eng.store, c, "intro"), label="coloring:intro")]
+    steps: list[Step] = [PlayStep(media_file(eng.store, c, k), label="coloring:intro") for k in sound_keys(c)]
     if will_print:
         steps += _print_tail("coloring", lambda: card_image(eng.store, c), content_id=c.id)
     return steps
@@ -368,15 +370,12 @@ def _soundboard_next(eng: "Engine", exp: Experience) -> None:
 
 def build_story(eng: "Engine", btn: Btn) -> Experience:
     store = eng.store
-    item = store.content.current_for_today(Kind.STORY)
-    paths = [media_file(eng.store, item, k) for k in story_chunk_keys(item)] if item else []
-    paths = [p for p in paths if p is not None]
-    if item is None or not paths:
-        if item is not None:
-            log.warning("story %s has no playable chunks", item.id)
+    item = story_content(store)
+    if item is None:
         return Experience("story:none", [PlayStep(phrase="no_story_yet")], button=btn,
                           role=Role.STORY)
     store.content.mark_served(item.id)
+    paths = [p for k in sound_keys(item) if (p := media_file(store, item, k))]
     steps = [PlayStep(p, label=f"story:{item.id[:8]}:{i}") for i, p in enumerate(paths)]
 
     def complete(eng: "Engine", item_id=item.id) -> None:
