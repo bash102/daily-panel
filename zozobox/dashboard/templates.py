@@ -279,7 +279,7 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 <section class="card" id="soundboard"><h2>Soundboard</h2>
 {% if sounds is none %}<p class="warn">Unavailable.</p>
 {% elif not sounds %}<p class="muted">No sounds yet.</p>
-{% else %}<p class="small muted">Each press plays one of these at random. After an animal's sound, the box says its name.</p>
+{% else %}<p class="small muted">Each press plays one of these at random, then the animal's name if one is shown.</p>
 <details><summary>Listen to all {{ sounds|length }}</summary><div class="grid">
 {% for s in sounds %}<div><h3>{{ s.name }}</h3><audio controls preload="none" src="{{ s.clip|sound_url }}" aria-label="{{ s.name }}"></audio>
 {% if s.says %}<p class="small">Then says: “{{ s.says[0] }}”</p><audio controls preload="none" src="{{ s.says[1]|sound_url }}" aria-label="{{ s.says[0] }}"></audio>{% endif %}</div>
@@ -366,7 +366,7 @@ ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 <div><label for="day">Day</label><input id="day" type="date" name="day" value="{{ day or '' }}"></div>
 <div style="align-self:end"><button>Show</button> {% if day %}<a class="btn" href="/archive?kind={{ kind }}">All days</a>{% endif %}</div></form>
 <p></p>
-{% if kind == 'soundboard' %}<p>These are computer-voice clips. The sounds the button plays now are on <a href="/#soundboard">Home</a>.</p>{% endif %}
+{% if kind == 'soundboard' %}<p>This tab has only the computer-voice clips. Every sound the button plays is on <a href="/#soundboard">Home</a>.</p>{% endif %}
 {% if kind in content_kinds %}
 {% for item in items %}<div class="card"><b><a href="/archive/item/{{ item.id }}">{{ item.meta.get('title') or item.meta.get('letter') or (item.meta.get('key') and (item.meta.get('text') or item.meta.get('key'))) or item.meta.get('summary') or item.kind.value }}</a></b>
 <span class="small muted">{{ item.created_at|local }}{% if item.for_date %} · for {{ item.for_date }}{% endif %}</span><br>{{ m.content_status(item) }}</div>
