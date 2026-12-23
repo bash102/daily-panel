@@ -60,6 +60,12 @@ def test_names_cannot_break_the_markup(azure):
     assert spoken(requests[0])[2] == text
 
 
+def test_characters_xml_forbids_are_dropped(azure):
+    requests, _ = azure
+    az.AzureSpeechMedia().tts("Let\x19s go\x00 to\ud83d the caf\u00e9 \U0001f600")
+    assert spoken(requests[0])[2] == "Let s go  to  the caf\u00e9 \U0001f600"
+
+
 def test_cost_includes_the_billed_style_tag(azure):
     usage = az.AzureSpeechMedia().tts("Hi").usage
     billed = len('<mstts:express-as style="happy">Hi</mstts:express-as>')
@@ -98,10 +104,21 @@ def test_empty_audio_is_an_error_but_still_logged(azure):
 
 
 @pytest.mark.parametrize("name, value", [
-    ("AZURE_SPEECH_KEY", ""), ("AZURE_SPEECH_REGION", ""), ("AZURE_SPEECH_REGION", "evil.example/"),
+    ("AZURE_SPEECH_KEY", ""), ("AZURE_SPEECH_KEY", "k3y\nk3y"), ("AZURE_SPEECH_KEY", "k3y\u2013"),
+    ("AZURE_SPEECH_REGION", ""), ("AZURE_SPEECH_REGION", "evil.example/"),
 ])
 def test_missing_or_bad_settings_send_nothing(azure, monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     with pytest.raises(MediaError, match="missing or invalid") as ei:
         az.AzureSpeechMedia().tts("x")
     assert not ei.value.retryable and azure[0] == []
+    assert "k3y" not in str(ei.value)
+
+
+def test_pasted_settings_are_tidied(azure, monkeypatch):
+    monkeypatch.setenv("AZURE_SPEECH_KEY", " k3y\r")
+    monkeypatch.setenv("AZURE_SPEECH_REGION", "East US\r")
+    az.AzureSpeechMedia().tts("x")
+    req = azure[0][0]
+    assert req.full_url.startswith("https://eastus.tts.speech.microsoft.com/")
+    assert req.get_header("Ocp-apim-subscription-key") == "k3y"

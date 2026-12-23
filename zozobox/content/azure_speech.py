@@ -19,7 +19,6 @@ from xml.sax.saxutils import escape, quoteattr
 from .openai_media import MediaError, MediaResult, OpenAIMedia
 from .spend import azure_tts_usage
 
-# Chosen by ear on 2026-12-23 from five unlabelled voices.
 DEFAULT_VOICE = "en-US-Tiana:DragonHDLatestNeural"
 DEFAULT_VOICE_STYLE = "happy"
 
@@ -33,11 +32,14 @@ class AzureSpeechMedia(OpenAIMedia):
 
     def tts(self, text: str, style: str | None = None) -> MediaResult:
         """`style` (an Azure HD style name) overrides DEFAULT_VOICE_STYLE for this line."""
-        key = os.environ.get("AZURE_SPEECH_KEY", "")
-        region = os.environ.get("AZURE_SPEECH_REGION", "")
-        if not key or not re.fullmatch(r"[a-z0-9]+", region):
+        key = os.environ.get("AZURE_SPEECH_KEY", "").strip()
+        region = "".join(os.environ.get("AZURE_SPEECH_REGION", "").split()).lower()
+        # Check the key first: http.client quotes a header value it rejects in its error.
+        if not re.fullmatch(r"[!-~]+", key) or not re.fullmatch(r"[a-z0-9]+", region):
             raise MediaError("tts: AZURE_SPEECH_KEY or AZURE_SPEECH_REGION is missing or invalid",
                              retryable=False)
+        # Azure refuses the whole line if it holds a character XML forbids.
+        text = re.sub(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", " ", text)
         spoken = (f"<mstts:express-as style={quoteattr(style or DEFAULT_VOICE_STYLE)}>"
                   f"{escape(text)}</mstts:express-as>")
         ssml = ('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '

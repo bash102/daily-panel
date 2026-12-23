@@ -526,6 +526,19 @@ The new worker can stay. The old box imports the messages left since the backup,
 
 What parents did on the dashboard since the backup is undone, as described at the end of "Changing over to the generic names". If you move forward again later, start from step 1 and save the list again. Older messages have then lost their caller: saving the list gives them all to Grandma-La or, if she isn't listed by that name, to the person who hears the child's messages. Only the last one the old box held plays.
 
+## Changing over to the Azure voice
+
+This applies once, to a box that already runs with the OpenAI voice. **Merging deploys the Pi, so add the Azure values before the merge.** Without them the box makes no new content at all, not even the ready-made fallbacks, and the story button soon says only that the story is still being made.
+
+1. **Before the merge, on the Pi**, add `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` to `~/.config/zozobox/env` (step 4). The old program ignores them. If the file sets `ZOZOBOX_TTS_VOICE`, remove that line: OpenAI's voice names don't work with Azure.
+2. **Merge**, and wait until `git-deploy status daily-panel` shows the new commit as `active`.
+3. **Re-record the old clips**, or the box speaks in two voices. Bootstrap by itself only makes clips that are missing. Define `zbox` as in "Run content by hand" under [Operating](#operating), then:
+   ```bash
+   zbox zozobox.content bootstrap --force --force-evergreen-audio
+   ```
+   This is 190 clips, about $0.40. Add `--force-soundboard` only if the box still plays the spoken starter clips: it also makes the ones you rejected again.
+4. **Approve the new phrases** in **Approvals**, if they wait there. Until then the box plays the old ones.
+
 ## Moving from the old standalone install
 
 Earlier versions installed to `/opt/zozobox`, `/etc/zozobox` and `/var/lib/zozobox` with their own `zozobox-*` units and a `zozobox` system user. To move a box over:
