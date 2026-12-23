@@ -1046,10 +1046,10 @@ def _name_pages(client):
 
 def test_pages_show_the_childs_name(dash, client, items):
     for page, t in _name_pages(client).items():
-        assert "Buddy" in t.replace("Button box", ""), page
+        assert "Buddy" in t, page
     dash.store.settings.child_name = "Ada"
     for page, t in _name_pages(client).items():
-        assert "Ada" in t and "Buddy" not in t.replace("Button box", ""), page
+        assert "Ada" in t and "Buddy" not in t, page
     assert "Withheld. Ada won&#39;t hear this message." in t
 
 

@@ -18,16 +18,17 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from ..store.settings import DEFAULT_CHILD_NAME
 from .api import iso_utc, parse_iso
 from .client import CALLER_PREFIXES, CHILD_PREFIX
 from .transport import HttpResponse, TransportError
 
-PUT_PREFIXES = (CHILD_PREFIX, "prints/", "mood/", "content/", "phrases/", "events/",
-                                 "logs/", "control/")
+PUT_PREFIXES = (CHILD_PREFIX, "prints/", "mood/", "content/", "phrases/", "events/", "logs/",
+                "control/")
 GET_PREFIXES = PUT_PREFIXES + CALLER_PREFIXES
 # What the worker reports until a box pushes its own config.
 DEFAULT_CONFIG = {"quiet_hours": {"start": "19:00", "end": "07:00"}, "timezone": "America/New_York",
-                  "review_delay_s": 3600, "child_name": "Buddy", "phone_line": None}
+                  "review_delay_s": 3600, "child_name": DEFAULT_CHILD_NAME, "phone_line": None}
 _SAFE = re.compile(r"^[A-Za-z0-9._~+=@,\-/]+$")
 
 

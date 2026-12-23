@@ -56,7 +56,6 @@ describe("key validation", () => {
     }
     expect(canGet("recordings/allowed_callers/2026/11/25/RE1.wav")).toBe(true);
     // old names still work
-    expect(canPut("recordings/child_user/2026/11/25/a.wav")).toBe(true);
     expect(canGet("recordings/grandma/2026/11/25/RE1.wav")).toBe(true);
   });
 

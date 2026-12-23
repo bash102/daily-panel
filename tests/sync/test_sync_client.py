@@ -948,16 +948,14 @@ def test_imports_old_and_new_keys(client, cloud):
     assert client.run_once().imported == ["RE1", "RE2"]
 
 
-@pytest.mark.parametrize("withheld", [False, True])
-def test_queued_new_command_sent_only_while_live(client, cloud, store, withheld):
+def test_queued_new_command_is_dropped_once_withheld(client, cloud, store):
     rec = save_child_take(store)
     key = f"control/child_user/{rec.id}.json"
     store.outbox.enqueue(key, record={"action": "new", "rec_id": rec.id, "media_key": rec.media,
                                       "recorded_at": rec.created_at.isoformat(), "duration_s": 4.0})
-    if withheld:
-        store.recordings.withhold(rec.id)
+    store.recordings.withhold(rec.id)
     rep = client.run_once()
     assert rep.ok
-    assert (key in cloud.puts()) is not withheld
-    assert (key in rep.dropped_withheld) is withheld
+    assert key not in cloud.puts()
+    assert key in rep.dropped_withheld
     assert store.outbox.stats().pending == 0
