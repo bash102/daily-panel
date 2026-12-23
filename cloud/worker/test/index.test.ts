@@ -32,7 +32,7 @@ describe("worker entry", () => {
   });
 
   it("sends the clip to Whisper with the speech filter on", async () => {
-    const wav = new Uint8Array(20000).map((_, i) => i % 256);
+    const wav = Uint8Array.from({ length: 20_000 }, (_, i) => i % 256);
     const runs: [string, Record<string, unknown>][] = [];
     let reply: unknown = { text: " Mad. " };
     const AI = { run: async (m: string, i: Record<string, unknown>) => (runs.push([m, i]), reply) };

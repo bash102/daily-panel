@@ -248,6 +248,30 @@ def test_transient_error_still_stops_run(store, clock):
     assert store.events.query(MOOD_REPROCESS_FAILED, limit=None) == []
 
 
+def test_a_clip_that_whisper_fails_on_does_not_block_the_others(store, clock):
+    bad = pending(store, clock, "bad1")
+    good = pending(store, clock, "a")
+    clf = CloudMoodClassifier(
+        PoisonTranscriber(ServiceUnavailable("cloudflare", "server", "HTTP 500")), FakeLabeler())
+    rep = reprocess_pending(store, clf)
+    assert rep.failed == 1 and rep.stopped is None
+    assert [e.media for e in store.events.moods()] == [good.media]
+    for _ in range(MAX_ATTEMPTS):
+        reprocess_pending(store, clf)
+    assert [e.id for e in unmatched_pending(store)] == [bad.id]  # never given up
+
+
+def test_a_speech_to_text_outage_stops_the_run_and_loses_nothing(store, clock):
+    for n in ("bad1", "bad2", "bad3", "bad4"):
+        pending(store, clock, n)
+    t = PoisonTranscriber(ServiceUnavailable("cloudflare", "server", "HTTP 500"))
+    clf = CloudMoodClassifier(t, FakeLabeler())
+    for _ in range(MAX_ATTEMPTS + 1):
+        rep = reprocess_pending(store, clf)
+        assert rep.stopped == "offline" and rep.left_pending == 4
+    assert store.events.moods() == []
+
+
 def test_claude_bad_request_is_global_not_per_take(store, clock):
     pending(store, clock, "a")
     pending(store, clock, "b")

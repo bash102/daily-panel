@@ -13,6 +13,10 @@ logged for the take and the run moves on to the next one. After MAX_ATTEMPTS
 such failures the take is recorded as "unknown" (reason e.g. "stt_rejected")
 so it never blocks the queue. MAX_CONSECUTIVE_FAILURES per-take failures in a
 row in one run look like a global problem and stop the run as "offline".
+
+The worker answers 500 both when Whisper is down and when it can't handle one
+clip. Such a take is skipped and stays pending, but the failure is not counted
+towards MAX_ATTEMPTS, so an outage never turns takes into "unknown".
 """
 
 from __future__ import annotations
@@ -111,7 +115,7 @@ def reprocess_pending(
             rep.left_pending += len(todo) - i
             break
         if isinstance(result, _PerTakeFailure):
-            label_reason = _note_failure(store, ev, result)
+            label_reason = _note_failure(store, ev, result) if result.counts else None
             if label_reason is None:  # will be retried on a later run
                 rep.failed += 1
                 rep.left_pending += 1
@@ -156,6 +160,7 @@ def reprocess_pending(
 class _PerTakeFailure:
     provider: str
     kind: str
+    counts: bool = True  # towards MAX_ATTEMPTS
 
 
 def _attempt(ev) -> dict[str, Any]:
@@ -208,8 +213,11 @@ def _classify_one(store, classifier, ev):
         log.exception("mood: classifier raised for event %s; treating as offline", ev.id)
         return None
     if res.offline:
+        provider, kind = getattr(res, "provider", ""), getattr(res, "kind", "")
         if getattr(res, "per_take", False):
-            return _PerTakeFailure(getattr(res, "provider", ""), getattr(res, "kind", ""))
+            return _PerTakeFailure(provider, kind)
+        if (provider, kind) == ("cloudflare", "server"):  # an outage, or only this clip
+            return _PerTakeFailure(provider, kind, counts=False)
         return None
     label = res.label if res.label in CLASSIFIER_LABELS else "unknown"
     return label, res.transcript, extra

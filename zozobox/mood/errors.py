@@ -8,7 +8,8 @@ from typing import Any
 # service: retrying the same take is pointless, but other takes may work.
 # Everything else (network, timeout, rate_limit, server, auth, config,
 # not_found, unexpected, and Claude bad_request, which would hit every take)
-# is treated as global: the reprocessor stops the run and retries later.
+# is treated as global: the reprocessor stops the run and retries later. Only
+# a speech-to-text "server" error may be either: see reprocess.py.
 PER_TAKE_KINDS: frozenset[tuple[str, str]] = frozenset({
     ("cloudflare", "bad_request"),  # the worker rejected this audio (empty or too long)
     ("cloudflare", "unreadable"),   # the audio file can't be read locally
