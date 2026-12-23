@@ -46,7 +46,7 @@ big bridge".
   surnames, places or addresses", and the independent safety reviewer (`REVIEW_SYSTEM`) enforces
   the same rules. Today a story naming "Mama" or "the ocean" can fail review. Both system
   prompts are module constants built at import, so they must become functions of the settings.
-- Privacy today: SPEC.md 7.1 says "AI providers only get '{child}' and the age range", only
+- Privacy today: per SPEC.md 7.1, AI providers only get the child's first name and the age range, only
   coordinates go to Open-Meteo, and Claude never sees the location (pipeline.job_weather
   comment). The owner accepted (2026-12-20) that after this change:
   - caregiver names, comfort things and places go to Claude with every nightly generation

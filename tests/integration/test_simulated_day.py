@@ -127,7 +127,6 @@ def test_simulated_day(tmp_path, worker):
         press(Role.MESSAGES)
         assert len(audio.plays) == n + 1 and store.recordings.live(Slot.CHILD_USER) is None
 
-        # A parent asks for a message, and the child records it.
         store.requests.add("record_message")
         clock.advance(1)
         eng.tick()
@@ -189,7 +188,6 @@ def test_simulated_day(tmp_path, worker):
         eng.tick()
         assert led(Role.MESSAGES) is LedState.PULSE_NEW
 
-        # The child listens: it plays, and the LED goes back to dim.
         press(Role.MESSAGES)
         assert any(p.path.name.startswith("RE0123456789abcdef") for p in audio.plays)
         assert led(Role.MESSAGES) is LedState.DIM

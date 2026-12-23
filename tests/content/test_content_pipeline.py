@@ -433,7 +433,7 @@ def test_weather_prompt_lists_recent_sentences_to_avoid(store, clients, clock):
     prompts = [c.text() for c in clients.claude.calls if c.purpose == "weather"]
     assert "(none yet)" in prompts[0]
     assert f"- {heard.meta['sentence']}" in prompts[-1]
-    assert "A rejected sentence." not in prompts[-1]  # only sentences the child heard
+    assert "A rejected sentence." not in prompts[-1]
     assert servable(store, "weather").approval is Approval.AUTO  # no first-month approval
 
 
@@ -830,7 +830,7 @@ def test_parse_story_checks_length(pipeline):
     with pytest.raises(GenerationError):
         pipeline.parse_story({"title": "t", "chunks": ["Buddy ran."] * 4})
     with pytest.raises(GenerationError):
-        pipeline.parse_story({"title": "t", "chunks": ["word " * 40] * 4})  # no Buddy
+        pipeline.parse_story({"title": "t", "chunks": ["word " * 40] * 4})
     with pytest.raises(GenerationError):
         pipeline.parse_story({"title": "t", "chunks": "nope"})
 
@@ -1017,7 +1017,7 @@ def test_name_change_makes_new_evergreen_audio_and_never_plays_the_old(store, cl
     it = next(i for i in store.content.list("story") if i.meta["source"] == "evergreen")
     assert "Ada" in it.meta["text"] and "Buddy" not in json.dumps(it.meta)
 
-    store.settings.child_name = "Buddy"  # the first name's audio is still there
+    store.settings.child_name = "Buddy"
     assert p.status()["evergreen_stories_missing"] == []
 
 

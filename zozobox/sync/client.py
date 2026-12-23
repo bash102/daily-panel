@@ -66,10 +66,10 @@ from .transport import Transport
 log = logging.getLogger(__name__)
 
 CONFIG_KEY = "control/config.json"
-# New name first (the only one written), then the old one (still read).
-CALLER_PREFIXES = ("recordings/allowed_callers/", "recordings/grandma/")
 CHILD_PREFIX = "recordings/child_user/"
 CONTROL_PREFIX = "control/child_user/"
+# New name first (the only one written), then the old one (still read).
+CALLER_PREFIXES = ("recordings/allowed_callers/", "recordings/grandma/")
 # Messages are ordered by when they started, so a long one, or one whose copy the
 # worker had to retry (for about an hour), can show up below the watermark.
 CALLER_OVERLAP = timedelta(hours=2)

@@ -1,5 +1,7 @@
 # Generic Names Implementation Plan
 
+> **Done.** `<child>` stands for the child's real name, which was also the default when this was built. The default is now "Buddy", every name has a suffix in its media path, and the child's old names are no longer accepted.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace "grandma" and the child's name in code and stored names with `allowed_callers`, `reply_contact` and `child_user`, with no change in what the box or phone line does.
@@ -50,7 +52,7 @@
 - Test: `cloud/worker/test/{api,cron,index,ivr}.test.ts`, `helpers.ts`, `fakes.ts`
 
 **Interfaces:**
-- Produces: `Settings.replyContactNumber: string`, `Settings.callerPin: string`; control kinds `child_new`, `child_withhold`; types `ChildRow`, `CallerMessageRow`; Repo methods `getChildMessage`, `registerChildMessage`, `withholdChildMessage`, `pendingChildMessages`, `markChildPublished`, `childMessagesNeedingSms`, `latestPublishedChildMessage`, `listChildMessages`, `insertCallerMessage`, `callerMessagesSince` (signatures as today's `the child`/`Grandma` methods); `replyContactSmsBody(fromNumber)`.
+- Produces: `Settings.replyContactNumber: string`, `Settings.callerPin: string`; control kinds `child_new`, `child_withhold`; types `ChildRow`, `CallerMessageRow`; Repo methods `getChildMessage`, `registerChildMessage`, `withholdChildMessage`, `pendingChildMessages`, `markChildPublished`, `childMessagesNeedingSms`, `latestPublishedChildMessage`, `listChildMessages`, `insertCallerMessage`, `callerMessagesSince` (signatures as today's `<Child>`/`Grandma` methods); `replyContactSmsBody(fromNumber)`.
 
 - [ ] **Step 1: Write failing tests**
   - `api.test.ts` "old and new message paths return the same rows": insert one caller message and one child message; `GET /api/grandma/messages` equals `GET /api/allowed_callers/messages`, and `GET /api/<child>/messages` equals `GET /api/child_user/messages`; both non-empty.
@@ -142,12 +144,12 @@ CREATE INDEX caller_recorded ON caller_messages(recorded_at);
 
 - [ ] **Step 1: Write failing tests**
   - Settings: default `"Buddy"`; `"  Ada "` saves as `"Ada"`; `""`, 31 characters and `"A\nB"` are rejected.
-  - Pipeline: with `child_name="Ada"`, the story prompt and both system prompts contain `Ada` and not `Buddy`; with the default they are byte-identical to today's (compare with text captured before the change).
+  - Pipeline: with `child_name="Ada"`, the story prompt and both system prompts contain `Ada` and not `Buddy`; with the default of the time they are byte-identical to today's (compare with text captured before the change).
   - Evergreen: with the default name, media paths are unchanged; with `Ada`, story text and path differ, so new audio is made and the old audio is not reused.
   - Dashboard: the settings page saves the name, and pages show `Ada` where they showed the child's name.
   - Worker: a config without `child_name` is accepted and calls say "Buddy"; with `"Ada"` the greeting, menu and text message say "Ada". A non-string or over-long value gives 422.
 - [ ] **Step 2: Run them.** Expected: fail.
-- [ ] **Step 3: Implement.** Evergreen texts use a `{child}` placeholder. The media path gains a suffix from the name only when it isn't `"Buddy"`. Escape the name in TwiML with the existing `say` helper.
+- [ ] **Step 3: Implement.** Evergreen texts use a `{child}` placeholder. The media path gains a suffix from the name only when it isn't the default. Escape the name in TwiML with the existing `say` helper.
 - [ ] **Step 4: Run both suites.** Expected: pass.
 - [ ] **Step 5: Commit** `feat: child's name is a setting`
 

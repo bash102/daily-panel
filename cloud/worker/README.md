@@ -82,7 +82,7 @@ npm run migrate:remote
 npm run deploy
 ```
 
-For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.md, "Changing over to the generic names"](../../docs/DEPLOY.md#changing-over-to-the-generic-names).
+For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.md, "Changing over to the generic names"](../../docs/DEPLOY.md#changing-over-to-the-generic-names). When the box runs the new code, go on to the next section to reach the latest version.
 
 ## Upgrading a worker from before the caller list
 
