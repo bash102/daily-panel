@@ -39,6 +39,16 @@ PHRASE_TEXTS: dict[str, str] = {
     "praise_great_job": "Great job!",
     "praise_well_done": "Well done!",
     "praise_you_did_it": "You did it!",
+    "animal_cow": "That's a cow!",
+    "animal_duck": "That's a duck!",
+    "animal_sheep": "That's a sheep!",
+    "animal_puppy": "That's a dog!",
+    "animal_kitty": "That's a cat!",
+    "animal_pig": "That's a pig!",
+    "animal_horse": "That's a horse!",
+    "animal_owl": "That's an owl!",
+    "animal_frog": "That's a frog!",
+    "animal_lion": "That's a lion!",
 }
 
 # Per-phrase voice style overrides (default: openai_media.DEFAULT_VOICE_INSTRUCTIONS).

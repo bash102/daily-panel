@@ -61,6 +61,7 @@ def png_bytes(size=(200, 200)) -> bytes:
 
 class Box:
     def __init__(self, tmp: Path, *, takes=None, results=(), missing_phrases=(), n_clips=6,
+                 clip_names=None,
                  settings: EngineSettings | None = None, on_parent_chord=None):
         self.tmp = tmp
         self.clock = Clock()
@@ -74,8 +75,8 @@ class Box:
         self.classifier = FakeMoodClassifier(results)
         self.clips = []
         (tmp / "clips").mkdir(exist_ok=True)
-        for i in range(n_clips):
-            p = tmp / "clips" / f"clip{i}.wav"
+        for name in clip_names or [f"clip{i}" for i in range(n_clips)]:
+            p = tmp / "clips" / f"{name}.wav"
             p.write_bytes(b"RIFF")
             self.clips.append(p)
         self.soundboard = FakeSoundboard(self.clips)

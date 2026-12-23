@@ -105,7 +105,7 @@ Every take's audio is kept under `media/mood/…` and queued in the outbox. Mood
 - A silent or empty take is deleted, and a `recording` event is logged with `saved: false`. The previous message stays.
 - Otherwise the take is saved as the new `Slot.CHILD_USER` (superseding the old one), queued in the outbox, and a `recording` event is logged with `saved: true`.
 
-**Soundboard:** a random clip, never one of the last `min(recent_clips, n-1)` played.
+**Soundboard:** a random clip, never one of the last `min(recent_clips, n-1)` played. After an imported clip named after an animal (`cow.wav`), the phrase with its name (`animal_cow`, "That's a cow!") plays, if it is approved. The computer-voice starter clips already say the animal. The next press drops a name that has not finished.
 
 **Story:** `content.current_for_today('story')`, `mark_served` at start. It plays the chunks in order. When finished, and at least one chunk was audible (played fully or until skipped; not every playback failed): `mark_completed` + `daily.mark_story_heard`. With no story, or no playable chunk: `no_story_yet`. Replays are unlimited.
 
@@ -152,7 +152,7 @@ All items must be servable (`safety=passed`, approval `approved` or `auto`). The
 | `coloring` | `art` (**required** image; thick black lines on white), `intro` (spoken intro) | `title` (optional, printed above the art) | Unreadable or missing `art` counts as missing. |
 | `phrase` | `audio` | `key` = the phrase name | Fixed TTS phrases, cached permanently. Read through `StorePhraseBook` (with a `DirPhraseBook` of bundled files as fallback). |
 
-**Phrase names the engine asks for** (`zozobox.engine.PHRASES`): `sleepy`, `printer_sleepy`, `no_story_yet`, `print_not_ready`, `ask_mood`, `ask_mood_again`, `you_feel_happy`, `you_feel_mad`, `you_feel_sad`, `you_feel_neutral`, `all_printed_today`, `here_is_your_card`, and the praise set `praise_great_job`, `praise_well_done`, `praise_you_did_it` (`EngineSettings.praise_phrases`). The lines with a caller's name have keys made from the name (`announce_key` and `invite_key` in `zozobox/phone_line.py`), so a renamed caller needs a new clip: `message_from_<hash>` ("A message from <name>!") for each caller and `send_to_<hash>` ("Let's send a message to <name>! Talk after the beep.") for the reply contact. The click and beep are bundled chime files (`EngineSettings.click` / `.beep`), not phrases.
+**Phrase names the engine asks for** (`zozobox.engine.PHRASES`): `sleepy`, `printer_sleepy`, `no_story_yet`, `print_not_ready`, `ask_mood`, `ask_mood_again`, `you_feel_happy`, `you_feel_mad`, `you_feel_sad`, `you_feel_neutral`, `all_printed_today`, `here_is_your_card`, the praise set `praise_great_job`, `praise_well_done`, `praise_you_did_it` (`EngineSettings.praise_phrases`), and the animal names (`animal_cow`...). The lines with a caller's name have keys made from the name (`announce_key` and `invite_key` in `zozobox/phone_line.py`), so a renamed caller needs a new clip: `message_from_<hash>` ("A message from <name>!") for each caller and `send_to_<hash>` ("Let's send a message to <name>! Talk after the beep.") for the reply contact. The click and beep are bundled chime files (`EngineSettings.click` / `.beep`), not phrases.
 
 ## Mood classifier contract for M7
 
