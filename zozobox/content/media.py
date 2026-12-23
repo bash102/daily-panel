@@ -3,7 +3,7 @@
 Azure's key and region come from AZURE_SPEECH_KEY and AZURE_SPEECH_REGION. HD
 voices exist only in some regions (East US is one). One fixed voice is used
 for every clip (SPEC 7.0). OpenRouter's key comes from OPENROUTER_API_KEY, and
-drawing requests go only to providers that keep no data (`zdr`).
+drawing requests ask for zero data retention (`zdr`, SPEC 7.0).
 
 `FakeMedia` returns tiny valid WAV/PNG bytes for tests.
 """
