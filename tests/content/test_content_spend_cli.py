@@ -8,7 +8,7 @@ import pytest
 from zozobox.content import Clients, FakeClaude, FakeMedia, FakeWeather, SpendCapReached, SpendMeter
 from zozobox.content import __main__ as cli
 from zozobox.content import spend as S
-from zozobox.content.azure_speech import DEFAULT_VOICE
+from zozobox.content.media import DEFAULT_VOICE
 from zozobox.store import Store
 
 

@@ -163,7 +163,7 @@ class Dash:
         # spend
         s.events.append("spend", {"provider": "anthropic", "model": "claude-opus-5-5",
                                   "purpose": "story", "usd": 1.25})
-        s.events.append("spend", {"provider": "openai", "model": "gpt-image-2",
+        s.events.append("spend", {"provider": "openrouter", "model": "img-x",
                                   "purpose": "coloring", "usd": 0.75})
         # last month's spend must not count
         s.events.append("spend", {"provider": "openai", "usd": 99.0},

@@ -57,10 +57,9 @@ from ..config import LETTER_CARD_WORDS
 from ..phone_line import caller_phrases, effective
 from . import evergreen as eg
 from . import prompts as P
-from .azure_speech import DEFAULT_VOICE, AzureSpeechMedia
 from .claude import AnthropicClaude, ClaudeAPI, ClaudeError, DEFAULT_CLAUDE_MODEL, image_block
 from .media import (
-    DEFAULT_IMAGE_MODEL, MediaAPI, MediaError,
+    DEFAULT_IMAGE_MODEL, DEFAULT_VOICE, CloudMedia, MediaAPI, MediaError,
 )
 from .spend import SpendCapReached, SpendMeter
 from .weather import (FEEL_BANDS, TEMPLATE_ICONS, OpenMeteo, WeatherAPI, feel_slug,
@@ -142,7 +141,7 @@ class Clients:
         return cls(
             claude=AnthropicClaude(c.claude_model, timeout_s=c.api_timeout_s,
                                    max_retries=c.api_max_retries),
-            media=AzureSpeechMedia(
+            media=CloudMedia(
                 image_model=c.image_model, voice=c.voice,
                 timeout_s=c.api_timeout_s, max_retries=c.api_max_retries,
             ),

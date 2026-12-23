@@ -1,7 +1,11 @@
-"""Drawings through OpenRouter, plus what the speech client shares with them.
+"""Speech from Azure and drawings through OpenRouter, over their REST APIs.
 
-Requests go only to providers that keep no data (`zdr`). The key comes from
-OPENROUTER_API_KEY. `FakeMedia` returns tiny valid WAV/PNG bytes for tests.
+Azure's key and region come from AZURE_SPEECH_KEY and AZURE_SPEECH_REGION. HD
+voices exist only in some regions (East US is one). One fixed voice is used
+for every clip (SPEC 7.0). OpenRouter's key comes from OPENROUTER_API_KEY, and
+drawing requests go only to providers that keep no data (`zdr`).
+
+`FakeMedia` returns tiny valid WAV/PNG bytes for tests.
 """
 
 from __future__ import annotations
@@ -21,10 +25,13 @@ import wave
 import zlib
 from dataclasses import dataclass
 from typing import Any, Protocol
+from xml.sax.saxutils import escape, quoteattr
 
-from .spend import Usage, openrouter_image_usage
+from .spend import Usage, azure_tts_usage, openrouter_image_usage
 
 DEFAULT_IMAGE_MODEL = "microsoft/mai-image-2.7-flash"
+DEFAULT_VOICE = "en-US-Tiana:DragonHDLatestNeural"
+DEFAULT_VOICE_STYLE = "happy"
 
 
 class MediaError(RuntimeError):
@@ -53,10 +60,11 @@ def secret(name: str) -> str:
     return key if re.fullmatch(r"[!-~]+", key) else ""
 
 
-class OpenRouterMedia:
-    def __init__(self, *, image_model: str = DEFAULT_IMAGE_MODEL, timeout_s: float = 180.0,
-                 max_retries: int = 2):
+class CloudMedia:
+    def __init__(self, *, image_model: str = DEFAULT_IMAGE_MODEL, voice: str = DEFAULT_VOICE,
+                 timeout_s: float = 180.0, max_retries: int = 2):
         self.image_model = image_model
+        self.voice = voice
         self.timeout_s = timeout_s
         self.max_retries = max_retries
 
@@ -85,6 +93,31 @@ class OpenRouterMedia:
         if not data:
             raise MediaError("image: no image data returned", usage)
         return MediaResult(data, usage, "jpg" if head == "data:image/jpeg" else "png")
+
+    def tts(self, text: str, style: str | None = None) -> MediaResult:
+        """`style` (an Azure HD style name) overrides DEFAULT_VOICE_STYLE for this line."""
+        key = secret("AZURE_SPEECH_KEY")
+        region = "".join(os.environ.get("AZURE_SPEECH_REGION", "").split()).lower()
+        if not key or not re.fullmatch(r"[a-z0-9]+", region):
+            raise MediaError("tts: AZURE_SPEECH_KEY or AZURE_SPEECH_REGION is missing or invalid",
+                             retryable=False)
+        # Azure refuses the whole line if it holds a character XML forbids.
+        text = re.sub(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", " ", text)
+        spoken = (f"<mstts:express-as style={quoteattr(style or DEFAULT_VOICE_STYLE)}>"
+                  f"{escape(text)}</mstts:express-as>")
+        ssml = ('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
+                'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="en-US">'
+                f"<voice name={quoteattr(self.voice)}>{spoken}</voice></speak>")
+        req = urllib.request.Request(
+            f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1", ssml.encode(),
+            {"Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml",
+             "X-Microsoft-OutputFormat": "riff-48khz-16bit-mono-pcm",
+             "User-Agent": "button-box"})
+        usage = azure_tts_usage(self.voice, spoken)
+        data = self._send(req, "tts", "AZURE_SPEECH_KEY and AZURE_SPEECH_REGION")
+        if not data:
+            raise MediaError("tts: empty audio", usage)
+        return MediaResult(data, usage, "wav")
 
     def _send(self, req: urllib.request.Request, what: str, settings: str) -> bytes:
         for attempt in range(self.max_retries + 1):
