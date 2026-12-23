@@ -29,7 +29,8 @@ CAP_EVENT = "spend_cap_reached"
 # OpenAI STT: audio seconds -> per-minute price below. VERIFY AT BUILD.
 # Verified 2026-11-28 against platform.claude.com model pricing and
 # developers.openai.com/api/docs/pricing (gpt-image-2: text in $5, image in
-# $8, image out $30; gpt-4o-mini-transcribe: $0.003/min).
+# $8, image out $30; gpt-4o-mini-transcribe: $0.003/min). Azure HD voices: $22 per 1M characters
+# (prices.azure.com, eastus, 2026-12-23).
 PRICES: dict[str, dict[str, float]] = {
     "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20},
     "claude-opus-5": {"input": 5.00, "output": 25.00, "cache_read": 0.50},

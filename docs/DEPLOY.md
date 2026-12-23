@@ -102,7 +102,7 @@ Edit the env file as the service user: `nano ~/.config/zozobox/env`. Keep it mod
 |---|---|
 | `ANTHROPIC_API_KEY` | Anthropic Console. Create a **separate key** in a "zozobox" workspace and set a workspace spend limit (SPEC 7.0). |
 | `OPENAI_API_KEY` | OpenAI. Create a key in a separate project and set a project budget. |
-| `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Azure. In the Azure portal, create a Foundry resource in **East US** (`eastus`), East US 2 or West US 2, which have the HD voices. The resource's page shows its key. |
+| `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Azure. In the Azure portal, create a Foundry resource on the Standard (S0) tier in **East US** (`eastus`), East US 2 or West US 2, which have the HD voices. The resource's page shows its key. |
 | `ZOZOBOX_CLOUD_URL` | The worker's `PUBLIC_BASE_URL` (step 5), an `https://` URL. Sync is not started (and the token is never sent) while this or the token is still `replace-me`, or when the URL is not https. |
 | `ZOZOBOX_BOX_TOKEN` | The same value as the worker's `BOX_TOKEN` secret. |
 
@@ -528,7 +528,7 @@ What parents did on the dashboard since the backup is undone, as described at th
 
 ## Changing over to the Azure voice
 
-This applies once, to a box that already runs with the OpenAI voice. **Merging deploys the Pi, so add the Azure values before the merge.** Without them the box makes no new content at all, not even the ready-made fallbacks, and the story button soon says only that the story is still being made.
+This applies once, to a box that already runs with the OpenAI voice. **Merging deploys the Pi, so add the Azure values before the merge.** Without them the box makes no new content, and the story button soon says only that the story is still being made.
 
 1. **Before the merge, on the Pi**, add `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` to `~/.config/zozobox/env` (step 4). The old program ignores them. If the file sets `ZOZOBOX_TTS_VOICE`, remove that line: OpenAI's voice names don't work with Azure.
 2. **Merge**, and wait until `git-deploy status daily-panel` shows the new commit as `active`.
@@ -537,7 +537,9 @@ This applies once, to a box that already runs with the OpenAI voice. **Merging d
    zbox zozobox.content bootstrap --force --force-evergreen-audio
    ```
    This is 190 clips, about $0.40. Add `--force-soundboard` only if the box still plays the spoken starter clips: it also makes the ones you rejected again.
-4. **Approve the new phrases** in **Approvals**, if they wait there. Until then the box plays the old ones.
+4. **Approve the new phrases** in **Approvals** during the first-month approval period. Until then the box plays the old ones. The ready-made stories, cards and weather lines change without approval. Stories and cards the box has already made keep the old voice.
+
+To go back, revert the merge on GitHub. This works only until OpenAI's old voice shuts down on January 6, 2027. The old program ignores the Azure values and plays the new clips.
 
 ## Moving from the old standalone install
 

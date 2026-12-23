@@ -127,12 +127,12 @@ Pulse times: `LedConfig` in `zozobox/config.py`.
 
 **Where the nightly job runs:** on the Pi, as a scheduled Python job using the keys above. Generation needs the internet anyway. The Worker only handles Twilio, R2 and timers.
 
-**Data retention:** Anthropic and OpenAI keep API data for a limited time for abuse monitoring by default, and neither trains on it. True zero retention needs approval from each of them. Microsoft says Azure doesn't store the text or audio of real-time speech. From the family, only the child's name, the age range, mood clips and their transcripts, and what 7.1 (Privacy) lists are sent.
+**Data retention:** Anthropic and OpenAI keep API data for a limited time for abuse monitoring by default, and neither trains on it. True zero retention needs approval from each of them. Microsoft [says](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security) it doesn't store the text or audio of real-time speech. From the family, only the child's name, the age range, mood clips and their transcripts, and what 7.1 (Privacy) lists are sent.
 
 **Estimated monthly cost:**
 - Claude: ~$3–6
 - OpenAI images: ~$2–6 (about 2 per day)
-- TTS: < $1
+- TTS: about $1
 - Speech-to-text: < $0.50
 - Twilio: ~$2–3
 - R2 and Workers: free tier
