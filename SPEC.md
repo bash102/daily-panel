@@ -182,6 +182,7 @@ Total about $8–12/month, under the $30 cap.
 - Features:
   - See what the box prints and says today, before it happens.
   - See the number people call.
+  - Listen to every sound the soundboard button can play.
   - Reprint anything.
   - Browse and play the archive.
   - Statistics and the mood log.
