@@ -105,7 +105,7 @@ def test_placeholder_or_unsafe_cloud_settings_exit_config_status(monkeypatch, tm
 
 
 def test_check_cloud_config_accepts_https_and_local_http():
-    from zozobox.sync.__main__ import check_cloud_config
+    from zozobox.sync.config import check_cloud_config
 
     assert check_cloud_config("https://zozobox.someone.workers.dev", TOKEN) is None
     assert check_cloud_config("http://127.0.0.1:8787", TOKEN) is None

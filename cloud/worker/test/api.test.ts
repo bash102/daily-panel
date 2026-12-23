@@ -25,9 +25,9 @@ describe("auth", () => {
       ["PUT", "/api/objects/prints/a.png"],
       ["POST", "/api/transcribe"],
     ] as const) {
-      expect((await call(apiRequest(m, p, m === "GET" ? undefined : "x", { token: null }))).status).toBe(401);
-      expect((await call(apiRequest(m, p, m === "GET" ? undefined : "x", { token: "wrong" }))).status).toBe(401);
-      expect((await call(apiRequest(m, p, m === "GET" ? undefined : "x", { token: "test-box-token-x" }))).status).toBe(401);
+      for (const token of [null, "wrong", "test-box-token-x"]) {
+        expect((await call(apiRequest(m, p, m === "GET" ? undefined : "x", { token }))).status).toBe(401);
+      }
     }
     const ok = await call(apiRequest("GET", "/api/health"));
     expect(ok.status).toBe(200);

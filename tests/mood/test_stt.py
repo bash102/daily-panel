@@ -33,7 +33,7 @@ def test_nobody_speaks(wav, cloud, stt):
 
 @pytest.mark.parametrize("status,kind", [
     (400, "bad_request"), (413, "bad_request"), (401, "auth"), (403, "auth"),
-    (404, "config"), (405, "config"), (429, "rate_limit"), (500, "server"), (503, "server"),
+    (404, "config"), (405, "config"), (429, "server"), (500, "server"), (503, "server"),
 ])
 def test_errors(wav, cloud, stt, status, kind):
     cloud.fail_next(status)

@@ -109,7 +109,7 @@ from .paths import CONFIG_ENV, DATA_DIR_ENV, config_path_from_env, data_dir_from
 log = logging.getLogger("zozobox.run")
 
 STATE_FILE = "supervisor-state.json"
-MOOD_KEYS = ("ANTHROPIC_API_KEY",)  # and the cloud settings
+MOOD_KEYS = ("ANTHROPIC_API_KEY",)
 CONTENT_KEYS = ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "AZURE_SPEECH_KEY",
                 "AZURE_SPEECH_REGION")
 CONTENT_JOBS = ("nightly", "bootstrap")
@@ -261,10 +261,9 @@ def ai_problem(env: Mapping[str, str], names: Sequence[str]) -> str | None:
 
 
 def cloud_problem(env: Mapping[str, str]) -> str | None:
-    from .sync.__main__ import check_cloud_config
+    from .sync.config import cloud_settings
 
-    return check_cloud_config((env.get("ZOZOBOX_CLOUD_URL") or "").strip(),
-                              (env.get("ZOZOBOX_BOX_TOKEN") or "").strip())
+    return cloud_settings(env)[2]
 
 
 # ----------------------------------------------------------- children ----
@@ -491,11 +490,10 @@ class Supervisor:
             del all_specs["sync"]
         self.services = {n: Service(sp) for n, sp in all_specs.items()}
         self.job_argv = dict(jobs) if jobs is not None else default_jobs(settings)
-        for n, names in (("nightly", CONTENT_KEYS), ("bootstrap", CONTENT_KEYS),
-                         ("content-status", CONTENT_KEYS), ("mood", MOOD_KEYS)):
-            problem = ai_problem(self.base_env, names)
-            if n == "mood":
-                problem = "; ".join(p for p in (problem, self.cloud_problem) if p)
+        content = ai_problem(self.base_env, CONTENT_KEYS)
+        mood = "; ".join(p for p in (ai_problem(self.base_env, MOOD_KEYS), self.cloud_problem) if p)
+        for n, problem in (("nightly", content), ("bootstrap", content),
+                           ("content-status", content), ("mood", mood)):
             if problem and n in self.job_argv:
                 self.skipped.setdefault(n, problem)
         self.jobs: dict[str, Job] = {}
