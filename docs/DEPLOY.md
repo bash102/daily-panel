@@ -556,10 +556,10 @@ Drawings the box already has are kept. To go back, revert the merge on GitHub an
 This applies once, to a box whose mood answers still go to OpenAI. **Update the worker before the merge.** Merging deploys the Pi, and the new program needs the new worker. The old program works with either.
 
 1. **Update the worker** from the branch, in `cloud/worker`: `npm install && npm run deploy`.
-2. **Check it from the Pi.** This sends an existing clip and should print its words:
+2. **Check it from the Pi.** This sends one of the box's own phrases and should print its words:
    ```bash
    (set -a; . ~/.config/zozobox/env; curl -s -H "Authorization: Bearer $ZOZOBOX_BOX_TOKEN" -H "Content-Type: audio/wav" \
-     --data-binary @"$(find ~/.local/share/zozobox/media -name '*.wav' -size -1000k | head -1)" "$ZOZOBOX_CLOUD_URL/api/transcribe")
+     --data-binary @"$(ls ~/.local/share/zozobox/media/phrases/all_printed_today-*.wav | head -1)" "$ZOZOBOX_CLOUD_URL/api/transcribe")
    ```
    If it prints an `error`, do not merge.
 3. **Merge**, and wait until `git-deploy status daily-panel` shows the new commit as `active`.
