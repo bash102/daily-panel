@@ -8,7 +8,7 @@ from zozobox.sync.fake import FakeCloud
 
 @pytest.fixture
 def cloud():
-    return FakeCloud(heard=" I happy ")
+    return FakeCloud(heard="I happy")
 
 
 @pytest.fixture

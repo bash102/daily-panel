@@ -71,7 +71,7 @@ class CloudTranscriber:
             text = api.transcribe(Path(path).read_bytes(), timeout_s=self.timeout_s)
         except CloudError as e:
             raise _map_cloud_error(e) from e
-        return Transcript(text.strip(), whisper_cost(seconds))
+        return Transcript(text, whisper_cost(seconds))
 
 
 def _map_cloud_error(e: CloudError) -> ServiceUnavailable:
