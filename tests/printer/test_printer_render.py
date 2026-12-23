@@ -1,3 +1,4 @@
+import io
 import math
 
 import pytest
@@ -320,3 +321,12 @@ def test_weather_non_numeric_temps_print_dashes():
     assert render._fmt_temp(object()) == "--"
     check_card(render_weather_card("x", "sun", 8, "3"))
     check_card(render_weather_card("x", "sun", "hot", None))
+
+
+@pytest.mark.parametrize("mode, clear", [("RGB", (0, 0, 0)), ("L", 0), ("1", 0)])
+def test_a_clear_color_prints_white(mode, clear):
+    buf = io.BytesIO()
+    Image.new(mode, (8, 8), clear).save(buf, "PNG", transparency=clear)
+    art = Image.open(buf)
+    assert "transparency" in art.info
+    assert render.flatten(art).getextrema() == (255, 255)

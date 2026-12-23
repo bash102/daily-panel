@@ -57,10 +57,9 @@ from ..config import LETTER_CARD_WORDS
 from ..phone_line import caller_phrases, effective
 from . import evergreen as eg
 from . import prompts as P
-from .azure_speech import DEFAULT_VOICE, AzureSpeechMedia
 from .claude import AnthropicClaude, ClaudeAPI, ClaudeError, DEFAULT_CLAUDE_MODEL, image_block
-from .openai_media import (
-    DEFAULT_IMAGE_MODEL, DEFAULT_STT_MODEL, MediaAPI, MediaError,
+from .media import (
+    DEFAULT_IMAGE_MODEL, DEFAULT_VOICE, CloudMedia, MediaAPI, MediaError,
 )
 from .spend import SpendCapReached, SpendMeter
 from .weather import (FEEL_BANDS, TEMPLATE_ICONS, OpenMeteo, WeatherAPI, feel_slug,
@@ -84,14 +83,12 @@ NIGHTLY_JOBS = ("weather", "story", "letter", "coloring")
 class ContentConfig:
     claude_model: str = DEFAULT_CLAUDE_MODEL
     image_model: str = DEFAULT_IMAGE_MODEL
-    stt_model: str = DEFAULT_STT_MODEL
     voice: str = DEFAULT_VOICE
-    image_quality: str = "medium"
     gen_effort: str = "medium"
     review_effort: str = "low"  # pass/fail classification
     job_timeout_s: float = 900.0
-    # Per HTTP attempt; the SDKs retry max_retries times, so one call is
-    # bounded by about api_timeout_s * (api_max_retries + 1).
+    # Per HTTP attempt, and a stalled one can take three times this. The clients retry
+    # max_retries times, so keep the total well under job_timeout_s.
     api_timeout_s: float = 120.0
     api_max_retries: int = 1
     cancel_grace_s: float = 30.0  # wait for a timed-out job to stop
@@ -104,16 +101,13 @@ class ContentConfig:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "ContentConfig":
         """Non-secret overrides: ZOZOBOX_CLAUDE_MODEL, ZOZOBOX_IMAGE_MODEL,
-        ZOZOBOX_STT_MODEL, ZOZOBOX_TTS_VOICE,
-        ZOZOBOX_IMAGE_QUALITY, ZOZOBOX_CONTENT_JOB_TIMEOUT_S."""
+        ZOZOBOX_TTS_VOICE, ZOZOBOX_CONTENT_JOB_TIMEOUT_S."""
         env = os.environ if env is None else env
         c = cls()
         m = {
             "ZOZOBOX_CLAUDE_MODEL": "claude_model",
             "ZOZOBOX_IMAGE_MODEL": "image_model",
-            "ZOZOBOX_STT_MODEL": "stt_model",
             "ZOZOBOX_TTS_VOICE": "voice",
-            "ZOZOBOX_IMAGE_QUALITY": "image_quality",
         }
         changes: dict[str, Any] = {f: env[k] for k, f in m.items() if env.get(k)}
         t = env.get("ZOZOBOX_CONTENT_JOB_TIMEOUT_S")
@@ -141,17 +135,15 @@ class Clients:
 
     @classmethod
     def from_env(cls, config: ContentConfig | None = None) -> "Clients":
-        """Real clients. Keys come from ANTHROPIC_API_KEY / OPENAI_API_KEY,
-        read by the SDKs themselves on first use, and AZURE_SPEECH_KEY."""
+        """Real clients. Keys come from ANTHROPIC_API_KEY (read by the SDK
+        on first use), OPENROUTER_API_KEY and AZURE_SPEECH_KEY."""
         c = config or ContentConfig.from_env()
         return cls(
             claude=AnthropicClaude(c.claude_model, timeout_s=c.api_timeout_s,
                                    max_retries=c.api_max_retries),
-            media=AzureSpeechMedia(
-                image_model=c.image_model, stt_model=c.stt_model,
-                voice=c.voice,
-                image_quality=c.image_quality, timeout_s=c.api_timeout_s,
-                max_retries=c.api_max_retries,
+            media=CloudMedia(
+                image_model=c.image_model, voice=c.voice,
+                timeout_s=c.api_timeout_s, max_retries=c.api_max_retries,
             ),
             weather=OpenMeteo(),
         )
@@ -425,9 +417,13 @@ class Pipeline:
             with Image.open(io.BytesIO(data)) as im:
                 im.load()
                 px = self.config.review_image_px
-                if max(im.size) <= px and mt == "image/png":
+                if (max(im.size) <= px and mt == "image/png" and im.mode in ("1", "L", "RGB")
+                        and "transparency" not in im.info):
                     return data, mt
-                im = im.convert("RGB")
+                # On white, as it prints: dropping the alpha can turn clear areas black.
+                rgba = im.convert("RGBA")
+                im = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"),
+                                           rgba).convert("RGB")
                 im.thumbnail((px, px))
                 buf = io.BytesIO()
                 im.save(buf, format="PNG")

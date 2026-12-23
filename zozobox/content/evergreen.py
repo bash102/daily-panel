@@ -51,7 +51,7 @@ PHRASE_TEXTS: dict[str, str] = {
     "animal_lion": "That's a lion!",
 }
 
-# Per-phrase voice style overrides (default: azure_speech.DEFAULT_VOICE_STYLE).
+# Per-phrase voice style overrides (default: media.DEFAULT_VOICE_STYLE).
 # The quiet-hours lines must sound sleepy, not cheerful.
 PHRASE_VOICE_STYLES: dict[str, str] = {
     k: "quiet" for k in PHRASE_TEXTS if k == "sleepy" or k.startswith("sleepy_")

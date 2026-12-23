@@ -472,7 +472,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <div><label for="lon">Longitude</label><input id="lon" name="location_lon" value="{{ f.location_lon }}" inputmode="decimal"></div></div>
 <p><button type="button" id="use-location">Use my location</button> <span id="use-location-msg" role="status" class="small muted"></span></p>
 <h2>{{ child_name }}'s world</h2>
-<p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to Microsoft (the voice) and OpenAI (the drawings), and kept in your cloud archive.</p>
+<p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to Microsoft (the voice and, through OpenRouter, the drawings), and kept in your cloud archive.</p>
 <label for="care">Caregivers (one name per line)</label><textarea id="care" name="caregivers" rows="4">
 {{ f.caregivers }}</textarea>
 <label for="comfort">Comfort things (one per line, as Name: what it is)</label><textarea id="comfort" name="comfort_things" rows="4">

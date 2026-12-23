@@ -109,8 +109,9 @@ from .paths import CONFIG_ENV, DATA_DIR_ENV, config_path_from_env, data_dir_from
 log = logging.getLogger("zozobox.run")
 
 STATE_FILE = "supervisor-state.json"
-AI_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")
-CONTENT_KEYS = (*AI_KEYS, "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION")
+MOOD_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+CONTENT_KEYS = ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "AZURE_SPEECH_KEY",
+                "AZURE_SPEECH_REGION")
 CONTENT_JOBS = ("nightly", "bootstrap")
 HEAVY_JOBS = ("nightly", "bootstrap", "mood")  # never two at once; memory-limited
 SYNC_CONFIG_EXIT = 3  # zozobox.sync.__main__.EXIT_CONFIG
@@ -253,7 +254,7 @@ def _secret_problem(env: Mapping[str, str], name: str) -> str | None:
     return None
 
 
-def ai_problem(env: Mapping[str, str], names: Sequence[str] = AI_KEYS) -> str | None:
+def ai_problem(env: Mapping[str, str], names: Sequence[str]) -> str | None:
     """Why jobs that need the keys `names` cannot run (None = keys present)."""
     problems = [p for p in (_secret_problem(env, k) for k in names) if p]
     return "; ".join(problems) or None
@@ -491,7 +492,7 @@ class Supervisor:
         self.services = {n: Service(sp) for n, sp in all_specs.items()}
         self.job_argv = dict(jobs) if jobs is not None else default_jobs(settings)
         for n, names in (("nightly", CONTENT_KEYS), ("bootstrap", CONTENT_KEYS),
-                         ("content-status", CONTENT_KEYS), ("mood", AI_KEYS)):
+                         ("content-status", CONTENT_KEYS), ("mood", MOOD_KEYS)):
             problem = ai_problem(self.base_env, names)
             if problem and n in self.job_argv:
                 self.skipped.setdefault(n, problem)

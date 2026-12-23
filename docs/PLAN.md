@@ -18,7 +18,7 @@ The source of truth for behavior is [SPEC.md](../SPEC.md). This file covers *ord
 | M3 | Printer: card rendering (letter, weather, mood faces, coloring page) + Brother QL-800 backend | M0 | done |
 | M4 | Local store: SQLite index, settings, content cache, daily state, event and print log, upload outbox | M0 | done |
 | M5 | Interaction engine: the button state machine from SPEC §2–§6 | M1–M4 | done (see docs/ENGINE.md) |
-| M6 | Nightly content pipeline: Claude, OpenAI images and TTS, safety review, approval gate, evergreen fallback, spend tracking | M4 | done |
+| M6 | Nightly content pipeline: Claude, drawings and speech, safety review, approval gate, evergreen fallback, spend tracking | M4 | done |
 | M7 | Mood speech-to-text + classification, with offline queue | M4 | done |
 | M8 | Cloud: Cloudflare Worker (Twilio IVR + PIN, R2, review timer, SMS, Pi sync API) + Pi sync client | M4 | done |
 | M9 | Parent dashboard (FastAPI): settings, approvals, archive, mood log, stats, reprint, review/delete, spend | M4, M5 | done |

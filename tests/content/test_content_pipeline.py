@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import random
 import re
@@ -135,7 +136,7 @@ def test_every_paid_call_logs_spend(pipeline, store, claude, media):
     assert len(spend) == n_paid
     p = spend[0].payload
     assert set(p) == {"provider", "model", "purpose", "usd", "input_units", "output_units"}
-    assert {e.payload["provider"] for e in spend} == {"anthropic", "openai", "azure"}
+    assert {e.payload["provider"] for e in spend} == {"anthropic", "openrouter", "azure"}
     purposes = {e.payload["purpose"] for e in spend}
     assert {"story", "story_review", "story_tts", "coloring_image", "coloring_image_review",
             "weather", "weather_tts"} <= purposes
@@ -1062,13 +1063,13 @@ def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
         "story_review": "bc068f13bef09355",
         "letter_words": "39279e87373f67df",
         "letter_review": "86c8f418943dbaf7",
-        "letter_image_review": "2b4680ba2c26e4ef",
+        "letter_image_review": "238c0956d38e6130",
         "coloring_theme": "89c4ddfba17cc99c",
         "coloring page theme_review": "99bef5445a981324",
-        "coloring_image_review": "f5c8c93910d9819a",
-        "evergreen_coloring_image_review": "db6bc0eaefdfc050",
-        "evergreen_letter_image_review": "7894652efbc223d6",
-        "image": "a20d55e4aa783cbd",
+        "coloring_image_review": "d0845cea5bec0452",
+        "evergreen_coloring_image_review": "e9d15a7a04ef2deb",
+        "evergreen_letter_image_review": "03ededb4e040f2b9",
+        "image": "9d0709fa0974792c",
         "tts": "e0b2c1f2e8ec4aee",
     }
 
@@ -1239,3 +1240,17 @@ def test_failing_name_does_not_block_other_phrases(store, clients, clock, media)
     media.fail_tts = lambda text: "Aunt Jo" in text
     out = Pipeline(store, clients, clock).bootstrap_phrases()
     assert [k for k, v in out.items() if v != "generated"] == [announce_key("Aunt Jo")]
+
+
+@pytest.mark.parametrize("px", [64, 1024])
+def test_a_clear_background_is_reviewed_as_white(pipeline, px):
+    image = pytest.importorskip("PIL.Image")
+    art = image.new("RGBA", (px, px), (0, 0, 0, 0))
+    art.paste((0, 0, 0, 255), (0, 0, px // 2, px))
+    buf = io.BytesIO()
+    art.save(buf, "PNG")
+    data, media_type = pipeline._review_copy(buf.getvalue())
+    seen = image.open(io.BytesIO(data))
+    assert (media_type, seen.mode) == ("image/png", "RGB")
+    assert seen.getpixel((0, 0)) == (0, 0, 0)
+    assert seen.getpixel((seen.width - 1, 0)) == (255, 255, 255)

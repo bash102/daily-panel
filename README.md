@@ -23,7 +23,7 @@ The behavior spec is [SPEC.md](SPEC.md). The build plan and module contracts are
 | `zozobox/printer/` | Card rendering, the Brother QL-800 backend, and the cross-process printer lock. |
 | `zozobox/store/` | SQLite store: settings, content cache, daily state, event log, upload outbox. |
 | `zozobox/engine/` | The button state machine (see [docs/ENGINE.md](docs/ENGINE.md)). |
-| `zozobox/content/` | The nightly content pipeline (Claude, OpenAI images, Azure speech, safety gate) and the soundboard starter pack. |
+| `zozobox/content/` | The nightly content pipeline (Claude, OpenRouter drawings, Azure speech, safety gate) and the soundboard starter pack. |
 | `zozobox/mood/` | Mood speech-to-text and classification, with an offline queue. |
 | `zozobox/sync/` | The Pi side of cloud sync (see [docs/SYNC.md](docs/SYNC.md)). |
 | `zozobox/dashboard/` | The parent dashboard (FastAPI). |
