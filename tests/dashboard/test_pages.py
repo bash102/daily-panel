@@ -89,6 +89,55 @@ def test_approve_and_reject(dash, client, items):
     assert types == ["dashboard_approve", "dashboard_reject"]
 
 
+def test_an_approved_sound_can_be_rejected_in_the_archive(dash, client, items):
+    clip = dash.store.content.add("soundboard", meta={"key": "cow"}, safety="passed")
+    dash.store.content.approve(clip.id)
+    page, reject = f"/archive/item/{clip.id}", f"/approvals/{clip.id}/reject"
+    assert reject in client.get(page).text
+    assert client.post(reject, page=page).status_code == 303
+    assert dash.store.content.get(clip.id).approval.value == "rejected"
+    assert reject not in client.get(page).text
+    approve = f"/approvals/{clip.id}/approve"
+    assert approve in client.get(page).text
+    client.post(approve, page=page)
+    assert dash.store.content.get(clip.id).servable
+    assert approve not in client.get(page).text
+    assert "/reject" not in client.get(f"/archive/item/{items['story'].id}").text
+
+
+def test_one_take_of_a_sound_is_in_use_and_the_parent_can_go_back(dash, client, items):
+    content = dash.store.content
+
+    def take(key="cow"):
+        return content.add("soundboard", meta={"key": key}, safety="passed", approval="pending").id
+
+    def press(action, item_id):
+        page = f"/archive/item/{item_id}"
+        assert f"/approvals/{item_id}/{action}" in client.get(page).text
+        client.post(f"/approvals/{item_id}/{action}", page=page)
+
+    def in_use():
+        return {i.id for i in content.list("soundboard") if i.servable}
+
+    duck, old = take("duck"), take()
+    press("approve", duck)
+    press("approve", old)
+    new = take()
+    assert in_use() == {duck, old}
+    press("approve", new)
+    assert in_use() == {duck, new}
+    press("approve", old)
+    assert in_use() == {duck, old}
+    press("reject", old)
+    assert in_use() == {duck}
+    press("approve", new)
+    assert in_use() == {duck, new}
+    waiting = take()
+    press("reject", new)
+    press("approve", new)
+    assert content.get(waiting) in content.pending_approval()
+
+
 def test_cannot_approve_safety_failed(dash, client, items):
     assert "Scary one" not in client.get("/approvals").text
     r = client.post(f"/approvals/{items['failed'].id}/approve")

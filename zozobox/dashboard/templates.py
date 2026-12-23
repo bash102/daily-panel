@@ -373,6 +373,7 @@ ITEM = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% if item.safety_note %}<p class="warn small">{{ item.safety_note }}</p>{% endif %}
 {{ m.meta_list(item.meta) }}
 {% for key, rel in item.media.items() %}<div><span class="small muted">{{ key }}</span>{{ m.media(rel) }}</div>{% endfor %}
+{% if item.kind.value == 'soundboard' %}<form method="post" action="/approvals/{{ item.id }}/{{ 'reject' if item.servable else 'approve' }}">""" + CSRF + r"""<p><button class="{{ 'danger' if item.servable else 'primary' }}">{{ 'Reject' if item.servable else 'Approve' }}</button></p></form>{% endif %}
 </div>
 <div class="card"><h2>Purge permanently</h2>
 <p class="small">Deletes this item and its files from the box. This can't be undone. (Withholding it instead keeps it in the archive.)</p>

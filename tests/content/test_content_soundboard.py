@@ -59,6 +59,55 @@ def test_only_approved_starter_clips_play(store, clients, clock, tmp_path):
     assert StoreSoundboard(store, sb_dir).clips() == [sb_dir / "imported" / "moo.wav"]
 
 
+def test_a_rejected_clip_is_not_made_again(store, clients, clock, media):
+    p = Pipeline(store, clients, clock)
+    bootstrap_soundboard(p)
+
+    def cow():
+        return next(i for i in items(store) if i.meta["key"] == "cow")
+
+    store.content.reject(cow().id)
+    made = len(media.tts_texts)
+    assert set(bootstrap_soundboard(p).values()) == {"skipped"}
+    assert len(media.tts_texts) == made
+    assert bootstrap_soundboard(p, force=True)["cow"] == "generated"
+    store.content.approve(cow().id)
+    store.media_path(cow().media["audio"]).unlink()
+    assert bootstrap_soundboard(p, force=True)["cow"] == "generated"
+    store.content.reject(cow().id)
+    assert bootstrap_soundboard(p)["cow"] == "generated"
+
+
+def test_a_take_approved_while_another_is_made_stays_in_use(store, clients, clock, monkeypatch):
+    p = Pipeline(store, clients, clock)
+    bootstrap_soundboard(p)
+    waiting = next(i for i in items(store) if i.meta["key"] == "cow")
+    tts = p._tts
+
+    def approve_meanwhile(rel, *args):
+        tts(rel, *args)
+        if "/cow-" in rel:
+            store.content.approve(waiting.id)
+
+    monkeypatch.setattr(p, "_tts", approve_meanwhile)
+    bootstrap_soundboard(p, force=True)
+    assert store.content.get(waiting.id).servable
+
+
+def test_a_purged_take_is_made_again_after_an_older_one_was_rejected(store, clients, clock):
+    p = Pipeline(store, clients, clock)
+
+    def cow():
+        return next(i for i in items(store) if i.meta["key"] == "cow")
+
+    bootstrap_soundboard(p)
+    store.content.reject(cow().id)
+    bootstrap_soundboard(p, force=True)
+    store.content.approve(cow().id)
+    store.content.purge(cow().id, confirm=True)
+    assert bootstrap_soundboard(p)["cow"] == "generated"
+
+
 def test_force_keeps_the_approved_take_until_the_new_one_is_approved(store, clients, clock):
     p = Pipeline(store, clients, clock)
     bootstrap_soundboard(p)

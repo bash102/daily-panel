@@ -72,7 +72,8 @@ def _items(store, key: str) -> list:
 def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str]:
     """TTS every starter clip that has no usable take yet (all of them with
     `force`). A usable take is a servable item, or one still waiting for
-    approval, whose audio file exists. Returns slug -> generated | skipped |
+    approval, whose audio file exists. A clip whose takes were all
+    rejected is not made again without `force`. Returns slug -> generated | skipped |
     capped | failed. Spend is logged like any other TTS call (purpose
     `soundboard_tts`)."""
     store = pipeline.store
@@ -82,7 +83,8 @@ def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str
             items = _items(store, slug)
             usable = [it for it in items if it.approval.value in ("pending", "approved", "auto")
                       and "audio" in it.media and store.media_exists(it.media["audio"])]
-            if usable and not force:
+            rejected = items and all(it.approval.value == "rejected" for it in items)
+            if (usable or rejected) and not force:
                 out[slug] = "skipped"
                 continue
             rel = f"{MEDIA_PREFIX}/{slug}-{uuid.uuid4().hex[:8]}.wav"
@@ -97,7 +99,9 @@ def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str
                 with contextlib.suppress(Exception):
                     store.media_path(rel).unlink(missing_ok=True)
                 raise
-            for old in items:
+            for old in _items(store, slug):
+                if old.id == item.id:
+                    continue
                 # An unapproved older take is replaced outright; an approved one
                 # stays in use until the new take is servable itself.
                 if old.approval.value == "pending" or item.servable:
