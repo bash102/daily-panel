@@ -177,9 +177,19 @@ class CloudMedia:
         raise AssertionError("unreachable")
 
     def _post(self, req: urllib.request.Request, what: str, settings: str) -> bytes:
+        deadline = time.monotonic() + self.timeout_s
+        data = bytearray()
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
-                return r.read()
+                # OpenRouter sends blanks while it works, which reset the socket's timeout.
+                while chunk := r.read1(65536):
+                    data += chunk
+                    if time.monotonic() > deadline:
+                        raise TimeoutError
+                # Unlike read(), read1() does not raise when the reply is cut short.
+                if getattr(r, "length", None):
+                    raise http.client.IncompleteRead(b"", r.length)
+                return bytes(data)
         except urllib.error.HTTPError as e:
             try:
                 message = _reply_error(_json(e.read())).get("message")

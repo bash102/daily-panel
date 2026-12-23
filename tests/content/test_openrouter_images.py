@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import io
 import json
 import urllib.error
@@ -8,6 +9,7 @@ import urllib.error
 import pytest
 
 from zozobox.content import MediaError, tiny_png
+from zozobox.content import media as media_mod
 from zozobox.content.media import CloudMedia
 
 
@@ -127,3 +129,36 @@ def test_a_refusal_says_why(router, body, status):
 def test_a_failure_on_the_choice_is_retried(router, sleeps):
     router[1].append(b'{"choices": [{"error": {"code": 502, "message": "upstream"}}]}')
     assert CloudMedia().image("a cat").data and sleeps == [1]
+
+
+def test_blanks_do_not_outlast_the_time_limit(router, monkeypatch):
+    class Stalled(io.BytesIO):
+        def read1(self, size=-1):
+            clock[0] += 50
+            return b" "
+
+    clock = [0.0]
+    monkeypatch.setattr(media_mod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(media_mod.urllib.request, "urlopen", lambda req, timeout: Stalled())
+    with pytest.raises(MediaError, match="timed out") as ei:
+        CloudMedia(timeout_s=120, max_retries=0).image("a cat")
+    assert ei.value.retryable and clock[0] == 150
+
+
+@pytest.mark.parametrize("head, body", [
+    (b"Content-Length: 99", b"RIFFcut"),
+    (b"Transfer-Encoding: chunked", b"63\r\nRIFFcut"),
+])
+def test_a_reply_cut_short_is_a_network_error(router, monkeypatch, head, body):
+    class Socket:
+        def makefile(self, mode):
+            return io.BytesIO(b"HTTP/1.1 200 OK\r\n" + head + b"\r\n\r\n" + body)
+
+    def urlopen(req, timeout):
+        reply = http.client.HTTPResponse(Socket())
+        reply.begin()
+        return reply
+
+    monkeypatch.setattr(media_mod.urllib.request, "urlopen", urlopen)
+    with pytest.raises(MediaError, match="network error"):
+        CloudMedia(max_retries=0).image("a cat")
