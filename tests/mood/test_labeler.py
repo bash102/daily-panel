@@ -55,10 +55,9 @@ def test_request_shape_follows_api_rules():
 def test_privacy_only_nickname_and_age():
     params = ClaudeMoodLabeler(client=FakeAnthropic(resp())).request_params("sad")
     text = json.dumps(params)
-    assert "Zozo" in params["system"] and "2-3" in params["system"]
-    # The prompt from before the name became a setting.
-    assert sha256(params["system"].encode()).hexdigest()[:16] == "b550353199fcb9bd"
-    for secret in ("Zoriaz", "location", "audio/wav", "base64"):
+    assert "Buddy" in params["system"] and "2-3" in params["system"]
+    assert sha256(params["system"].encode()).hexdigest()[:16] == "d9a123af6dfd85ad"
+    for secret in ("location", "audio/wav", "base64"):
         assert secret not in text
 
 

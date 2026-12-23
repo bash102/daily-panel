@@ -2,7 +2,6 @@
 
 /** Prefixes the Pi may write (PUT /api/objects/<key>). */
 export const PUT_PREFIXES: readonly string[] = [
-  "recordings/zozo/", // old name: stop writing it with the PIN code, but keep it in GET_PREFIXES: old rows use it
   "recordings/child_user/",
   "prints/",
   "mood/",
@@ -36,7 +35,7 @@ export function isSafeKey(key: string): boolean {
   return true;
 }
 
-export function hasPrefix(key: string, prefixes: readonly string[]): boolean {
+function hasPrefix(key: string, prefixes: readonly string[]): boolean {
   return prefixes.some((p) => key.startsWith(p));
 }
 
@@ -58,8 +57,7 @@ export type ControlKey =
 
 export function parseControlKey(key: string): ControlKey {
   if (key === "control/config.json") return { kind: "config" };
-  // "zozo" is the old name: remove with the PIN code
-  const m = /^control\/(?:zozo|child_user)\/([A-Za-z0-9_]{1,100})(-withhold)?\.json$/.exec(key);
+  const m = /^control\/child_user\/([A-Za-z0-9_]{1,100})(-withhold)?\.json$/.exec(key);
   if (m) return m[2] ? { kind: "child_withhold", recId: m[1]! } : { kind: "child_new", recId: m[1]! };
   return { kind: "other" };
 }

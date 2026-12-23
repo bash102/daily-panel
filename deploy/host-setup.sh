@@ -103,7 +103,7 @@ else
   # that overlay, and one inside a [pi4]/[cm4] filter only to that model.
   # Debian's raspi-firmware regenerates config.txt on kernel upgrades and
   # appends /etc/default/raspi-firmware-custom, so the block goes there too.
-  I2C_MARK='# Zozo box: PCA9685 LED driver (deploy/host-setup.sh)'
+  I2C_MARK='PCA9685 LED driver (deploy/host-setup.sh)'
   cfg=""
   for c in /boot/firmware/config.txt /boot/config.txt; do
     [[ -f $c ]] && { cfg=$c; break; }
@@ -123,7 +123,7 @@ else
       if [[ -f $f ]] && grep -qF "$I2C_MARK" "$f"; then
         echo "  $f already has the I2C block (reboot if /dev/i2c-1 is still missing)"
       else
-        printf '\n%s\n[all]\ndtoverlay=\ndtparam=i2c_arm=on\n' "$I2C_MARK" >> "$f"
+        printf '\n# %s\n[all]\ndtoverlay=\ndtparam=i2c_arm=on\n' "$I2C_MARK" >> "$f"
         echo "  added the I2C block ([all], dtoverlay=, dtparam=i2c_arm=on) to $f"
       fi
     done

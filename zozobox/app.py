@@ -453,7 +453,7 @@ def key_reader(app: App, stop: threading.Event, stream=None) -> None:
 # -------------------------------------------------------------------- CLI ---
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="python -m zozobox.app", description="Zozo box engine")
+    p = argparse.ArgumentParser(prog="python -m zozobox.app", description="Button box engine")
     p.add_argument("--config", help="box config TOML (default $ZOZOBOX_CONFIG or "
                                      "~/.config/zozobox/box.toml; missing = defaults)")
     p.add_argument("--data-dir", help="data dir (default $ZOZOBOX_DATA_DIR or the config's)")

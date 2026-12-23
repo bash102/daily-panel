@@ -1,6 +1,6 @@
 /** Commands the Pi sends as JSON objects under control/ (see docs/SYNC.md). */
 
-import { canGet, hasPrefix, parseControlKey } from "./keys";
+import { canGet, parseControlKey } from "./keys";
 import { DEFAULT_ID, HIDDEN_NUMBERS, type Caller, type PhoneLine } from "./phoneLine";
 import type { Repo } from "./repo";
 import { DEFAULT_CONFIG, MAX_REVIEW_DELAY_S, iso, isHhmm, isValidTimeZone, parseIso, type BoxConfig } from "./time";
@@ -91,11 +91,7 @@ export function validateControl(key: string, body: unknown): void {
     return;
   }
   if (o.action !== "new") throw new ControlError('action must be "new"');
-  const childPrefixes = [
-    "recordings/child_user/",
-    "recordings/zozo/", // old name, keep: old rows use it
-  ];
-  if (typeof o.media_key !== "string" || !canGet(o.media_key) || !hasPrefix(o.media_key, childPrefixes)) {
+  if (typeof o.media_key !== "string" || !canGet(o.media_key) || !o.media_key.startsWith("recordings/child_user/")) {
     throw new ControlError("media_key must be a key under recordings/child_user/");
   }
   if (!parseIso(o.recorded_at)) throw new ControlError("recorded_at must be ISO 8601 with a zone");

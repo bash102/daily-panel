@@ -155,7 +155,7 @@ The 12 V arcade buttons have a built-in resistor of about 460 Ω. At 12 V that g
 
 ## 5. Volume ceiling calibration (hearing safety, SPEC 5)
 
-You need a sound level meter, or a calibrated meter app, set to dBA and slow response. The target is **75 to 80 dBA at the earpiece**, held against the meter as it would be against an ear. Do the box speaker at Zozo's usual distance.
+You need a sound level meter, or a calibrated meter app, set to dBA and slow response. The target is **75 to 80 dBA at the earpiece**, held against the meter as it would be against an ear. Do the box speaker at the child's usual distance.
 
 ### Volume math
 
@@ -209,7 +209,7 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 
 **Worked example: the handset at bring-up.** The owner chose the level by ear, playing a -16 LUFS speech clip at raw `PCM 90%`, which is -3.74 dB (raw 132 of 147). On the mapped scale that is `p = (10^((-3.74 + 0.94)/60) - 0.349) / 0.651 = (0.898 - 0.349) / 0.651 = 0.84`, so `max_fraction = 0.84`. Going forward: `0.84 x (1 - 0.349) + 0.349 = 0.896`, then `60 x log10(0.896) - 0.94 = -3.81 dB`, which rounds to the -3.74 dB step. With `default_volume = 1.0` (the owner wants the handset at its maximum), the total digital gain is `-12.0 + -3.74 = -15.7 dB`. A -16 LUFS asset reaches the earpiece DAC at about -31.7 LUFS, with peaks at or below `-1.5 - 15.7 = -17.2 dBFS`. At the template's old `default_volume = 0.7`, the handset would have played at `p = 58%` (-9.3 dB), 5.6 dB quieter.
 
-**The speaker.** The jack's mixer can go **above** unity (+4 dB), and **the amp's gain knob comes after every cap**. At first, `max_fraction = 0.7` (`60 x log10(0.7) + 4.00 = -5.29 dB`) plus the `-6 dB` cap gave `-11.3 dB` into the amp. That was audible only with the amp knob at maximum, where the amp's gain also raised the noise. Better gain staging is to send the most signal the Pi can give without clipping and turn the amp down. So the cap is now `0 dB` and `max_fraction = 0.85`: `60 x log10(0.85) + 4.00 = -0.23 dB` (measured: -0.23 dB). That is 11 dB more, and a -1.5 dBTP asset peaks at -1.7 dBFS, so nothing clips. Going higher would clip: `max_fraction = 1.0` is +4 dB. **With the cap at 0 dB, the taped amp knob is the speaker's only loudness limit**: set it by ear for speech at Zozo's usual distance, tape it, and then do the dBA check. Turning the knob later undoes the calibration.
+**The speaker.** The jack's mixer can go **above** unity (+4 dB), and **the amp's gain knob comes after every cap**. At first, `max_fraction = 0.7` (`60 x log10(0.7) + 4.00 = -5.29 dB`) plus the `-6 dB` cap gave `-11.3 dB` into the amp. That was audible only with the amp knob at maximum, where the amp's gain also raised the noise. Better gain staging is to send the most signal the Pi can give without clipping and turn the amp down. So the cap is now `0 dB` and `max_fraction = 0.85`: `60 x log10(0.85) + 4.00 = -0.23 dB` (measured: -0.23 dB). That is 11 dB more, and a -1.5 dBTP asset peaks at -1.7 dBFS, so nothing clips. Going higher would clip: `max_fraction = 1.0` is +4 dB. **With the cap at 0 dB, the taped amp knob is the speaker's only loudness limit**: set it by ear for speech at the child's usual distance, tape it, and then do the dBA check. Turning the knob later undoes the calibration.
 
 **Chimes.** The click (2 kHz, 40 ms, 8 ms decay) and the beep (880 Hz, 300 ms) peak at `PEAK_DBFS = -2 dBFS` (`zozobox/assets.py`), level with the speech peaks. At the earlier -10 dBFS (and a 25 ms click) they were too quiet on the speaker. The owner compared -6, -4 and -2 dBFS by ear and chose -2.
 
@@ -255,7 +255,7 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 The PIN code is deleted only after the owner has ticked everything here. Do it outside quiet hours, after the rollout in [DEPLOY.md](DEPLOY.md#changing-over-to-the-caller-list).
 
 You need **two phones** and seven short calls:
-- **Phone A** belongs to the person chosen to hear Zozo's messages (Grandma-La). She has to be reachable twice.
+- **Phone A** belongs to the person chosen to hear the child's messages (Grandma-La). She has to be reachable twice.
 - **Phone B** is any phone that is **not** on the caller list yet, for example a parent's.
 
 Sync runs every 30 s, so give the box a minute after each call.
@@ -279,7 +279,7 @@ Every message in this part should last about 10 seconds, or the red button check
 - [ ] Call 3, phone B: the line says "Hi Test phone!" and asks for a message, without a PIN or a menu.
 - [ ] Say "First message", count to ten and press `#`: the line thanks you.
 - [ ] Wait a minute and look at the red button: it pulses gently.
-- [ ] Call 4, phone B: say "Second message", count to ten and press `#`. After a minute, open **Recordings**. Under **Messages for Zozo** there is one message from Test phone, and playing it there gives "Second message". (**History** also lists the one it replaced.)
+- [ ] Call 4, phone B: say "Second message", count to ten and press `#`. After a minute, open **Recordings**. Under **Messages for <name>** there is one message from Test phone, and playing it there gives "Second message". (**History** also lists the one it replaced.)
 - [ ] Call 5, phone A: the line says "Hi Grandma-La! Welcome." and offers the menu, without a PIN.
 - [ ] Press 2, say "Grandma-La's message", count to ten and press `#`: after a minute it is on **Recordings** too.
 
@@ -296,14 +296,14 @@ Grandma-La's message is now the newest and Test phone's the next one, whoever el
 - [ ] While it plays, at about "three", tap red: it skips to Test phone's message.
 - [ ] Let that end. Then press red and keep it down for two seconds: a message starts, and plays on to its end.
 
-**A message from Zozo**
+**A message from the child**
 - [ ] On **Recordings**, press **Record a message for Grandma-La**: the box says "Let's send a message to Grandma-La! Talk after the beep."
 - [ ] Press red before the beep: it stops, without a beep or a recording.
 - [ ] Start a story, and press **Record a message for Grandma-La** while it plays: the page says that it is waiting for the box.
 - [ ] Let the story end: the box says the invite, beeps, and the red button pulses fast.
 - [ ] Say something and press red: the fast pulse stops.
-- [ ] Reload **Recordings**: Zozo's message is there, with its review countdown.
-- [ ] Wait for the review delay and up to 5 minutes more: phone A gets the text "New message from Zozo! ...".
+- [ ] Reload **Recordings**: the child's message is there, with its review countdown.
+- [ ] Wait for the review delay and up to 5 minutes more: phone A gets the text "New message from <name>! ...".
 - [ ] Look at phone B: it got no text.
 - [ ] Call 6, phone A, and press 1: she hears the message.
 
@@ -342,7 +342,7 @@ Start each recording with **Record a message** on the dashboard. Coordinate with
 ## 10. Sync
 
 - [ ] `journalctl -u app-zozobox -g '^sync:' -f` shows no errors (sync only logs warnings and errors). The dashboard shows the sync status as online.
-- [ ] Prints, Zozo's recordings and mood takes appear in the R2 bucket under `prints/`, `recordings/child_user/` and `mood/`.
+- [ ] Prints, the child's recordings and mood takes appear in the R2 bucket under `prints/`, `recordings/child_user/` and `mood/`.
 - [ ] Pull the network for 10 minutes, use the box, then reconnect. The outbox drains, and nothing is lost.
 - [ ] Before testing poweroff, arrange downtime for the other apps on this Pi. Have an administrator run `sudo visudo -cf /etc/sudoers.d/zozobox-poweroff` and verify the rule names the service user and only the intended poweroff command.
 - [ ] Hold red and yellow for 5 s while online. You hear two beeps, the LEDs blink, and the Pi powers off cleanly. Offline (or with sync not running for more than 5 minutes, for example while the cloud values in the env file are placeholders), you hear one beep.
@@ -357,7 +357,7 @@ Start each recording with **Record a message** on the dashboard. Coordinate with
 
 - [ ] On the dashboard, set quiet hours to start 2 minutes from now.
 - [ ] When they start, all LEDs go off. A press plays "Shh, the box is sleeping" once, and further presses within 5 minutes are silent. Nothing prints, and Story is blocked.
-- [ ] A message from Zozo recorded just before quiet hours does not publish during them: its review window pauses.
+- [ ] A message from the child recorded just before quiet hours does not publish during them: its review window pauses.
 - [ ] Set the real quiet hours back.
 
 ## 13. Toddler slap test
@@ -384,10 +384,10 @@ Step 5 must pass before use. Recheck the measurements after any audio change. Re
 
 - [ ] **dBA check, both outputs** (step 5), with a meter. The handset (`max_fraction 0.84`) and the speaker (taped amp knob) were set by ear; at most 80 dBA is still required.
 - [ ] **Speaker noise.** If hiss is noticeable in a quiet room at night, fit a USB DAC (cleaner and louder than the Pi jack, so the amp knob can come down); for hum, a 3.5 mm ground-loop isolator. Then redo the speaker settings in "Volume math".
-- [ ] **Chimes.** The click is only "audible" at -3.2 dBFS peak. Try a brighter click (about 3 kHz), a two-tone tick, or a slightly longer one, and watch whether Zozo notices her presses. Check the beep is friendly, not startling.
+- [ ] **Chimes.** The click is only "audible" at -3.2 dBFS peak. Try a brighter click (about 3 kHz), a two-tone tick, or a slightly longer one, and watch whether the child notices their presses. Check the beep is friendly, not startling.
 - [ ] **Speaker vs. handset balance.** One dashboard volume scales both (`default_volume 1.0`, the handset at its max). If the speaker is too loud whenever the handset is right (or the reverse), set each output's `max_fraction` instead of the slider.
 - [ ] **Speech loudness.** Every asset is -16 LUFS. Check that stories, letters, callers' messages and the soundboard feel equally loud on both outputs, and that no clip is harsh at the top of the jack's range.
-- [ ] **Mic.** Re-check the threshold with Zozo's real voice at her distance (step 6). Keep `Auto Gain Control` off unless quiet takes keep getting lost.
+- [ ] **Mic.** Re-check the threshold with the child's real voice at their usual distance (step 6). Keep `Auto Gain Control` off unless quiet takes keep getting lost.
 - [ ] **Handset pick-up button.** It produced no events in the bring-up test. Decide whether a hook switch (SPEC) is worth adding.
 
 ## Bring-up log: raspberryfly, 2026-11-28

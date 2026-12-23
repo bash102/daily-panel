@@ -1,4 +1,4 @@
-# Zozo's button box cloud worker. Placeholders only: no secrets in this file.
+# Button box cloud worker. Placeholders only: no secrets in this file.
 # Secrets are set with `wrangler secret put <NAME>` (see README.md).
 name = "zozobox"
 main = "src/index.ts"

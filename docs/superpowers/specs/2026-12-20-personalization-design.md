@@ -1,22 +1,22 @@
-# Personalization: Zozo's people, comfort things and places
+# Personalization: the child's people, comfort things and places
 
 Date: 2026-12-20. Status: approved by the owner 2026-12-21. A builder check was run; its questions are answered below.
 
 ## Why
 
-The nightly stories and coloring pages are generic: they know only the name "Zozo". The owner
-wants them to feel like Zozo's own world: the people who look after Zozo, the stuffed animals
-and blanket Zozo loves, and the places Zozo can see (the ocean, a lake, the mountains, the
+The nightly stories and coloring pages are generic: they know only the child's name. The owner
+wants them to feel like the child's own world: the people who look after the child, the stuffed animals
+and blanket the child loves, and the places the child can see (the ocean, a lake, the mountains, the
 train, a special building in town). A two-year-old lights up at "Mama", "Bunny" and "the
 big bridge".
 
 ## Goals
 
 - Parents enter, on the dashboard settings page:
-  - **Caregivers**: names as Zozo says them ("Mama", "Baba", "Grandma La").
+  - **Caregivers**: names as the child says them ("Mama", "Baba", "Grandma La").
   - **Comfort things**: a name and what it is ("Bunny: a gray stuffed rabbit", "Blankie: a
     soft yellow blanket"), so stories say the name and drawings show the right thing.
-  - **Zozo's places**: short phrases for local features ("the ocean", "the red streetcar").
+  - **The child's places**: short phrases for local features ("the ocean", "the red streetcar").
 - A **Use my location** button fills the weather location's latitude and longitude from the
   browser.
 - A **Suggest places** button sends the town name to Claude once and adds suggested local
@@ -42,11 +42,11 @@ big bridge".
 
 ## Constraints found in the code
 
-- `CONTENT_RULES` rule 7 (zozobox/content/prompts.py) says "only the first name Zozo. No
+- `CONTENT_RULES` rule 7 (zozobox/content/prompts.py) says "only the first name {child}. No
   surnames, places or addresses", and the independent safety reviewer (`REVIEW_SYSTEM`) enforces
   the same rules. Today a story naming "Mama" or "the ocean" can fail review. Both system
   prompts are module constants built at import, so they must become functions of the settings.
-- Privacy today: SPEC.md 7.1 says "AI providers only get 'Zozo' and the age range", only
+- Privacy today: per SPEC.md 7.1, AI providers only get the child's first name and the age range, only
   coordinates go to Open-Meteo, and Claude never sees the location (pipeline.job_weather
   comment). The owner accepted (2026-12-20) that after this change:
   - caregiver names, comfort things and places go to Claude with every nightly generation
@@ -75,7 +75,7 @@ big bridge".
 
 - **A. Parent types the places.** Full control, no extra calls; parent does all the typing.
 - **B. Claude picks places from the town every night.** No typing, but it sends the town
-  nightly and may name places Zozo has never seen or get them wrong.
+  nightly and may name places the child has never seen or get them wrong.
 - **C. Claude suggests once, parent chooses (chosen by the owner).** Uses the location without
   nightly guessing; the nightly content sees only the saved list.
 
@@ -94,10 +94,10 @@ Validation (my call): trim, drop empties and duplicates, reject newlines and any
 
 ### Dashboard settings page
 
-A new section **Zozo's world** under Weather location (my call on layout, builder may refine):
+A new section **The child's world** under Weather location (my call on layout, builder may refine):
 - Caregivers: a textarea, one name per line.
 - Comfort things: a textarea, one per line as `Name: what it is`.
-- Zozo's places: a textarea, one per line, with a **Suggest places** button beside it.
+- The child's places: a textarea, one per line, with a **Suggest places** button beside it.
 - Short helper text: what these are used for, and that they are sent to Claude when content
   is written.
 
@@ -120,18 +120,18 @@ and nightly content using them is reviewed as usual.
 
 ### Content generation (zozobox/content/prompts.py, pipeline.py)
 
-- A `world_block(settings)` helper renders the three lists as a short "Zozo's world" section
+- A `world_block(settings)` helper renders the three lists as a short "the child's world" section
   (empty string when all three are empty, so behaviour is unchanged for boxes without them).
 - `generation_system(world)` and `review_system(world)` replace the constants. Rule 7 becomes:
-  "No personal details: only the first name Zozo and the people, comfort things and places
-  listed under Zozo's world. No surnames, street names, addresses, or other named people or
+  "No personal details: only the first name {child} and the people, comfort things and places
+  listed under the child's world. No surnames, street names, addresses, or other named people or
   specific real places." The reviewer gets the same list.
 - Reviewer strictness (my call, from the builder check): only proper names and specific real
   places that are not on the list fail. Everyday words stay allowed as today: "Mommy",
   "Grandpa", "a teddy bear", "the park", "home", "the garden".
-- **Story** prompt: "You may include one caregiver, one comfort thing or one place from Zozo's
+- **Story** prompt: "You may include one caregiver, one comfort thing or one place from the child's
   world when it fits naturally. Most stories use one or none; never all of them."
-- **Coloring** theme prompt: "Now and then the subject can be one of Zozo's comfort things or
+- **Coloring** theme prompt: "Now and then the subject can be one of the child's comfort things or
   places." `COLORING_SCHEMA` gains an optional `comfort_thing` field (the name of the comfort
   thing used, or empty). When it names a saved comfort thing, the code writes the image
   subject from that thing's stored description ("a gray stuffed rabbit"), and the title and

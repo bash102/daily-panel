@@ -28,7 +28,7 @@ PRINT_ROTATION: tuple[str, ...] = ("letter", "weather", "mood", "coloring")
 REC_CAP_MIN_S = 1.0
 REC_CAP_MAX_S = 300.0  # SPEC 2.2 / 8: max 5 min
 APPROVAL_PERIOD_DAYS = 30  # SPEC 7.1: first month needs parent approval
-DEFAULT_CHILD_NAME = "Zozo"
+DEFAULT_CHILD_NAME = "Buddy"
 CHILD_NAME_MAX = 30  # characters; the cloud worker has the same rules (control.ts)
 # Personalization lists (SPEC 7.1): most entries, and most characters in each.
 MAX_CAREGIVERS = 6

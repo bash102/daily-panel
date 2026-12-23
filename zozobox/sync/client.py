@@ -33,8 +33,8 @@ One pass:
    event, at most REJECTED_PER_DAY per box day.
 7. status: mark child replies the cloud has published.
 
-Keys queued or saved before the rename (control/zozo/, recordings/zozo/,
-recordings/grandma/) are still read; only new ones are written.
+Keys saved before the rename (recordings/grandma/) are still read; only new
+ones are written.
 
 Nothing here raises out of run_once(): errors are logged and reported, and
 the next pass tries again.
@@ -66,10 +66,10 @@ from .transport import Transport
 log = logging.getLogger(__name__)
 
 CONFIG_KEY = "control/config.json"
+CHILD_PREFIX = "recordings/child_user/"
+CONTROL_PREFIX = "control/child_user/"
 # New name first (the only one written), then the old one (still read).
 CALLER_PREFIXES = ("recordings/allowed_callers/", "recordings/grandma/")
-CHILD_PREFIXES = ("recordings/child_user/", "recordings/zozo/")
-WITHHOLD_PREFIXES = ("control/child_user/", "control/zozo/")  # every control/ command
 # Messages are ordered by when they started, so a long one, or one whose copy the
 # worker had to retry (for about an hour), can show up below the watermark.
 CALLER_OVERLAP = timedelta(hours=2)
@@ -86,12 +86,12 @@ Normalizer = Callable[[Path, Path], Any]
 
 
 def child_new_key(rec_id: str) -> str:
-    return f"{WITHHOLD_PREFIXES[0]}{rec_id}.json"
+    return f"{CONTROL_PREFIX}{rec_id}.json"
 
 
 def child_withhold_key(rec_id: str) -> str:
     """The key M9's dashboard queues (with child_withhold_record) to withhold a reply."""
-    return f"{WITHHOLD_PREFIXES[0]}{rec_id}-withhold.json"
+    return f"{CONTROL_PREFIX}{rec_id}-withhold.json"
 
 
 def child_withhold_record(rec_id: str) -> dict[str, Any]:
@@ -99,7 +99,7 @@ def child_withhold_record(rec_id: str) -> dict[str, Any]:
 
 
 def _is_withhold_key(key: str) -> bool:
-    return key.startswith(WITHHOLD_PREFIXES) and key.endswith("-withhold.json")
+    return key.startswith(CONTROL_PREFIX) and key.endswith("-withhold.json")
 
 
 def enqueue_withhold(store: Store, rec_id: str) -> None:
@@ -152,7 +152,7 @@ def _permanent(e: CloudError) -> bool:
 
 
 def _is_new_command(key: str) -> bool:
-    return key.startswith(WITHHOLD_PREFIXES) and key.endswith(".json") \
+    return key.startswith(CONTROL_PREFIX) and key.endswith(".json") \
         and not key.endswith("-withhold.json")
 
 
@@ -293,7 +293,7 @@ class SyncClient:
                 self.state.add_announced(rec.id)
                 changed = True
                 continue
-            if not _valid_rec_id(rec.id) or not rec.media.startswith(CHILD_PREFIXES):
+            if not _valid_rec_id(rec.id) or not rec.media.startswith(CHILD_PREFIX):
                 log.warning("sync: cannot announce recording %r (%s)", rec.id, rec.media)
                 self.state.add_announced(rec.id)
                 changed = True
@@ -335,9 +335,8 @@ class SyncClient:
         about them before it can publish (SPEC 2.2.4)."""
         try:
             rows = self.store.db.query(
-                "SELECT id FROM outbox WHERE status=? AND (remote_key GLOB ? OR remote_key GLOB ?) "
-                "ORDER BY id",
-                (PENDING, *(f"{p}*-withhold.json" for p in WITHHOLD_PREFIXES)),
+                "SELECT id FROM outbox WHERE status=? AND remote_key GLOB ? ORDER BY id",
+                (PENDING, f"{CONTROL_PREFIX}*-withhold.json"),
             )
         except Exception:
             log.exception("sync: could not list withhold commands")
@@ -669,5 +668,5 @@ class SyncClient:
 __all__ = [
     "CallerImportError", "SyncClient", "SyncReport", "config_record", "enqueue_withhold", "child_new_key",
     "child_withhold_key", "child_withhold_record", "default_normalizer", "CALLER_PREFIXES",
-    "CHILD_PREFIXES", "WITHHOLD_PREFIXES",
+    "CHILD_PREFIX", "CONTROL_PREFIX",
 ]

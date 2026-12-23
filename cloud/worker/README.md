@@ -1,6 +1,6 @@
 # zozobox worker
 
-Cloudflare Worker for the Zozo button box (SPEC 7.0, 7.2, 7.3; PLAN M8):
+Cloudflare Worker for the button box (SPEC 7.0, 7.2, 7.3; PLAN M8):
 
 - **The caller line**: a Twilio voice webhook. Only callers on the parents' list get in; anyone else hears one sentence and the call ends. Listed callers record a message for the child (up to 120 s). The reply contact first gets a menu: press 1 to hear the child's latest published message, or press 2 to record.
 - **Review timer**: The child's replies publish `review_delay_s` (default 1 hour) after recording. The review clock pauses during quiet hours. A cron every 5 minutes publishes due messages and texts the reply contact once for each one.
@@ -73,15 +73,16 @@ Optional vars:
 
 ## Upgrading a worker from before the generic names
 
-`migrations/0002` renames the D1 tables, and the old worker cannot use the renamed tables. Run the migrations and the deploy back to back, and calls that arrive in between fail:
+`migrations/0002` renames the D1 tables, and the old worker cannot use the renamed tables. Do this upgrade from commit `a158458`: in later versions `0002` fails on a database that has only `0001`, and the worker refuses the old box's paths for the child's messages. Run the migrations and the deploy back to back, and calls that arrive in between fail:
 
 ```bash
+git checkout a158458
 npm ci
 npm run migrate:remote
 npm run deploy
 ```
 
-For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.md, "Changing over to the generic names"](../../docs/DEPLOY.md#changing-over-to-the-generic-names).
+For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.md, "Changing over to the generic names"](../../docs/DEPLOY.md#changing-over-to-the-generic-names). When the box runs the new code, go on to the next section to reach the latest version.
 
 ## Upgrading a worker from before the caller list
 

@@ -27,8 +27,8 @@ describe("publishing", () => {
     const r = await runCron(w.deps);
     expect(r.published).toEqual(["m1"]);
     expect(r.texted).toEqual(["m1"]);
-    expect(w.twilio.sms).toEqual([{ to: TEST_SETTINGS.replyContactNumber, body: replyContactSmsBody(TEST_SETTINGS.fromNumber, "Zozo") }]);
-    expect(w.twilio.sms[0]!.body).toBe("New message from Zozo! Call +15550001111 to listen.");
+    expect(w.twilio.sms).toEqual([{ to: TEST_SETTINGS.replyContactNumber, body: replyContactSmsBody(TEST_SETTINGS.fromNumber, "Buddy") }]);
+    expect(w.twilio.sms[0]!.body).toBe("New message from Buddy! Call +15550001111 to listen.");
 
     w.clock.advance(5 * 60_000);
     await runCron(w.deps);

@@ -1,10 +1,10 @@
-# Zozo's button box
+# Button box
 
-Zozo's button box is a wall-mounted toddler box running on a Raspberry Pi 3. It has four big illuminated arcade buttons, a retro phone handset, a speaker and a label printer:
+The button box is a wall-mounted toddler box running on a Raspberry Pi 3. It has four big illuminated arcade buttons, a retro phone handset, a speaker and a label printer:
 
 - **Print** prints something new each press: the letter of the day, the weather, a mood card ("How are you feeling?") or a coloring page.
-- **Messages** works like voicemail. Family and friends on a list the parents keep call a Twilio number and leave a message, and each press plays one. When a parent asks for it on the dashboard, the box records a message from Zozo for one of them.
-- **Story** plays a short story, generated each night, with Zozo as the hero. The child's name is a setting on the dashboard; "Zozo" is the default.
+- **Messages** works like voicemail. Family and friends on a list the parents keep call a Twilio number and leave a message, and each press plays one. When a parent asks for it on the dashboard, the box records a message from the child for one of them.
+- **Story** plays a short story, generated each night, with the child as the hero. The child's name is a setting on the dashboard; "Buddy" is the default.
 - **Soundboard** plays silly sounds.
 
 The box is built to survive slapping: every interaction is a single press, and presses are debounced and locked out. A parent dashboard on the Pi handles approvals, settings, the archive and reprints. The archive lives in Cloudflare R2.

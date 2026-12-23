@@ -53,7 +53,7 @@ Remaining:
 
 **Audio**
 - [ ] dBA ceiling with a meter: handset (`max_fraction 0.84`) and speaker (taped amp knob) at most 80 dBA (BRINGUP 5).
-- [ ] Mic threshold with Zozo's real voice (BRINGUP 6).
+- [ ] Mic threshold with the child's real voice (BRINGUP 6).
 
 **Phone line and sync**
 - [ ] The testing cycle of the phone line and the red button (BRINGUP 9).
@@ -176,6 +176,6 @@ On the Pi: deployed by pi-ops (`git-deploy install daily-panel`, docs/DEPLOY.md)
 ## Later (not scheduled)
 
 - [ ] **WhatsApp for the phone line and parent alerts.** Today callers use a Twilio voice number, and the reply contact and the parents get SMS. Twilio's WhatsApp channel (a WhatsApp Business sender, Meta-approved message templates for anything sent outside the 24 h customer window, and `whatsapp:+1...` addresses) could carry: the reply contact's published-message notice, the parents' lockout alerts, and possibly voice-note messages instead of a call. Open questions: whether Grandma-La would use it, template approval, how voice notes map onto `recordings/allowed_callers/` and the caller list (WhatsApp already authenticates the sender's number), and cost. Raised at bring-up, 2026-11-28.
-- [x] **More than one person can leave Zozo a message.** Built as M12: a caller list on the dashboard instead of PINs, the newest message per caller on the red button, and the child's messages for one chosen person. Raised at bring-up, 2026-11-28.
-- [ ] **Messages from Zozo to more than one person.** Today they go to the one reply contact. Out of scope of M12.
+- [x] **More than one person can leave the child a message.** Built as M12: a caller list on the dashboard instead of PINs, the newest message per caller on the red button, and the child's messages for one chosen person. Raised at bring-up, 2026-11-28.
+- [ ] **Messages from the child to more than one person.** Today they go to the one reply contact. Out of scope of M12.
 

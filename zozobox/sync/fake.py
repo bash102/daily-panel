@@ -18,16 +18,17 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from ..store.settings import DEFAULT_CHILD_NAME
 from .api import iso_utc, parse_iso
-from .client import CALLER_PREFIXES, CHILD_PREFIXES
+from .client import CALLER_PREFIXES, CHILD_PREFIX
 from .transport import HttpResponse, TransportError
 
-PUT_PREFIXES = CHILD_PREFIXES + ("prints/", "mood/", "content/", "phrases/", "events/",
-                                 "logs/", "control/")
+PUT_PREFIXES = (CHILD_PREFIX, "prints/", "mood/", "content/", "phrases/", "events/", "logs/",
+                "control/")
 GET_PREFIXES = PUT_PREFIXES + CALLER_PREFIXES
 # What the worker reports until a box pushes its own config.
 DEFAULT_CONFIG = {"quiet_hours": {"start": "19:00", "end": "07:00"}, "timezone": "America/New_York",
-                  "review_delay_s": 3600, "child_name": "Zozo", "phone_line": None}
+                  "review_delay_s": 3600, "child_name": DEFAULT_CHILD_NAME, "phone_line": None}
 _SAFE = re.compile(r"^[A-Za-z0-9._~+=@,\-/]+$")
 
 
@@ -170,7 +171,7 @@ class FakeCloud:
                 obj = json.loads(body.decode())
             except (UnicodeDecodeError, json.JSONDecodeError):
                 return self._json({"error": "bad json"}, 422)
-            m = re.match(r"^control/(?:child_user|zozo)/([A-Za-z0-9_]{1,100})(-withhold)?\.json$", key)
+            m = re.match(r"^control/child_user/([A-Za-z0-9_]{1,100})(-withhold)?\.json$", key)
             if key == "control/config.json":
                 if not isinstance(obj, dict) or {"quiet_hours", "timezone", "review_delay_s"} - set(obj):
                     return self._json({"error": "bad config"}, 422)
@@ -187,7 +188,7 @@ class FakeCloud:
                     result = "withheld"
                 else:
                     if parse_iso(obj.get("recorded_at")) is None or \
-                            not str(obj.get("media_key", "")).startswith(CHILD_PREFIXES):
+                            not str(obj.get("media_key", "")).startswith(CHILD_PREFIX):
                         return self._json({"error": "bad command"}, 422)
                     z.media_key, z.recorded_at = obj["media_key"], obj["recorded_at"]
                     result = "withheld" if z.status == "withheld" else "registered"

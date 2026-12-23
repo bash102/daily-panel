@@ -21,6 +21,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
+from ..store.settings import DEFAULT_CHILD_NAME
 from .spend import Usage, anthropic_usage
 
 log = logging.getLogger(__name__)
@@ -219,7 +220,7 @@ def default_fake_response(call: ClaudeCall) -> dict[str, Any]:
         return {"verdict": "pass", "reasons": []}
     if p.startswith("story"):
         m = re.search(r"^- (.+) \(aged ", call.text(), re.M)
-        child = m.group(1) if m else "Zozo"
+        child = m.group(1) if m else DEFAULT_CHILD_NAME
         return {
             "title": f"{child} and the Sharing Picnic",
             "theme": "sharing at a picnic",

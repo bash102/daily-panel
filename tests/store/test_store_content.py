@@ -22,7 +22,7 @@ def test_add_and_get_roundtrip(store, clock):
     it = store.content.add(
         "story",
         media={"audio": "content/story/a.opus", "text": "content/story/a.txt"},
-        meta={"title": "Zozo and the duck"},
+        meta={"title": "Buddy and the duck"},
         for_date=date(2026, 3, 11),
     )
     got = store.content.get(it.id)
@@ -30,7 +30,7 @@ def test_add_and_get_roundtrip(store, clock):
     assert got.kind is Kind.STORY
     assert got.created_at == clock()
     assert got.media["audio"] == "content/story/a.opus"
-    assert got.meta == {"title": "Zozo and the duck"}
+    assert got.meta == {"title": "Buddy and the duck"}
     assert got.safety is Safety.PENDING
     assert not got.servable and not got.served
 

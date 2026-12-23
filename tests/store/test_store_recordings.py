@@ -17,9 +17,9 @@ def test_empty_slots(store):
 
 
 def test_overwrite_supersedes_and_keeps_old(store, clock):
-    a = store.recordings.put(Slot.CHILD_USER, "rec/zozo/a.opus", duration_s=4.2)
+    a = store.recordings.put(Slot.CHILD_USER, "rec/child/a.opus", duration_s=4.2)
     clock.advance(minutes=1)
-    b = store.recordings.put(Slot.CHILD_USER, "rec/zozo/b.opus", duration_s=2.0)
+    b = store.recordings.put(Slot.CHILD_USER, "rec/child/b.opus", duration_s=2.0)
     assert store.recordings.live(Slot.CHILD_USER).id == b.id
     old = store.recordings.get(a.id)
     assert old.status is RecStatus.SUPERSEDED and old.superseded_by == b.id
@@ -110,7 +110,6 @@ def test_purge(store):
 def test_old_slot_values_resolve():
     # Old event-log payloads keep the old strings.
     assert Slot("grandma_message") is Slot.ALLOWED_CALLERS
-    assert Slot("zozo_message") is Slot.CHILD_USER
     with pytest.raises(ValueError):
         Slot("nope")
 

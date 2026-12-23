@@ -1,6 +1,6 @@
 # Bill of materials
 
-Parts for one Zozo's button box. Links are examples, not endorsements; any part with the same spec works. Design decisions behind these are in [SPEC.md](../SPEC.md) §1; wiring is in [BRINGUP.md](BRINGUP.md) step 1.
+Parts for one button box. Links are examples, not endorsements; any part with the same spec works. Design decisions behind these are in [SPEC.md](../SPEC.md) §1; wiring is in [BRINGUP.md](BRINGUP.md) step 1.
 
 ## Computer and I/O
 

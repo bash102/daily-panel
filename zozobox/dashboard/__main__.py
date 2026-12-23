@@ -103,7 +103,7 @@ def setup_token(data_dir: str | os.PathLike) -> str | None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m zozobox.dashboard",
-                                 description="Zozo box parent dashboard")
+                                 description="Button box parent dashboard")
     ap.add_argument("--data-dir", default=str(data_dir_from_env()))
     ap.add_argument("--host", default=os.environ.get("ZOZOBOX_DASHBOARD_HOST", "0.0.0.0"))
     ap.add_argument("--port", type=int,

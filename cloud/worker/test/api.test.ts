@@ -56,7 +56,6 @@ describe("key validation", () => {
     }
     expect(canGet("recordings/allowed_callers/2026/11/25/RE1.wav")).toBe(true);
     // old names still work
-    expect(canPut("recordings/zozo/2026/11/25/a.wav")).toBe(true);
     expect(canGet("recordings/grandma/2026/11/25/RE1.wav")).toBe(true);
   });
 
@@ -137,10 +136,10 @@ describe("control commands", () => {
     expect(await g.json()).toEqual(cfg);
   });
 
-  it("config from an older box has no child_name: Zozo", async () => {
+  it("config from an older box has no child_name: Buddy", async () => {
     const old = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800 };
     expect((await putJson("control/config.json", old)).status).toBe(200);
-    expect((await w.deps.repo.getConfig()).child_name).toBe("Zozo");
+    expect((await w.deps.repo.getConfig()).child_name).toBe("Buddy");
   });
 
   it("child_name is limited like on the box: 1 to 30 characters, trimmed, no control characters", async () => {
@@ -157,7 +156,7 @@ describe("control commands", () => {
   });
 
   describe("phone_line", () => {
-    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800, child_name: "Zozo" };
+    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800, child_name: "Buddy" };
     const caller = (i: number, extra: object = {}) => ({ id: `c_${i}`, name: `Caller ${i}`, number: `+1555123${1000 + i}`, ...extra });
     const callers = (n: number) => Array.from({ length: n }, (_, i) => caller(i));
     const put = (phone_line: unknown) => putJson("control/config.json", { ...cfg, phone_line });
@@ -357,16 +356,6 @@ describe("old names from a box that has not upgraded", () => {
     await w.deps.repo.insertCallerMessage({ id, key, recorded_at: at, duration_s: 10, call_sid: "CA", ...WHO }, at);
   };
 
-  it("old and new child message paths return the same rows", async () => {
-    await w.deps.repo.registerChildMessage(
-      { rec_id: "r1", media_key: "recordings/child_user/x/a.wav", recorded_at: at, duration_s: 5 },
-      at,
-    );
-    const rows = await listed("/api/zozo/messages");
-    expect(rows).toHaveLength(1);
-    expect(await listed("/api/child_user/messages")).toEqual(rows);
-  });
-
   it("a new caller message is listed on the old path with an old key that downloads", async () => {
     await store("RE1", "recordings/allowed_callers/x/RE1.wav", "new bytes");
     const row = { id: "RE1", recorded_at: at, duration_s: 10, ...WHO };
@@ -396,34 +385,5 @@ describe("old names from a box that has not upgraded", () => {
     const path = "/api/objects/recordings/grandma/x/RE9.wav";
     expect((await call(apiRequest("GET", path))).status).toBe(404);
     expect((await call(apiRequest("PUT", path, "x"))).status).toBe(400);
-  });
-
-  it("old control keys still apply", async () => {
-    for (const [dir, id] of [
-      ["zozo", "r1"],
-      ["child_user", "r2"],
-    ] as const) {
-      const media_key = `recordings/${dir}/2026/12/20/a.wav`;
-      const put = await putJson(`control/${dir}/${id}.json`, {
-        action: "new",
-        rec_id: id,
-        media_key,
-        recorded_at: at,
-      });
-      expect(put.status, dir).toBe(200);
-      await putJson(`control/${dir}/${id}-withhold.json`, { action: "withhold", rec_id: id });
-      expect(await w.deps.repo.getChildMessage(id)).toMatchObject({ status: "withheld", media_key });
-    }
-  });
-
-  it("a withhold under the new key stops a message registered under the old key", async () => {
-    await putJson("control/zozo/r1.json", {
-      action: "new",
-      rec_id: "r1",
-      media_key: "recordings/zozo/2026/12/20/a.wav",
-      recorded_at: at,
-    });
-    await putJson("control/child_user/r1-withhold.json", { action: "withhold", rec_id: "r1" });
-    expect((await w.deps.repo.getChildMessage("r1"))?.status).toBe("withheld");
   });
 });

@@ -33,7 +33,7 @@ def test_transcribe_sends_clip_with_short_timeout(wav):
     assert kw["model"] == DEFAULT_STT_MODEL == "gpt-4o-mini-transcribe"
     assert kw["timeout"] == 5
     assert kw["file_bytes"] == wav.read_bytes()
-    assert "Zozo" not in kw["prompt"] and "Zoriaz" not in kw["prompt"]
+    assert "Buddy" not in kw["prompt"]
     assert tr.spend.provider == "openai" and tr.spend.unit == "seconds"
     assert tr.spend.usd == pytest.approx(2 / 60 * 0.003)
 

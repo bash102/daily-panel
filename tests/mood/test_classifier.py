@@ -233,7 +233,7 @@ def test_from_store_deadline_fits_engine_timeout(store):
 
 def test_from_store_reads_the_childs_name_per_request(store):
     labeler = OpenAIClaudeMoodClassifier.from_store(store).labeler
-    assert "The child is Zozo," in labeler.request_params("sad")["system"]
+    assert "The child is Buddy," in labeler.request_params("sad")["system"]
     store.settings.child_name = "Ada"
     system = labeler.request_params("sad")["system"]
-    assert "The child is Ada," in system and "Zozo" not in system
+    assert "The child is Ada," in system and "Buddy" not in system

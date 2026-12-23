@@ -101,7 +101,7 @@ def test_float_clock_is_accepted(tmp_path):
 def test_migration_renames_slots(tmp_path, clock):
     db = Database(tmp_path / "zozobox.db", migrations=MIGRATIONS[:1])
     heard = ts_str(clock())
-    for rec_id, slot, heard_at in (("g", "grandma_message", heard), ("z", "zozo_message", None)):
+    for rec_id, slot, heard_at in (("g", "grandma_message", heard), ("z", "child_message", None)):
         db.conn.execute(
             "INSERT INTO recordings(id, slot, media, created_at, heard_at) VALUES (?,?,?,?,?)",
             (rec_id, slot, f"rec/{rec_id}.opus", ts_str(clock()), heard_at),

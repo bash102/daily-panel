@@ -155,13 +155,13 @@ def _static_url(name: str, body: str) -> str:
 BASE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}{{ title or "Zozo box" }}{% endblock %} · Zozo box</title>
+<title>{% block title %}{{ title or "Button box" }}{% endblock %} · Button box</title>
 <link rel="stylesheet" href=""" + _static_url("style.css", CSS) + r""">
 <script src=""" + _static_url("app.js", JS) + r""" defer></script>
 </head><body>
 {% if authed %}
 <header><nav>
-<span class="brand">Zozo box</span>
+<span class="brand">Button box</span>
 {% for href, name in nav %}<a href="{{ href }}" class="{{ 'on' if active == href }}">{{ name }}{% if href == '/approvals' and nav_pending %} <span class="chip warn">{{ nav_pending }}</span>{% endif %}</a>{% endfor %}
 <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button>Log out</button></form>
 </nav></header>
@@ -233,7 +233,7 @@ SETUP_LOCKED = r"""{% extends "base.html" %}{% block body %}
 {% endblock %}"""
 
 LOGIN = r"""{% extends "base.html" %}{% block body %}
-<div class="login card"><h1>Zozo box</h1>
+<div class="login card"><h1>Button box</h1>
 {% if error %}<div class="flash bad">{{ error }}</div>{% endif %}
 <form method="post" action="/login">""" + CSRF + r"""
 <input type="hidden" name="next" value="{{ next }}">

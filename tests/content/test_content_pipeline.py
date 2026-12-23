@@ -77,7 +77,7 @@ def test_nightly_generates_all_items_in_contract_shape(pipeline, store, claude, 
     assert story.safety is Safety.PASSED
     keys = [f"chunk_{i}" for i in range(4)]
     assert list(story.media) == keys and story.meta["chunks"] == keys
-    assert story.meta["title"] == "Zozo and the Sharing Picnic"
+    assert story.meta["title"] == "Buddy and the Sharing Picnic"
     assert all(store.media_exists(r) and r.endswith(".wav") for r in story.media.values())
 
     letter = servable(store, "letter")
@@ -159,7 +159,7 @@ def test_privacy_only_nickname_and_age(pipeline, claude, store):
     for c in claude.calls:
         blob = c.system + c.text()
         assert "Home" not in blob and "40.7" not in blob and "-74" not in blob
-    assert any("Zozo" in c.system and "2-3" in c.system for c in claude.calls)
+    assert any("Buddy" in c.system and "2-3" in c.system for c in claude.calls)
 
 
 def test_rerun_is_idempotent(pipeline, store, claude, media):
@@ -184,11 +184,11 @@ def test_only_served_kinds_regenerate(pipeline, store, clock, claude):
 
 
 def test_story_avoids_recent_titles(pipeline, store, claude, clock):
-    store.content.add("story", meta={"title": "Zozo Goes to the Zoo"}, safety="passed")
+    store.content.add("story", meta={"title": "Buddy Goes to the Zoo"}, safety="passed")
     store.content.mark_served(store.content.list("story")[0].id)
     pipeline.job_story()
     call = next(c for c in claude.calls if c.purpose == "story")
-    assert "Zozo Goes to the Zoo" in call.text()
+    assert "Buddy Goes to the Zoo" in call.text()
 
 
 # ------------------------------------------------------------ safety gate ----
@@ -208,7 +208,7 @@ def test_story_rejected_once_then_passes(store, clients, clock):
     assert ev[0].payload["reasons"] == ["too scary"] and ev[0].payload["attempt"] == 1
     # the retry was told to avoid the rejected title
     second = [c for c in clients.claude.calls if c.purpose == "story"][1]
-    assert "Zozo and the Sharing Picnic" in second.text()
+    assert "Buddy and the Sharing Picnic" in second.text()
 
 
 def test_story_rejected_twice_falls_back_to_evergreen(store, clients, clock):
@@ -433,7 +433,7 @@ def test_weather_prompt_lists_recent_sentences_to_avoid(store, clients, clock):
     prompts = [c.text() for c in clients.claude.calls if c.purpose == "weather"]
     assert "(none yet)" in prompts[0]
     assert f"- {heard.meta['sentence']}" in prompts[-1]
-    assert "A rejected sentence." not in prompts[-1]  # only sentences Zozo heard
+    assert "A rejected sentence." not in prompts[-1]
     assert servable(store, "weather").approval is Approval.AUTO  # no first-month approval
 
 
@@ -828,16 +828,16 @@ def test_parse_words():
 
 def test_parse_story_checks_length(pipeline):
     with pytest.raises(GenerationError):
-        pipeline.parse_story({"title": "t", "chunks": ["Zozo ran."] * 4})
+        pipeline.parse_story({"title": "t", "chunks": ["Buddy ran."] * 4})
     with pytest.raises(GenerationError):
-        pipeline.parse_story({"title": "t", "chunks": ["word " * 40] * 4})  # no Zozo
+        pipeline.parse_story({"title": "t", "chunks": ["word " * 40] * 4})
     with pytest.raises(GenerationError):
         pipeline.parse_story({"title": "t", "chunks": "nope"})
 
 
 def test_rechunk():
     assert rechunk(["a.", "b.", "c."]) == ["a.", "b.", "c."]
-    one = " ".join(f"Zozo hops {i} times." for i in range(12))
+    one = " ".join(f"Buddy hops {i} times." for i in range(12))
     out = rechunk([one])
     assert len(out) == 4 and " ".join(out) == one
     many = [f"Part {i}." for i in range(9)]
@@ -949,19 +949,19 @@ def child_texts(child):
 
 
 def test_default_name_texts_are_unchanged():
-    """Hashes of the texts from before the name became a setting."""
-    assert {k: sha256(t.encode()).hexdigest()[:16] for k, t in child_texts("Zozo").items()} == {
-        "generation": "b6e52749e0419087",
-        "review": "21c16ece48c80aeb",
-        "story": "e346ad697ada2804",
-        "coloring": "5bb54566292351a4",
-        "evergreen": "a82c86ee1cd74a2f",
+    """Hashes of the texts that say the name."""
+    assert {k: sha256(t.encode()).hexdigest()[:16] for k, t in child_texts("Buddy").items()} == {
+        "generation": "b44f3d1a909443b7",
+        "review": "f28176229c8ddd4a",
+        "story": "87aa9dbff0038da7",
+        "coloring": "c204647d17c025cb",
+        "evergreen": "c4ced7fc1373bf25",
     }
 
 
 def test_other_name_replaces_the_default_everywhere():
     for t in child_texts("Ada {x}").values():
-        assert "Ada {x}" in t and "Zozo" not in t and "{child}" not in t
+        assert "Ada {x}" in t and "Buddy" not in t and "{child}" not in t
 
 
 def test_jobs_use_the_name_set_when_they_run(pipeline, store, claude, media):
@@ -969,7 +969,7 @@ def test_jobs_use_the_name_set_when_they_run(pipeline, store, claude, media):
     assert set(pipeline.run_nightly().values()) == {"generated"}
     assert store.content.list("story")[0].meta["title"] == "Ada and the Sharing Picnic"
     for sent in [c.system + c.text() for c in claude.calls] + media.tts_texts:
-        assert "Zozo" not in sent
+        assert "Buddy" not in sent
     assert all("Ada" in c.system for c in claude.calls)
 
 
@@ -977,7 +977,7 @@ def test_parse_story_uses_the_name(pipeline, store):
     store.settings.child_name = "Ada"
     assert pipeline.parse_story({"chunks": ["Ada ran. " + "word " * 30] * 4}).title == "Ada's Story"
     with pytest.raises(GenerationError, match="Ada is not in it"):
-        pipeline.parse_story({"title": "t", "chunks": ["Zozo ran. " + "word " * 30] * 4})
+        pipeline.parse_story({"title": "t", "chunks": ["Buddy ran. " + "word " * 30] * 4})
 
 
 @pytest.mark.parametrize("name", ["D'Angelo", "D\u2019Angelo"])
@@ -992,8 +992,7 @@ def test_parse_story_accepts_either_apostrophe(pipeline, store, name):
 
 def test_evergreen_media_paths_per_name():
     s = eg.STORIES[0]
-    assert Pipeline.eg_story_media(s, "Zozo")["chunk_0"] == "evergreen/story/garden-helper/chunk_0.wav"
-    names = ["Zozo", "Ada", "ada", "Zoë", "Zoe", "A/B", "A B", "../..", "🦆"]
+    names = ["Buddy", "Ada", "ada", "Zoë", "Zoe", "A/B", "A B", "../..", "🦆"]
     rels = {Pipeline.eg_story_media(s, n)["chunk_0"] for n in names}
     assert len(rels) == len(names)
     for rel in rels:
@@ -1016,9 +1015,9 @@ def test_name_change_makes_new_evergreen_audio_and_never_plays_the_old(store, cl
     assert p.status()["evergreen_stories_missing"] == []
     assert p.job_story() == "fallback"
     it = next(i for i in store.content.list("story") if i.meta["source"] == "evergreen")
-    assert "Ada" in it.meta["text"] and "Zozo" not in json.dumps(it.meta)
+    assert "Ada" in it.meta["text"] and "Buddy" not in json.dumps(it.meta)
 
-    store.settings.child_name = "Zozo"  # the first name's audio is still there
+    store.settings.child_name = "Buddy"
     assert p.status()["evergreen_stories_missing"] == []
 
 
@@ -1051,7 +1050,7 @@ def digest(requests):
 
 
 def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
-    """Hashes of every request from before the pipeline used the child's world."""
+    """Hashes of every request when the child's world is empty."""
     long_subject = "a  smiling turtle\n" + "with one more balloon " * 12  # cut at 200 characters
     clients.claude = FakeClaude(responder({"coloring_theme": [coloring(long_subject)]}))
     p = Pipeline(store, clients, clock, rng=random.Random(0))
@@ -1064,20 +1063,20 @@ def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
     sent = {**claude, "image": media.image_prompts,
             "tts": [media.tts_texts, media.tts_instructions]}
     assert {k: digest(v) for k, v in sent.items()} == {
-        "weather": "bf17df2fa463b7f8",
-        "weather sentence_review": "14cc9c064fb01ec4",
-        "story": "14867e24b139e546",
-        "story_review": "3033281fecf5ed80",
-        "letter_words": "21909c4d341fb887",
-        "letter_review": "0ff81280069d14a2",
-        "letter_image_review": "45614e33e72a3c02",
-        "coloring_theme": "1eff1da009ac950e",
-        "coloring page theme_review": "3fd162819ae621f7",
-        "coloring_image_review": "a137ce90376a716f",
-        "evergreen_coloring_image_review": "d69d124e9dda12ac",
-        "evergreen_letter_image_review": "be5d250f958846f7",
+        "weather": "789efc32e4537af6",
+        "weather sentence_review": "b4060a36af081413",
+        "story": "0c4b6ffb09d83dfa",
+        "story_review": "bc068f13bef09355",
+        "letter_words": "39279e87373f67df",
+        "letter_review": "86c8f418943dbaf7",
+        "letter_image_review": "2b4680ba2c26e4ef",
+        "coloring_theme": "89c4ddfba17cc99c",
+        "coloring page theme_review": "99bef5445a981324",
+        "coloring_image_review": "f5c8c93910d9819a",
+        "evergreen_coloring_image_review": "db6bc0eaefdfc050",
+        "evergreen_letter_image_review": "7894652efbc223d6",
         "image": "a20d55e4aa783cbd",
-        "tts": "96d844c2730be952",
+        "tts": "82955083421a2b82",
     }
 
 
@@ -1092,7 +1091,7 @@ def test_only_story_and_coloring_requests_contain_the_world(pipeline, claude, wo
             sent = c.system + c.text()
             assert not [n for n in (*PRIVATE_NAMES, PLACE) if n in sent], c.purpose
     prompts = {c.purpose: c.text() for c in claude.calls}
-    assert "one place from Zozo's world" in prompts["story"]
+    assert "one place from Buddy's world" in prompts["story"]
     assert "put its name in comfort_thing" in prompts["coloring_theme"]
 
 

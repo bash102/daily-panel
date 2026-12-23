@@ -1,4 +1,4 @@
-# Deploying Zozo's box
+# Deploying the button box
 
 The box runs on its Raspberry Pi under **pi-ops** (`bash102/pi-ops`), the owner's Pi deployment system. pi-ops' `git-deploy` clones this repo onto the Pi, tracks GitHub `main`, and runs it as one systemd unit. **Only merges to `main` deploy**: a push to `main` reaches the Pi through the GitHub webhook (or pi-ops' 10-minute timer), and `git-deploy` pulls, reinstalls when `pyproject.toml` or `deploy/pi.toml` changed, restarts the unit and checks its health. Branches never run on the box.
 
@@ -183,7 +183,7 @@ From a tailnet device, open `https://raspberryfly.tailaba449.ts.net:8792/setup?t
 
 **Content bootstrap.** Once both AI keys are in the env file, the supervisor notices that the fixed phrases are missing (about a minute after start) and runs `python -m zozobox.content bootstrap` by itself: the phrases, the evergreen fallbacks and the soundboard starter pack. Follow it with `journalctl -u app-zozobox -g bootstrap -f`. It respects the spend cap; if it stops early, the supervisor tries again after 12 hours while phrases are still missing. To run it now instead, see "Run content by hand" under Operating.
 
-**Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (it starts as `Zozo`), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases; this is the first-month approval rule (SPEC 7.1). The nightly run (about 02:30) makes new content each night, and that content also waits for approval during the first month, except the weather, which needs no approval. The first nightly run is at the first 02:30 after the first start.
+**Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (it starts as `Buddy`), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases; this is the first-month approval rule (SPEC 7.1). The nightly run (about 02:30) makes new content each night, and that content also waits for approval during the first month, except the weather, which needs no approval. The first nightly run is at the first 02:30 after the first start.
 
 ### The child's world (optional)
 
@@ -279,10 +279,10 @@ Pulling the plug must be safe (SPEC 1). The data side is: SQLite runs in WAL mod
 Optional hardening, for an SD card you want to protect further: put the data on its own ext4 partition, mounted at the data dir. Stop the unit, copy the data across, then mount it with `commit=5`:
 
 ```
-LABEL=zozodata  /home/bash102/.local/share/zozobox  ext4  defaults,noatime,commit=5  0  2
+LABEL=boxdata  /home/bash102/.local/share/zozobox  ext4  defaults,noatime,commit=5  0  2
 ```
 
-(`sudo mkfs.ext4 -L zozodata /dev/mmcblk0p3`; `sudo systemctl stop app-zozobox`; mount it at `/mnt`, `sudo cp -a ~/.local/share/zozobox/. /mnt/`, unmount, `sudo mount ~/.local/share/zozobox`, `sudo chown bash102: ~/.local/share/zozobox`, `chmod 700` it; `sudo systemctl start app-zozobox`.)
+(`sudo mkfs.ext4 -L boxdata /dev/mmcblk0p3`; `sudo systemctl stop app-zozobox`; mount it at `/mnt`, `sudo cp -a ~/.local/share/zozobox/. /mnt/`, unmount, `sudo mount ~/.local/share/zozobox`, `sudo chown bash102: ~/.local/share/zozobox`, `chmod 700` it; `sudo systemctl start app-zozobox`.)
 
 ## Parent shutdown, and a sudo-free alternative
 
@@ -345,7 +345,7 @@ zbox zozobox.content bootstrap        # phrases, evergreen, soundboard pack
 
 ## Changing over to the generic names
 
-This applies once, to a box and worker from before the code stopped naming people. **Merging deploys the Pi, so migrate and deploy the worker before the merge.** The old worker cannot use the renamed D1 tables. The old box works with the old and the new worker, so no message is lost on the way. The box is stopped only to make a safe backup, and it stays stopped until it runs the new code so that the backup is complete. Pick a quiet time.
+This applies once, to a box and worker from before the code stopped naming people. **Merging deploys the Pi, so migrate and deploy the worker before the merge.** The old worker cannot use the renamed D1 tables. **"The new worker" in this section is the one at commit `a158458`, not a later one**: later versions refuse the old box's recordings of the child, ignore its commands to withhold them, and their migrations fail on a database that has only `0001`. The old box works with the old worker and with that one, so no message is lost on the way. The box is stopped only to make a safe backup, and it stays stopped until it runs the new code so that the backup is complete. Pick a quiet time.
 
 1. **On the Pi**, stop the box and back up its data. The SQLite database is only safe to copy while the box is stopped.
    ```bash
@@ -354,8 +354,9 @@ This applies once, to a box and worker from before the code stopped naming peopl
      cp -a ~/.local/share/zozobox "$backup" && echo "backup complete: $backup"
    ```
    **If it does not print `backup complete`, stop here**: the backup is missing or partial (a full SD card, for example). Write down the folder name. Rolling back needs it.
-2. **On the computer you deploy the worker from**, check out the branch of the pull request (not `main`), then:
+2. **On the computer you deploy the worker from**, at the top of the repo:
    ```bash
+   git checkout a158458
    cd cloud/worker
    npm ci
    npm run migrate:remote
@@ -411,7 +412,7 @@ npx wrangler secret delete GRANDMA_PIN
 3. Revert the merge on `main`. Do this after the restore: the revert deploys and starts the box.
 4. On the Pi, run the three commands of step 4 above. The last line must now be the revert: the new code would migrate the restored data again. Then run `sudo systemctl start app-zozobox`.
 
-The new worker stays: the migrations are not undone, and it still accepts the old box's paths and keys. The old box imports the messages the new worker recorded, including those left since the backup.
+The worker from `a158458` stays: the migrations are not undone, and it still accepts the old box's paths and keys. **If a later worker is deployed, deploy `a158458` again before you start the old box** (`git checkout a158458`, then `npm ci` and `npm run deploy` in `cloud/worker`). A later one would refuse the child's recordings and ignore a parent's withhold. The old box imports the messages the new worker recorded, including those left since the backup.
 
 **Restoring the backup undoes what parents did on the dashboard since then**: settings, approvals and withheld or deleted messages. A caller message that was withheld or purged after the backup becomes playable again, so withhold it again. The worker keeps the quiet hours, time zone and review delay it was last sent, because the box does not notice that its own went back. If you changed one of them since the backup, change it to something else on the dashboard, wait a minute, then set it to what you want. Anything else saved on the box after the backup is only in the `~/zozobox-migrated-...` folder.
 

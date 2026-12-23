@@ -208,7 +208,7 @@ class Box:
 
     def add_story(self, n=3, tag="s"):
         media = {f"chunk_{i}": self.media(f"story/{tag}/chunk_{i}.wav") for i in range(n)}
-        return self.add(Kind.STORY, media, {"title": "Zozo and the moon"})
+        return self.add(Kind.STORY, media, {"title": "Buddy and the moon"})
 
     def add_all_content(self):
         self.add_letter()

@@ -125,7 +125,7 @@ MIGRATIONS: list[list[str]] = [
     # v1 -> v2: generic recording slot names.
     [
         "UPDATE recordings SET slot='allowed_callers' WHERE slot='grandma_message'",
-        "UPDATE recordings SET slot='child_user' WHERE slot='zozo_message'",
+        "UPDATE recordings SET slot='child_user' WHERE slot<>'allowed_callers'",
     ],
     # v2 -> v3: who left the message; null on rows from before the caller list.
     ["ALTER TABLE recordings ADD COLUMN caller_id TEXT"],

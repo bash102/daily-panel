@@ -1,8 +1,8 @@
-# Zozo's Button Box — Specification (v1)
+# Button Box: Specification (v1)
 
-> **Name:** Zozo's grandmother is called **Grandma-La**. Everything the box, the phone line, the texts and the dashboard say or show uses that name. Code, file paths, config keys and secrets use role names instead (`messages`, `allowed_callers`, `child_user`, `REPLY_CONTACT_NUMBER`, `CALLER_PIN`; old names still accepted are listed in [docs/SYNC.md](docs/SYNC.md)). "Zozo" is the default of the child's name, which is a setting (section 8).
+> **Name:** The child's grandmother is called **Grandma-La**. Everything the box, the phone line, the texts and the dashboard say or show uses that name. Code, file paths, config keys and secrets use role names instead (`messages`, `allowed_callers`, `child_user`, `REPLY_CONTACT_NUMBER`, `CALLER_PIN`; old names still accepted are listed in [docs/SYNC.md](docs/SYNC.md)). The child's name is a setting that starts as "Buddy" (section 8).
 
-Interactive button box for Zoriaz ("Zozo"), age 2–3, running on a Raspberry Pi 3.
+Interactive button box for a toddler, age 2–3, running on a Raspberry Pi 3.
 Design principle: every interaction is a single press, and the box must survive slapping.
 
 ## 1. Hardware
@@ -71,7 +71,7 @@ Each item is a multi-step audio sequence that ends in a print.
 - Pressing again plays the next clip.
 
 ### 2.4 Story
-- A ~60s story with Zozo as the main character, generated overnight.
+- A ~60s story with the child as the main character, generated overnight.
 - Pressing again skips to the next chunk.
 - Today's story replays as often as he likes.
 - **Content rules:** age appropriate for 2–3, teaches good values, never scary, focused on positive experiences.
@@ -117,7 +117,7 @@ Pulse times: `LedConfig` in `zozobox/config.py`.
 | Story text, letter vocabulary, weather phrasing, mood classification | **Anthropic Claude API**, `claude-opus-5-5` | Python `anthropic` SDK. Adaptive thinking. Mood labels come back through structured output as an enum: happy, mad, sad, neutral, unknown. Enable server-side refusal fallbacks (`fallbacks: "default"`). The nightly job can go through the Message Batches API at half price. |
 | Safety check on text **and images** | **Claude** (`claude-opus-5-5`, vision) | An independent second call that reviews each story and each generated image against the content rules in 2.4 and 7.1. A different vendor from the image generator, so one model's blind spots aren't checked by the same model. |
 | Coloring pages and letter-card drawings | **OpenAI image API** (currently `gpt-image-2`) | Prompted for thick black line art on a white background. The Pi converts the result to 1-bit at the QL-800's 62mm / 300 dpi width with Pillow. Claude can't generate images, so this needs OpenAI. |
-| Text-to-speech (stories, prompts, fixed phrases) | **OpenAI TTS** | Use one fixed warm, gentle voice everywhere so Zozo hears one consistent "box voice". Fixed phrases ("Shh, the box is sleeping", "A message from <name>!") are generated once and cached permanently. Pick the current model and voice when building. |
+| Text-to-speech (stories, prompts, fixed phrases) | **OpenAI TTS** | Use one fixed warm, gentle voice everywhere so the child hears one consistent "box voice". Fixed phrases ("Shh, the box is sleeping", "A message from <name>!") are generated once and cached permanently. Pick the current model and voice when building. |
 | Speech-to-text (mood answers) | **OpenAI transcription** (`gpt-4o-mini-transcribe`, ~$0.003/min) | The transcript goes to Claude for the mood label. Toddler speech will often fail; the `unknown` path in 2.1 covers that. |
 | Archive | **Cloudflare R2** | See 7.3. |
 | Twilio relay, review timer, SMS | **Cloudflare Workers** (with R2) | Handles the Twilio webhooks, the caller list, the 1-hour publish timer and the SMS. Works while the Pi is offline. |
@@ -157,16 +157,16 @@ Total about $10–15/month, under the $30 cap.
 - Anyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." and the call ends. Nothing is recorded. The attempt shows on the dashboard.
 - Until a parent saves a list, and again when the list is emptied, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La.
 - Callers are greeted by name and leave a message of up to 120s.
-- One listed caller, or nobody, is the **reply contact**. Only they get the menu (press 1 to hear Zozo's latest published message, press 2 to record a new one) and the text when a message is published. With nobody chosen, messages are still published but nobody is texted, then or later.
+- One listed caller, or nobody, is the **reply contact**. Only they get the menu (press 1 to hear the child's latest published message, press 2 to record a new one) and the text when a message is published. With nobody chosen, messages are still published but nobody is texted, then or later.
 - **No PIN by default.** With the worker's `REQUIRE_PIN` on, listed callers must also enter a 4-digit PIN; after 3 wrong tries the line hangs up, locks that number out and texts the parents. The PIN code stays until the owner signs off the testing cycle (docs/BRINGUP.md, step 9).
 - Accepted risk: caller ID can be faked. Parents see every message on the dashboard and can withhold it.
 - Names and numbers are stored on the box and in the family's own Cloudflare account. Names also go to Twilio (greetings) and OpenAI (voice), and numbers to Twilio. docs/DEPLOY.md, "Phone line", has the full list.
 - The Pi syncs with the cloud in both directions. Twilio's copies are deleted once they are confirmed archived.
 
 ### 7.3 Archive (cloud is the primary copy)
-- A permanent record of every story, caller's message, Zozo recording, mood entry and log event, plus a copy of every print (the rendered image).
+- A permanent record of every story, caller's message, recording by the child, mood entry and log event, plus a copy of every print (the rendered image).
 - **Cloudflare R2** (the owner's existing account) is the source of truth. The Pi caches recent items and queues uploads while offline.
-- Audio is stored as **WAV in v1** (decided at M10). Twilio's `<Play>` cannot play Opus, and Zozo's messages must stay playable on the phone line straight from the archive (the Worker cannot transcode). At this volume (short voice clips) the R2 free tier covers years of storage. The index keeps metadata. Revisit only if storage grows well beyond that.
+- Audio is stored as **WAV in v1** (decided at M10). Twilio's `<Play>` cannot play Opus, and the child's messages must stay playable on the phone line straight from the archive (the Worker cannot transcode). At this volume (short voice clips) the R2 free tier covers years of storage. The index keeps metadata. Revisit only if storage grows well beyond that.
 - Deleting or overwriting only stops publishing. The archive keeps the item with flags and timestamps, including callers' messages he never heard. **Purge permanently** is a separate action that needs confirmation.
 
 ### 7.4 Offline behavior
@@ -187,7 +187,7 @@ Total about $10–15/month, under the $30 cap.
   - Ask the box to record a message, and see what became of the request.
   - Approve generated content (first month).
 - Settings:
-  - The child's name (default "Zozo"; 1 to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it.
+  - The child's name (default "Buddy"; 1 to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it.
   - Phone line: who can call, and who hears the child's messages (7.2). It also shows recent unknown callers.
   - Quiet hours.
   - Weather location.

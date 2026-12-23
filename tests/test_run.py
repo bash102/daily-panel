@@ -27,7 +27,7 @@ from zozobox.run import Settings, Spec, Supervisor, last_scheduled, nightly_due
 NY = ZoneInfo("America/New_York")
 REPO = Path(__file__).resolve().parents[1]
 KEYS = {"ANTHROPIC_API_KEY": "sk-ant-x", "OPENAI_API_KEY": "sk-x",
-        "ZOZOBOX_CLOUD_URL": "https://zozo.example.net", "ZOZOBOX_BOX_TOKEN": "t0ken"}
+        "ZOZOBOX_CLOUD_URL": "https://box.example.net", "ZOZOBOX_BOX_TOKEN": "t0ken"}
 PY = sys.executable
 
 
@@ -241,14 +241,14 @@ def test_missing_secrets_skip_jobs_and_sync_but_not_engine_or_dashboard(tmp_path
 
 
 def test_cloud_secrets_alone_still_run_sync(tmp_path):
-    env = {"ZOZOBOX_CLOUD_URL": "https://zozo.example.net", "ZOZOBOX_BOX_TOKEN": "abc"}
+    env = {"ZOZOBOX_CLOUD_URL": "https://box.example.net", "ZOZOBOX_BOX_TOKEN": "abc"}
     h = Harness(tmp_path, env=env)
     h.sup.start()
     assert "sync" in h.sup.services and "mood" in h.sup.skipped
 
 
 def test_plain_http_cloud_url_is_refused(tmp_path):
-    h = Harness(tmp_path, env={**KEYS, "ZOZOBOX_CLOUD_URL": "http://zozo.example.net"})
+    h = Harness(tmp_path, env={**KEYS, "ZOZOBOX_CLOUD_URL": "http://box.example.net"})
     assert "sync" in h.sup.skipped and "https" in h.sup.skipped["sync"]
 
 

@@ -30,8 +30,8 @@ class Slot(str, Enum):
 
     @classmethod
     def _missing_(cls, value):
-        # Old names, still in event-log payloads.
-        return {"zozo_message": cls.CHILD_USER, "grandma_message": cls.ALLOWED_CALLERS}.get(value)
+        # Old name, still in event-log payloads.
+        return cls.ALLOWED_CALLERS if value == "grandma_message" else None
 
 
 class RecStatus(str, Enum):

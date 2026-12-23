@@ -279,7 +279,7 @@ def create_app(
         tojson_pretty=lambda v: json.dumps(v, indent=2, ensure_ascii=False, default=str),
     )
 
-    app = FastAPI(title="Zozo box dashboard", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Button box dashboard", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store = store
     app.state.printer = printer
     app.state.passwords = pw

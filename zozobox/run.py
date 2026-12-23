@@ -956,7 +956,7 @@ class Supervisor:
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m zozobox.run",
-                                 description="Zozo box supervisor (the pi-ops unit)")
+                                 description="Button box supervisor (the pi-ops unit)")
     ap.add_argument("--plan", action="store_true", help="print what would run, then exit")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)

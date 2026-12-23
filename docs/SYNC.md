@@ -35,21 +35,17 @@ A valid key:
 |---|---|---|
 | `recordings/child_user/`, `prints/`, `mood/`, `content/`, `phrases/`, `events/`, `logs/`, `control/` | yes | yes |
 | `recordings/allowed_callers/` | **no** (the worker writes these) | yes |
-| `recordings/zozo/` (old, see below) | yes | yes |
 | `recordings/grandma/` (old, see below) | **no** | yes |
 
 In the URL path the key is percent-encoded segment by segment (slashes kept), and the worker decodes it. An encoded `..` is still rejected.
 
 ## Old names
 
-The box and the worker used to name these after people. Nothing already stored is moved, and the old box may still have uploads queued, so the old names keep working:
+The box and the worker used to name these after people. Nothing already stored is moved, so these old names keep working:
 
 | Old | New | Still accepted |
 |---|---|---|
-| `recordings/zozo/` | `recordings/child_user/` | read, written and announced in a "new" command |
 | `recordings/grandma/` | `recordings/allowed_callers/` | read only; the box still imports these keys. When nothing is stored under the old key, the worker serves the same key under the new prefix |
-| `control/zozo/<rec_id>.json`, `<rec_id>-withhold.json` | `control/child_user/...` | applied by the worker; a queued withhold is still sent first and shown as pending |
-| `GET /api/zozo/messages` | `GET /api/child_user/messages` | same response |
 | `GET /api/grandma/messages` | `GET /api/allowed_callers/messages` | same rows, but keys under the new prefix are returned with the old one |
 | `grandma_since`, `grandma_imported`, `grandma_skipped`, `grandma_failures` in `sync_state.json` | `caller_*` | read; the new names win |
 | worker secrets `GRANDMA_NUMBER`, `GRANDMA_PIN` | `REPLY_CONTACT_NUMBER`, `CALLER_PIN` | used when the new one is unset |
@@ -108,12 +104,12 @@ Calls that were turned away because the number is not listed. `since` (inclusive
 
 | Key | Body | Effect |
 |---|---|---|
-| `control/config.json` | `{"quiet_hours": {"start": "HH:MM", "end": "HH:MM"}, "timezone": "<IANA>", "review_delay_s": <int 0..604800>, "child_name": "<name>", "phone_line": {"callers": [{"id", "name", "number"}], "reply_contact": "<id>" or null}}` | Replaces the worker's config. `child_name` and `phone_line` are optional (see below). Defaults until the first push: 19:00–07:00, `America/New_York`, 3600, `Zozo`. |
-| `control/child_user/<rec_id>.json` | `{"action": "new", "rec_id", "media_key", "recorded_at", "duration_s"}` | Registers a pending message from the child. `rec_id` must match the key and be `[A-Za-z0-9_]{1,100}` (the store uses uuid hex). `media_key` must be under `recordings/child_user/` (or the old `recordings/zozo/`). `duration_s` is a number or null. |
+| `control/config.json` | `{"quiet_hours": {"start": "HH:MM", "end": "HH:MM"}, "timezone": "<IANA>", "review_delay_s": <int 0..604800>, "child_name": "<name>", "phone_line": {"callers": [{"id", "name", "number"}], "reply_contact": "<id>" or null}}` | Replaces the worker's config. `child_name` and `phone_line` are optional (see below). Defaults until the first push: 19:00–07:00, `America/New_York`, 3600, `Buddy`. |
+| `control/child_user/<rec_id>.json` | `{"action": "new", "rec_id", "media_key", "recorded_at", "duration_s"}` | Registers a pending message from the child. `rec_id` must match the key and be `[A-Za-z0-9_]{1,100}` (the store uses uuid hex). `media_key` must be under `recordings/child_user/`. `duration_s` is a number or null. |
 | `control/child_user/<rec_id>-withhold.json` | `{"action": "withhold", "rec_id"}` | Never publish it. If it is already published, unpublish it. Final. |
 | any other `control/...` | any JSON | Stored, not applied (`applied: false`). |
 
-`child_name` is what the phone line and the text call the child. When it is absent (a box from before the setting) the name is `Zozo`. When present it must be a string of 1 to 30 characters after trimming, with no control characters or line breaks, or the whole config is refused with a 422. The Pi also normalizes it to Unicode NFC and collapses runs of spaces before saving it.
+`child_name` is what the phone line and the text call the child. When it is absent (a box from before the setting) the name is `Buddy`. When present it must be a string of 1 to 30 characters after trimming, with no control characters or line breaks, or the whole config is refused with a 422. The Pi also normalizes it to Unicode NFC and collapses runs of spaces before saving it.
 
 `phone_line` is who may call and who hears the child's messages:
 - At most 20 `callers`. An `id` is `[A-Za-z0-9_]{1,64}` and never `default`. A `name` follows the rules of `child_name`. A `number` is E.164 (`+` and 7 to 15 digits) and not one of the numbers Twilio reports for hidden callers. Ids and numbers are unique.
