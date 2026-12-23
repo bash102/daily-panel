@@ -124,7 +124,8 @@ def test_number_callers_dial_is_kept_for_the_dashboard(client, cloud, clock):
     rep = client.run_once()
     assert rep.ok and not rep.config_queued
     del cloud.config["phone_number"]
-    client.run_once()
+    clock.advance(hours=1)
+    assert client.run_once().ok
     assert load_status(client.store.data_dir).phone_number == "+15555550123"
 
 
