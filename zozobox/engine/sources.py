@@ -66,6 +66,16 @@ _BASE_PHRASES: tuple[str, ...] = (
     "praise_great_job",
     "praise_well_done",
     "praise_you_did_it",
+    "animal_cow",
+    "animal_duck",
+    "animal_sheep",
+    "animal_puppy",
+    "animal_kitty",
+    "animal_pig",
+    "animal_horse",
+    "animal_owl",
+    "animal_frog",
+    "animal_lion",
 )
 PHRASES: tuple[str, ...] = tuple(v for p in _BASE_PHRASES for v in phrase_variants(p))
 
