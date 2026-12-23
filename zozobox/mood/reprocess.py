@@ -16,7 +16,8 @@ row in one run look like a global problem and stop the run as "offline".
 
 The worker answers 500 both when Whisper is down and when it can't handle one
 clip. Such a take is skipped and stays pending, but the failure is not counted
-towards MAX_ATTEMPTS, so an outage never turns takes into "unknown".
+towards MAX_ATTEMPTS, so an outage never turns takes into "unknown". Three clips in a row that always
+fail this way would hold up the takes after them.
 """
 
 from __future__ import annotations

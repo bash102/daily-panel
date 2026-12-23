@@ -213,7 +213,7 @@ def test_poisoned_first_take_does_not_block_queue(store, clock, kind, reason):
     bad = pending(store, clock, "bad1")
     good = [pending(store, clock, n) for n in ("a", "b")]
     clf = CloudMoodClassifier(
-        PoisonTranscriber(ServiceUnavailable("cloudflare", kind, "BadRequestError")), FakeLabeler())
+        PoisonTranscriber(ServiceUnavailable("cloudflare", kind, "HTTP 413")), FakeLabeler())
     rep = reprocess_pending(store, clf)
     assert rep.as_dict() | {"recorded_ids": None} == {
         "pending": 3, "recognized": 2, "unknown": 0, "failed": 1, "gave_up": 0,

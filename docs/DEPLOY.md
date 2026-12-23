@@ -103,7 +103,7 @@ Edit the env file as the service user: `nano ~/.config/zozobox/env`. Keep it mod
 | `ANTHROPIC_API_KEY` | Anthropic Console. Create a **separate key** in a "zozobox" workspace and set a workspace spend limit (SPEC 7.0). |
 | `OPENROUTER_API_KEY` | OpenRouter, for the drawings. Add credit, then create a key with a credit limit. In its [privacy settings](https://openrouter.ai/settings/privacy), enforce zero data retention and choose **ZDR only**. |
 | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Azure. In the Azure portal, create a Foundry resource on the Standard (S0) tier in **East US** (`eastus`), East US 2 or West US 2, which have the HD voices. The resource's page shows its key. |
-| `ZOZOBOX_CLOUD_URL` | The worker's `PUBLIC_BASE_URL` (step 5), an `https://` URL. Sync is not started (and the token is never sent) while this or the token is still `replace-me`, or when the URL is not https. |
+| `ZOZOBOX_CLOUD_URL` | The worker's `PUBLIC_BASE_URL` (step 5), an `https://` URL. Sync and mood jobs are not started (and the token is never sent) while this or the token is still `replace-me`, or when the URL is not https. |
 | `ZOZOBOX_BOX_TOKEN` | The same value as the worker's `BOX_TOKEN` secret. |
 
 You can deploy before the worker exists: leave the cloud values as `replace-me` and fill them in after step 5. Editing the env file does not deploy anything; afterwards run `sudo systemctl restart app-zozobox`.
@@ -553,18 +553,18 @@ Drawings the box already has are kept. To go back, revert the merge on GitHub an
 
 ## Changing over to Cloudflare speech-to-text
 
-This applies once, to a box whose mood answers still go to OpenAI. **Update the worker before the merge.** Merging deploys the Pi, and the new program needs the new worker. The old program works with either.
+This applies once, to a box whose mood answers still go to OpenAI. **Update the worker before the merge.** Merging deploys the Pi, and the new program needs the new worker: until it is updated, mood answers wait and the dashboard shows a configuration error. The old program works with either. On Cloudflare's free plan, answers also wait once the day's free allowance is used up.
 
-1. **Update the worker** from the branch, in `cloud/worker`: `npm install && npm run deploy`.
-2. **Check it from the Pi.** This sends one of the box's own phrases and should print its words:
+1. **Update the worker** on the computer, from the branch, in `cloud/worker`: `npm install && npm run deploy`. It needs no migration and no new secret.
+2. **Check it from the Pi.** This sends one of the box's own phrases and should print its words, as in `{"text": "..."}`:
    ```bash
-   (set -a; . ~/.config/zozobox/env; curl -s -H "Authorization: Bearer $ZOZOBOX_BOX_TOKEN" -H "Content-Type: audio/wav" \
+   (set -a; . ~/.config/zozobox/env; curl -sS -H "Authorization: Bearer $ZOZOBOX_BOX_TOKEN" -H "Content-Type: audio/wav" \
      --data-binary @"$(ls ~/.local/share/zozobox/media/phrases/all_printed_today-*.wav | head -1)" "$ZOZOBOX_CLOUD_URL/api/transcribe")
    ```
-   If it prints an `error`, do not merge.
+   If it prints anything else, or no words, do not merge.
 3. **Merge**, and wait until `git-deploy status daily-panel` shows the new commit as `active`.
-4. **Do the mood check-in once** and look for the answer on the dashboard.
-5. **Remove the OpenAI key**: delete the `OPENAI_API_KEY` line from `~/.config/zozobox/env`, and delete the key in OpenAI's console if nothing else uses it.
+4. **Do the mood check-in once** and look for the answer on the dashboard. If it is missing, go back as described below.
+5. **Remove the OpenAI key**: delete the `OPENAI_API_KEY` line from `~/.config/zozobox/env`, and delete the key in OpenAI's console once you are sure you won't go back.
 
 To go back, revert the merge on GitHub and put the key back. The new worker can stay. This works only until OpenAI shuts down its transcription models on February 26, 2027.
 
