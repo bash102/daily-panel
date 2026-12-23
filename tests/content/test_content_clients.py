@@ -212,9 +212,9 @@ def test_openai_errors_are_mapped():
 
 
 def test_config_from_env():
-    c = ContentConfig.from_env({"ZOZOBOX_IMAGE_MODEL": "img-x", "ZOZOBOX_TTS_VOICE": "nova",
+    c = ContentConfig.from_env({"ZOZOBOX_IMAGE_MODEL": "img-x", "ZOZOBOX_TTS_VOICE": "voice-x",
                                 "ZOZOBOX_CONTENT_JOB_TIMEOUT_S": "60", "OTHER": "1"})
-    assert c.image_model == "img-x" and c.voice == "nova" and c.job_timeout_s == 60
+    assert c.image_model == "img-x" and c.voice == "voice-x" and c.job_timeout_s == 60
     assert c.claude_model == "claude-opus-5-5"
     assert ContentConfig.from_env({"ZOZOBOX_CONTENT_JOB_TIMEOUT_S": "x"}).job_timeout_s == 900
 

@@ -109,7 +109,8 @@ from .paths import CONFIG_ENV, DATA_DIR_ENV, config_path_from_env, data_dir_from
 log = logging.getLogger("zozobox.run")
 
 STATE_FILE = "supervisor-state.json"
-AI_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION")
+AI_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+CONTENT_KEYS = (*AI_KEYS, "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION")
 CONTENT_JOBS = ("nightly", "bootstrap")
 HEAVY_JOBS = ("nightly", "bootstrap", "mood")  # never two at once; memory-limited
 SYNC_CONFIG_EXIT = 3  # zozobox.sync.__main__.EXIT_CONFIG
@@ -252,9 +253,9 @@ def _secret_problem(env: Mapping[str, str], name: str) -> str | None:
     return None
 
 
-def ai_problem(env: Mapping[str, str]) -> str | None:
-    """Why the content/mood jobs cannot run (None = keys present)."""
-    problems = [p for p in (_secret_problem(env, k) for k in AI_KEYS) if p]
+def ai_problem(env: Mapping[str, str], names: Sequence[str] = AI_KEYS) -> str | None:
+    """Why jobs that need the keys `names` cannot run (None = keys present)."""
+    problems = [p for p in (_secret_problem(env, k) for k in names) if p]
     return "; ".join(problems) or None
 
 
@@ -481,7 +482,6 @@ class Supervisor:
         self._held_logged: set[str] = set()
         self.ionice = shutil.which("ionice") if settings.job_ionice else None
 
-        self.ai_problem = ai_problem(self.base_env)
         self.cloud_problem = cloud_problem(self.base_env)
         all_specs = dict(specs) if specs is not None else default_specs(settings)
         self.skipped: dict[str, str] = {}
@@ -490,10 +490,11 @@ class Supervisor:
             del all_specs["sync"]
         self.services = {n: Service(sp) for n, sp in all_specs.items()}
         self.job_argv = dict(jobs) if jobs is not None else default_jobs(settings)
-        if self.ai_problem:
-            for n in ("nightly", "bootstrap", "content-status", "mood"):
-                if n in self.job_argv:
-                    self.skipped.setdefault(n, self.ai_problem)
+        for n, names in (("nightly", CONTENT_KEYS), ("bootstrap", CONTENT_KEYS),
+                         ("content-status", CONTENT_KEYS), ("mood", AI_KEYS)):
+            problem = ai_problem(self.base_env, names)
+            if problem and n in self.job_argv:
+                self.skipped.setdefault(n, problem)
         self.jobs: dict[str, Job] = {}
 
         self.state: dict[str, str] = {}

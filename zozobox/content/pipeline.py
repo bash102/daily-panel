@@ -57,7 +57,7 @@ from ..config import LETTER_CARD_WORDS
 from ..phone_line import caller_phrases, effective
 from . import evergreen as eg
 from . import prompts as P
-from .azure_speech import DEFAULT_VOICE, DEFAULT_VOICE_STYLE, AzureSpeechMedia
+from .azure_speech import DEFAULT_VOICE, AzureSpeechMedia
 from .claude import AnthropicClaude, ClaudeAPI, ClaudeError, DEFAULT_CLAUDE_MODEL, image_block
 from .openai_media import (
     DEFAULT_IMAGE_MODEL, DEFAULT_STT_MODEL, MediaAPI, MediaError,
@@ -86,7 +86,6 @@ class ContentConfig:
     image_model: str = DEFAULT_IMAGE_MODEL
     stt_model: str = DEFAULT_STT_MODEL
     voice: str = DEFAULT_VOICE
-    voice_style: str = DEFAULT_VOICE_STYLE
     image_quality: str = "medium"
     gen_effort: str = "medium"
     review_effort: str = "low"  # pass/fail classification
@@ -150,7 +149,7 @@ class Clients:
                                    max_retries=c.api_max_retries),
             media=AzureSpeechMedia(
                 image_model=c.image_model, stt_model=c.stt_model,
-                voice=c.voice, voice_style=c.voice_style,
+                voice=c.voice,
                 image_quality=c.image_quality, timeout_s=c.api_timeout_s,
                 max_retries=c.api_max_retries,
             ),

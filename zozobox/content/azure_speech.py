@@ -27,20 +27,18 @@ DEFAULT_VOICE_STYLE = "happy"
 class AzureSpeechMedia(OpenAIMedia):
     """Azure for speech; pictures and transcription stay with OpenAI."""
 
-    def __init__(self, *, voice: str = DEFAULT_VOICE, voice_style: str = DEFAULT_VOICE_STYLE,
-                 **openai_kw: Any):
+    def __init__(self, *, voice: str = DEFAULT_VOICE, **openai_kw: Any):
         super().__init__(**openai_kw)
         self.voice = voice
-        self.voice_style = voice_style
 
     def tts(self, text: str, style: str | None = None) -> MediaResult:
-        """`style` (an Azure HD style name) overrides the voice style for this line."""
+        """`style` (an Azure HD style name) overrides DEFAULT_VOICE_STYLE for this line."""
         key = os.environ.get("AZURE_SPEECH_KEY", "")
         region = os.environ.get("AZURE_SPEECH_REGION", "")
         if not key or not re.fullmatch(r"[a-z0-9]+", region):
             raise MediaError("tts: AZURE_SPEECH_KEY or AZURE_SPEECH_REGION is missing or invalid",
                              retryable=False)
-        spoken = (f"<mstts:express-as style={quoteattr(style or self.voice_style)}>"
+        spoken = (f"<mstts:express-as style={quoteattr(style or DEFAULT_VOICE_STYLE)}>"
                   f"{escape(text)}</mstts:express-as>")
         ssml = ('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
                 'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="en-US">'

@@ -241,6 +241,14 @@ def test_missing_secrets_skip_jobs_and_sync_but_not_engine_or_dashboard(tmp_path
     assert sorted(p.name for p in h.spawned) == ["dashboard", "engine"] and not h.sup.jobs
 
 
+def test_missing_speech_keys_skip_content_but_not_mood(tmp_path):
+    env = {k: v for k, v in KEYS.items() if not k.startswith("AZURE_")}
+    h = Harness(tmp_path, env=env)
+    h.sup.start()
+    assert set(h.sup.skipped) == {"nightly", "bootstrap", "content-status"}
+    assert "AZURE_SPEECH_KEY is not set" in h.sup.skipped["nightly"]
+
+
 def test_cloud_secrets_alone_still_run_sync(tmp_path):
     env = {"ZOZOBOX_CLOUD_URL": "https://box.example.net", "ZOZOBOX_BOX_TOKEN": "abc"}
     h = Harness(tmp_path, env=env)
