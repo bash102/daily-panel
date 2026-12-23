@@ -137,6 +137,20 @@ def test_home_plays_same_named_clips_and_bundled_phrases(dash, client):
         b"soundboard/b/cow.wav", b"assets/phrases/animal_cow.wav"]
 
 
+def test_home_lists_sounds_when_the_phrase_folder_cannot_be_read(dash, client):
+    root = dash.store.data_dir
+    (root / "soundboard").mkdir()
+    (root / "soundboard" / "cow.wav").write_bytes(b"RIFF")
+    phrases = root / "assets" / "phrases"
+    phrases.mkdir(parents=True)
+    phrases.chmod(0)
+    try:
+        urls = re.findall(r'src="(/sound/[^"]+)"', client.get("/").text)
+        assert [client.get(u).status_code for u in urls] == [200]
+    finally:
+        phrases.chmod(0o755)
+
+
 def test_home_survives_a_file_name_that_is_not_utf8(client, monkeypatch):
     from pathlib import Path
 

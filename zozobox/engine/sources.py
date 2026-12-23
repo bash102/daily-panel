@@ -98,8 +98,12 @@ class DirPhraseBook:
     def path_for(self, name: str) -> Path | None:
         for ext in self.exts:
             p = self.directory / f"{name}{ext}"
-            if p.is_file():
-                return p
+            try:
+                if p.is_file():
+                    return p
+            except OSError as e:
+                log.warning("phrase folder %s: %s", self.directory, e)
+                return None
         return None
 
 
