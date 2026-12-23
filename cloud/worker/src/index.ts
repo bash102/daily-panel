@@ -4,6 +4,7 @@ import { handleRequest } from "./app";
 import { runCron } from "./cron";
 import { DEFAULT_VOICE, makeDeps, parseNumberList, type Deps } from "./deps";
 import type { Env } from "./env";
+import { transcribe } from "./transcribe";
 import type { ObjectStore, SqlDb } from "./types";
 
 export function depsFromEnv(env: Env): Deps {
@@ -11,6 +12,7 @@ export function depsFromEnv(env: Env): Deps {
   return makeDeps({
     db: env.DB as unknown as SqlDb,
     archive: env.ARCHIVE as unknown as ObjectStore,
+    transcribe: (wav) => transcribe(env.AI, wav),
     twilioAccountSid: env.TWILIO_ACCOUNT_SID,
     settings: {
       publicBaseUrl: env.PUBLIC_BASE_URL ?? "",

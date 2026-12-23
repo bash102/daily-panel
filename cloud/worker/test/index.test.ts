@@ -31,6 +31,21 @@ describe("worker entry", () => {
     expect(depsFromEnv(env({ TWILIO_VOICE: "alice" })).settings.voice).toBe("alice");
   });
 
+  it("sends the clip to Whisper with the speech filter on", async () => {
+    const wav = new Uint8Array(20000).map((_, i) => i % 256);
+    const runs: [string, Record<string, unknown>][] = [];
+    let reply: unknown = { text: " Mad. " };
+    const AI = { run: async (m: string, i: Record<string, unknown>) => (runs.push([m, i]), reply) };
+    const d = depsFromEnv(env({ AI }));
+    expect(await d.transcribe(wav)).toBe("Mad.");
+    const [model, input] = runs[0]!;
+    expect(model).toBe("@cf/openai/whisper-large-v3-turbo");
+    expect(input).toMatchObject({ language: "en", vad_filter: true });
+    expect(Uint8Array.from(atob(input.audio as string), (c) => c.charCodeAt(0))).toEqual(wav);
+    reply = {};
+    await expect(d.transcribe(wav)).rejects.toThrow("no text");
+  });
+
   it("REQUIRE_PIN is on only when exactly \"true\"", () => {
     expect(depsFromEnv(env({ REQUIRE_PIN: "true" })).settings.requirePin).toBe(true);
     for (const off of ["1", "false", "TRUE", "", undefined]) {

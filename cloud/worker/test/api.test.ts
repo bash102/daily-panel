@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_CLIP_BYTES } from "../src/api";
 import { handleRequest } from "../src/app";
 import { canGet, canPut, isSafeKey, parseControlKey } from "../src/keys";
 import { makeWorld, type World } from "./fakes";
@@ -22,10 +23,11 @@ describe("auth", () => {
       ["GET", "/api/phone/rejected"],
       ["GET", "/api/objects/prints/a.png"],
       ["PUT", "/api/objects/prints/a.png"],
+      ["POST", "/api/transcribe"],
     ] as const) {
-      expect((await call(apiRequest(m, p, m === "PUT" ? "x" : undefined, { token: null }))).status).toBe(401);
-      expect((await call(apiRequest(m, p, m === "PUT" ? "x" : undefined, { token: "wrong" }))).status).toBe(401);
-      expect((await call(apiRequest(m, p, m === "PUT" ? "x" : undefined, { token: "test-box-token-x" }))).status).toBe(401);
+      expect((await call(apiRequest(m, p, m === "GET" ? undefined : "x", { token: null }))).status).toBe(401);
+      expect((await call(apiRequest(m, p, m === "GET" ? undefined : "x", { token: "wrong" }))).status).toBe(401);
+      expect((await call(apiRequest(m, p, m === "GET" ? undefined : "x", { token: "test-box-token-x" }))).status).toBe(401);
     }
     const ok = await call(apiRequest("GET", "/api/health"));
     expect(ok.status).toBe(200);
@@ -385,5 +387,32 @@ describe("old names from a box that has not upgraded", () => {
     const path = "/api/objects/recordings/grandma/x/RE9.wav";
     expect((await call(apiRequest("GET", path))).status).toBe(404);
     expect((await call(apiRequest("PUT", path, "x"))).status).toBe(400);
+  });
+});
+
+describe("speech-to-text", () => {
+  const post = (body: BodyInit) => call(apiRequest("POST", "/api/transcribe", body, { contentType: "audio/wav" }));
+
+  it("answers with the words and stores nothing", async () => {
+    const put = vi.spyOn(w.r2, "put");
+    const r = await post("RIFFclip");
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ text: "I'm happy." });
+    expect(w.clips.map((c) => new TextDecoder().decode(c))).toEqual(["RIFFclip"]);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty or oversized clip without running the model", async () => {
+    expect((await post("")).status).toBe(400);
+    expect((await post(new Uint8Array(MAX_CLIP_BYTES + 1))).status).toBe(413);
+    expect(w.clips).toEqual([]);
+  });
+
+  it("answers 500 when the model fails, and 405 to a GET-only method", async () => {
+    w.deps.transcribe = async () => {
+      throw new Error("out of capacity");
+    };
+    expect((await post("RIFFclip")).status).toBe(500);
+    expect((await call(apiRequest("PUT", "/api/transcribe", "x"))).status).toBe(405);
   });
 });

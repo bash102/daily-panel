@@ -24,6 +24,10 @@ database_name = "zozobox"
 database_id = "ca2e9958-aec2-49c4-b514-5689551e30bb"
 migrations_dir = "migrations"
 
+# Workers AI, for the speech-to-text of mood answers.
+[ai]
+binding = "AI"
+
 [triggers]
 crons = ["*/5 * * * *"]
 

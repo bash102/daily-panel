@@ -1,8 +1,8 @@
 """CLI: python -m zozobox.mood reprocess [--data-dir DIR] [--limit N] [--dry-run]
 
 Recognizes mood takes that were recorded while offline. The data dir comes
-from --data-dir or ZOZOBOX_DATA_DIR. API keys come from OPENAI_API_KEY and
-ANTHROPIC_API_KEY. Exit code: 0 done, 1 bad usage/store error, 2 stopped
+from --data-dir or ZOZOBOX_DATA_DIR. It needs ANTHROPIC_API_KEY,
+ZOZOBOX_CLOUD_URL and ZOZOBOX_BOX_TOKEN. Exit code: 0 done, 1 bad usage/store error, 2 stopped
 early (offline or spend cap) with takes left pending.
 """
 
@@ -44,7 +44,7 @@ def main(
         print(f"error: pass --data-dir or set {DATA_DIR_ENV}", file=sys.stderr)
         return 1
 
-    from .classifier import OpenAIClaudeMoodClassifier
+    from .classifier import CloudMoodClassifier
     from .reprocess import PURPOSE, reprocess_pending
 
     if make_store is None:
@@ -52,7 +52,7 @@ def main(
         make_store = Store
     if make_classifier is None:
         def make_classifier(store):
-            return OpenAIClaudeMoodClassifier.from_store(
+            return CloudMoodClassifier.from_store(
                 store, stt_timeout_s=30.0, claude_timeout_s=60.0,
                 purpose_suffix="_offline", deadline_s=None,
             )

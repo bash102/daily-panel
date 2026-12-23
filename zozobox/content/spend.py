@@ -6,7 +6,7 @@ After every paid API call the pipeline logs a store event of type `spend`:
 
 `usd` is OpenRouter's reported cost, or an estimate from the call's usage and the
 price table below (verify the prices at build time; providers change them). The
-mood job logs its own calls the same way, OpenAI's included. Before each paid call the
+mood job logs its own calls the same way. Before each paid call the
 month-to-date sum of `usd` is compared with `settings.spend_cap_usd`; at or
 over the cap the call is refused and one `spend_cap_reached` event is logged
 per run.

@@ -3,7 +3,7 @@
 import { PinGuard, type PinOptions } from "./pin";
 import { Repo } from "./repo";
 import { TwilioRest, type TwilioApi } from "./twilioApi";
-import type { Clock, FetchFn, Logger, ObjectStore, SqlDb } from "./types";
+import type { Clock, FetchFn, Logger, ObjectStore, SqlDb, Transcribe } from "./types";
 
 export interface Settings {
   publicBaseUrl: string;
@@ -26,6 +26,7 @@ export interface Deps {
   archive: ObjectStore;
   twilio: TwilioApi;
   pin: PinGuard;
+  transcribe: Transcribe;
   now: Clock;
   log: Logger;
   settings: Settings;
@@ -41,6 +42,7 @@ export const DEFAULT_VOICE = "Polly.Joanna";
 export interface DepsInput {
   db: SqlDb;
   archive: ObjectStore;
+  transcribe: Transcribe;
   settings: Settings;
   twilioAccountSid: string;
   now?: Clock;
@@ -69,5 +71,5 @@ export function makeDeps(i: DepsInput): Deps {
   const pin = new PinGuard(repo, i.settings.callerPin, notifyParent, now, i.settings.pin, log, [
     i.settings.replyContactNumber,
   ]);
-  return { repo, archive: i.archive, twilio, pin, now, log, settings: i.settings };
+  return { repo, archive: i.archive, twilio, pin, transcribe: i.transcribe, now, log, settings: i.settings };
 }

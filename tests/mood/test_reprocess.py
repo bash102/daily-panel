@@ -5,7 +5,7 @@ import pytest
 
 from zozobox.engine import FakeMoodClassifier, MoodResult
 from zozobox.mood import (
-    SPEND_CAP_REACHED, FakeLabeler, FakeTranscriber, OpenAIClaudeMoodClassifier,
+    SPEND_CAP_REACHED, FakeLabeler, FakeTranscriber, CloudMoodClassifier,
     SpendItem, SpendLedger, reprocess_pending, unmatched_pending,
 )
 from zozobox.mood.__main__ import main
@@ -95,7 +95,7 @@ def test_reuses_pending_transcript(store, clock):
     pending(store, clock, "a", transcript="doggy maybe")
     t = FakeTranscriber(["should not be used"])
     lab = FakeLabeler(["sad"])
-    clf = OpenAIClaudeMoodClassifier(t, lab)
+    clf = CloudMoodClassifier(t, lab)
     reprocess_pending(store, clf)
     assert t.calls == [] and lab.calls == ["doggy maybe"]
     assert store.events.moods()[0].payload["label"] == "sad"
@@ -117,7 +117,7 @@ def test_dry_run(store, clock):
 def test_spend_cap_stops(store, clock):
     pending(store, clock, "a")
     store.settings.spend_cap_usd = 1.0
-    SpendLedger(store).record(SpendItem("openai", "m", 2.0, 1, 1), "nightly")
+    SpendLedger(store).record(SpendItem("cloudflare", "m", 2.0, 1, 1), "nightly")
     clf = FakeMoodClassifier(default=MoodResult("sad", "sad"))
     rep = reprocess_pending(store, clf)
     assert rep.stopped == "spend_cap" and clf.calls == []
@@ -126,7 +126,7 @@ def test_spend_cap_stops(store, clock):
 
 def test_cap_from_last_month_does_not_block(store, clock):
     store.settings.spend_cap_usd = 1.0
-    SpendLedger(store).record(SpendItem("openai", "m", 2.0, 1, 1), "nightly")
+    SpendLedger(store).record(SpendItem("cloudflare", "m", 2.0, 1, 1), "nightly")
     clock.advance(days=31)
     pending(store, clock, "a")
     rep = reprocess_pending(store, FakeMoodClassifier(default=MoodResult("sad", "sad")))
@@ -212,8 +212,8 @@ class PoisonTranscriber(FakeTranscriber):
 def test_poisoned_first_take_does_not_block_queue(store, clock, kind, reason):
     bad = pending(store, clock, "bad1")
     good = [pending(store, clock, n) for n in ("a", "b")]
-    clf = OpenAIClaudeMoodClassifier(
-        PoisonTranscriber(ServiceUnavailable("openai", kind, "BadRequestError")), FakeLabeler())
+    clf = CloudMoodClassifier(
+        PoisonTranscriber(ServiceUnavailable("cloudflare", kind, "BadRequestError")), FakeLabeler())
     rep = reprocess_pending(store, clf)
     assert rep.as_dict() | {"recorded_ids": None} == {
         "pending": 3, "recognized": 2, "unknown": 0, "failed": 1, "gave_up": 0,
@@ -233,7 +233,7 @@ def test_poisoned_first_take_does_not_block_queue(store, clock, kind, reason):
     fails = store.events.query(MOOD_REPROCESS_FAILED, limit=None)
     assert len(fails) == MAX_ATTEMPTS
     assert fails[0].payload == {"pending_id": bad.id, "media": bad.media,
-                                "provider": "openai", "kind": kind}
+                                "provider": "cloudflare", "kind": kind}
     assert fails[0].media is None  # no media reference: nothing to upload/clean
     assert reprocess_pending(store, clf).pending == 0
 
@@ -241,8 +241,8 @@ def test_poisoned_first_take_does_not_block_queue(store, clock, kind, reason):
 def test_transient_error_still_stops_run(store, clock):
     for n in ("bad1", "a"):
         pending(store, clock, n)
-    clf = OpenAIClaudeMoodClassifier(
-        PoisonTranscriber(ServiceUnavailable("openai", "network")), FakeLabeler())
+    clf = CloudMoodClassifier(
+        PoisonTranscriber(ServiceUnavailable("cloudflare", "network")), FakeLabeler())
     rep = reprocess_pending(store, clf)
     assert rep.stopped == "offline" and rep.left_pending == 2 and rep.failed == 0
     assert store.events.query(MOOD_REPROCESS_FAILED, limit=None) == []
@@ -251,7 +251,7 @@ def test_transient_error_still_stops_run(store, clock):
 def test_claude_bad_request_is_global_not_per_take(store, clock):
     pending(store, clock, "a")
     pending(store, clock, "b")
-    clf = OpenAIClaudeMoodClassifier(
+    clf = CloudMoodClassifier(
         FakeTranscriber(default="doggy"),
         FakeLabeler([ServiceUnavailable("anthropic", "bad_request")]))
     rep = reprocess_pending(store, clf)
@@ -261,8 +261,8 @@ def test_claude_bad_request_is_global_not_per_take(store, clock):
 def test_many_failures_in_a_row_stop_the_run(store, clock):
     for n in ("bad1", "bad2", "bad3", "bad4", "a"):
         pending(store, clock, n)
-    clf = OpenAIClaudeMoodClassifier(
-        PoisonTranscriber(ServiceUnavailable("openai", "bad_request")), FakeLabeler())
+    clf = CloudMoodClassifier(
+        PoisonTranscriber(ServiceUnavailable("cloudflare", "bad_request")), FakeLabeler())
     rep = reprocess_pending(store, clf)
     assert rep.stopped == "offline" and rep.failed == 3 and rep.left_pending == 5
     # each run makes progress on the attempt counters; eventually all resolve
@@ -278,7 +278,7 @@ def test_truncated_claude_answer_stays_pending_then_retried(store, clock):
     p = pending(store, clock, "a", transcript="doggy")
     lab = FakeLabeler([ServiceUnavailable("anthropic", "truncated", "stop_reason=max_tokens"),
                        "sad"])
-    clf = OpenAIClaudeMoodClassifier(FakeTranscriber(), lab)
+    clf = CloudMoodClassifier(FakeTranscriber(), lab)
     rep = reprocess_pending(store, clf)
     assert rep.failed == 1 and rep.recorded_ids == [] and store.events.moods() == []
     assert [e.id for e in unmatched_pending(store)] == [p.id]
@@ -297,7 +297,7 @@ def test_truncated_via_real_labeler_response_stays_pending(store, clock):
                 usage=NS(input_tokens=300, output_tokens=16000))))
 
     pending(store, clock, "a", transcript="doggy")
-    clf = OpenAIClaudeMoodClassifier(FakeTranscriber(), ClaudeMoodLabeler(client=Client()),
+    clf = CloudMoodClassifier(FakeTranscriber(), ClaudeMoodLabeler(client=Client()),
                                      ledger=SpendLedger(store), purpose_suffix="_offline")
     rep = reprocess_pending(store, clf)
     assert rep.failed == 1 and store.events.moods() == []

@@ -7,6 +7,7 @@
  *   GET  /api/allowed_callers/messages?since=  callers' messages, oldest first
  *   GET  /api/child_user/messages              review/publish state of the child's messages
  *   GET  /api/phone/rejected?since=            calls that were turned away, oldest first
+ *   POST /api/transcribe                       the words in a WAV clip, which is not stored
  *   GET  /api/config                           the config the worker is using
  *   GET  /api/health                           auth + liveness check
  */
@@ -21,6 +22,7 @@ const CALLER_PREFIX = "recordings/allowed_callers/";
 const OLD_CALLER_PREFIX = "recordings/grandma/";
 
 export const MAX_OBJECT_BYTES = 50 * 1024 * 1024;
+export const MAX_CLIP_BYTES = 5 * 1024 * 1024;
 
 export function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -87,6 +89,13 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
     return err(405, "method not allowed");
   }
 
+  if (path === "/api/transcribe" && req.method === "POST") {
+    const clip = await readBody(req, MAX_CLIP_BYTES);
+    if (!clip) return err(413, "too large");
+    if (clip.byteLength === 0) return err(400, "no audio");
+    return json({ text: await d.transcribe(new Uint8Array(clip)) });
+  }
+
   if (req.method !== "GET") return err(405, "method not allowed");
 
   // /api/grandma is the old name: remove with the PIN code
@@ -137,11 +146,16 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
   return err(404, "not found");
 }
 
-async function putObject(d: Deps, req: Request, key: string): Promise<Response> {
-  const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > MAX_OBJECT_BYTES) return err(413, "too large");
+/** The body, or null when it is over `max` bytes. */
+async function readBody(req: Request, max: number): Promise<ArrayBuffer | null> {
+  if (Number(req.headers.get("content-length") ?? "0") > max) return null;
   const data = await req.arrayBuffer();
-  if (data.byteLength > MAX_OBJECT_BYTES) return err(413, "too large");
+  return data.byteLength > max ? null : data;
+}
+
+async function putObject(d: Deps, req: Request, key: string): Promise<Response> {
+  const data = await readBody(req, MAX_OBJECT_BYTES);
+  if (!data) return err(413, "too large");
   const contentType = req.headers.get("content-type") ?? "application/octet-stream";
 
   let control: unknown = undefined;

@@ -6,7 +6,7 @@ timestamp, so it lands on the right box day and in order. Idempotent: a take
 that already has a mood event is never processed again. Stops early when the
 spend cap is reached or the classifier is offline (no point hammering).
 
-A failure that belongs to one take (OpenAI rejected its audio, the file can't
+A failure that belongs to one take (the worker rejected its audio, the file can't
 be read, Claude's answer was cut off; see errors.PER_TAKE_KINDS) doesn't stop
 the run: an event `mood_reprocess_failed` {pending_id, media, provider, kind} is
 logged for the take and the run moves on to the next one. After MAX_ATTEMPTS
@@ -33,8 +33,8 @@ MAX_ATTEMPTS = 3
 MAX_CONSECUTIVE_FAILURES = 3
 
 GIVE_UP_REASONS = {
-    ("openai", "bad_request"): "stt_rejected",
-    ("openai", "unreadable"): "audio_unreadable",
+    ("cloudflare", "bad_request"): "stt_rejected",
+    ("cloudflare", "unreadable"): "audio_unreadable",
     ("anthropic", "truncated"): "claude_truncated",
 }
 

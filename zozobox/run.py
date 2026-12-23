@@ -109,7 +109,7 @@ from .paths import CONFIG_ENV, DATA_DIR_ENV, config_path_from_env, data_dir_from
 log = logging.getLogger("zozobox.run")
 
 STATE_FILE = "supervisor-state.json"
-MOOD_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+MOOD_KEYS = ("ANTHROPIC_API_KEY",)  # and the cloud settings
 CONTENT_KEYS = ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "AZURE_SPEECH_KEY",
                 "AZURE_SPEECH_REGION")
 CONTENT_JOBS = ("nightly", "bootstrap")
@@ -494,6 +494,8 @@ class Supervisor:
         for n, names in (("nightly", CONTENT_KEYS), ("bootstrap", CONTENT_KEYS),
                          ("content-status", CONTENT_KEYS), ("mood", MOOD_KEYS)):
             problem = ai_problem(self.base_env, names)
+            if n == "mood":
+                problem = "; ".join(p for p in (problem, self.cloud_problem) if p)
             if problem and n in self.job_argv:
                 self.skipped.setdefault(n, problem)
         self.jobs: dict[str, Job] = {}

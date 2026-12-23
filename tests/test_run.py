@@ -26,7 +26,7 @@ from zozobox.run import Settings, Spec, Supervisor, last_scheduled, nightly_due
 
 NY = ZoneInfo("America/New_York")
 REPO = Path(__file__).resolve().parents[1]
-KEYS = {"ANTHROPIC_API_KEY": "sk-ant-x", "OPENAI_API_KEY": "sk-x", "OPENROUTER_API_KEY": "sk-or-x",
+KEYS = {"ANTHROPIC_API_KEY": "sk-ant-x", "OPENROUTER_API_KEY": "sk-or-x",
         "AZURE_SPEECH_KEY": "az-x", "AZURE_SPEECH_REGION": "eastus",
         "ZOZOBOX_CLOUD_URL": "https://box.example.net", "ZOZOBOX_BOX_TOKEN": "t0ken"}
 PY = sys.executable
@@ -235,7 +235,7 @@ def test_missing_secrets_skip_jobs_and_sync_but_not_engine_or_dashboard(tmp_path
     for job in ("nightly", "bootstrap", "content-status", "mood"):
         assert job in h.sup.skipped
     assert "child sync skipped" in caplog.text
-    assert "ANTHROPIC_API_KEY is still a placeholder; OPENAI_API_KEY is not set" in caplog.text
+    assert "ANTHROPIC_API_KEY is still a placeholder; ZOZOBOX_CLOUD_URL is still a placeholder" in caplog.text
     h.advance(48 * 3600)  # nothing is ever scheduled
     h.sup.step()
     assert sorted(p.name for p in h.spawned) == ["dashboard", "engine"] and not h.sup.jobs
@@ -244,7 +244,6 @@ def test_missing_secrets_skip_jobs_and_sync_but_not_engine_or_dashboard(tmp_path
 @pytest.mark.parametrize("missing, skipped", [
     ("AZURE_SPEECH_KEY", {"nightly", "bootstrap", "content-status"}),
     ("OPENROUTER_API_KEY", {"nightly", "bootstrap", "content-status"}),
-    ("OPENAI_API_KEY", {"mood"}),
 ])
 def test_a_missing_key_skips_only_the_jobs_that_use_it(tmp_path, missing, skipped):
     h = Harness(tmp_path, env={k: v for k, v in KEYS.items() if k != missing})
@@ -263,6 +262,7 @@ def test_cloud_secrets_alone_still_run_sync(tmp_path):
 def test_plain_http_cloud_url_is_refused(tmp_path):
     h = Harness(tmp_path, env={**KEYS, "ZOZOBOX_CLOUD_URL": "http://box.example.net"})
     assert "sync" in h.sup.skipped and "https" in h.sup.skipped["sync"]
+    assert "https" in h.sup.skipped["mood"]
 
 
 # ------------------------------------------------------ nightly schedule ----

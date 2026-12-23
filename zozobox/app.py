@@ -252,8 +252,8 @@ class App:
             classifier = FakeMoodClassifier()
         else:
             def make_classifier():
-                from .mood import OpenAIClaudeMoodClassifier
-                return OpenAIClaudeMoodClassifier.from_store(self.store)
+                from .mood import CloudMoodClassifier
+                return CloudMoodClassifier.from_store(self.store)
             classifier = self._hw("mood_classifier", make_classifier, OfflineClassifier)
 
         phrases = StorePhraseBook(self.store, fallback=DirPhraseBook(cfg.phrases_dir))

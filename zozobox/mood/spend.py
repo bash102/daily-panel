@@ -3,7 +3,7 @@
 Contract shared with the dashboard: after every paid API call an event
 `spend` is logged with payload
 
-    {provider: "anthropic"|"openai", model, purpose, usd, input_units, output_units}
+    {provider: "anthropic"|"cloudflare", model, purpose, usd, input_units, output_units}
 
 (plus `unit`: "tokens" or "seconds", describing input_units). Before a paid
 call, `SpendLedger.cap_reached()` refuses - and logs `spend_cap_reached` -
@@ -40,15 +40,10 @@ ANTHROPIC_UNKNOWN = (10.0, 50.0)
 CACHE_WRITE_FACTOR = 1.25
 CACHE_READ_FACTOR = 0.10
 
-# OpenAI speech-to-text. per_min applies when usage comes back as a duration
-# (or is missing); tokens: (audio-in, text-out) USD per million tokens.
-# VERIFY AT BUILD against the OpenAI pricing page.
-OPENAI_STT_PRICES: dict[str, dict[str, Any]] = {
-    "gpt-4o-mini-transcribe": {"per_min": 0.003, "tokens": (3.0, 5.0)},
-    "gpt-4o-transcribe": {"per_min": 0.006, "tokens": (6.0, 10.0)},
-    "whisper-1": {"per_min": 0.006, "tokens": (6.0, 10.0)},
-}
-OPENAI_STT_UNKNOWN = {"per_min": 0.006, "tokens": (6.0, 10.0)}
+# Workers AI, USD per minute of audio (2026-12). The first 10,000 neurons a day,
+# about 200 minutes, are free; the box still counts them.
+WHISPER_MODEL = "whisper-large-v3-turbo"
+WHISPER_PER_MIN = 0.000513
 
 
 @dataclass(frozen=True)
@@ -84,22 +79,9 @@ def anthropic_cost(
     )
 
 
-def openai_stt_cost(
-    model: str,
-    *,
-    input_tokens: int | None = None,
-    output_tokens: int | None = None,
-    seconds: float | None = None,
-) -> SpendItem:
-    p = OPENAI_STT_PRICES.get(model, OPENAI_STT_UNKNOWN)
-    if input_tokens is not None:
-        pin, pout = p["tokens"]
-        out = output_tokens or 0
-        usd = (input_tokens * pin + out * pout) / 1e6
-        return SpendItem("openai", model, round(usd, 8), input_tokens, out, "tokens")
-    secs = max(0.0, float(seconds or 0.0))
-    usd = secs / 60.0 * p["per_min"]
-    return SpendItem("openai", model, round(usd, 8), round(secs, 3), output_tokens or 0, "seconds")
+def whisper_cost(seconds: float) -> SpendItem:
+    return SpendItem("cloudflare", WHISPER_MODEL, round(seconds / 60 * WHISPER_PER_MIN, 8),
+                     round(seconds, 3), 0, "seconds")
 
 
 class SpendLedger:

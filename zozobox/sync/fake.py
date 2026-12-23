@@ -66,6 +66,7 @@ class FakeCloud:
     child: dict[str, FakeChild] = field(default_factory=dict)
     callers: list[dict[str, Any]] = field(default_factory=list)
     rejected: list[dict[str, Any]] | None = field(default_factory=list)  # None: an older worker
+    heard: str | None = ""  # what speech-to-text answers; None: an older worker
     requests: list[FakeRequest] = field(default_factory=list)
     _fail: list[int] = field(default_factory=list)
 
@@ -133,6 +134,8 @@ class FakeCloud:
                 data, ctype = self.objects[key]
                 return HttpResponse(200, data, {"content-type": ctype})
             return self._json({"error": "method"}, 405)
+        if path == "/api/transcribe" and method == "POST" and self.heard is not None:
+            return self._json({"text": self.heard})
         if method != "GET":
             return self._json({"error": "method"}, 405)
         if path == "/api/allowed_callers/messages":

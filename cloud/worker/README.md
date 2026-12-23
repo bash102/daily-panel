@@ -5,6 +5,7 @@ Cloudflare Worker for the button box (SPEC 7.0, 7.2, 7.3; PLAN M8):
 - **The caller line**: a Twilio voice webhook. Only callers on the parents' list get in; anyone else hears one sentence and the call ends. Listed callers record a message for the child (up to 120 s). The reply contact first gets a menu: press 1 to hear the child's latest published message, or press 2 to record.
 - **Review timer**: The child's replies publish `review_delay_s` (default 1 hour) after recording. The review clock pauses during quiet hours. A cron every 5 minutes publishes due messages and texts the reply contact once for each one.
 - **Archive**: R2 bucket `ARCHIVE` is the primary copy. Callers' recordings are copied from Twilio into R2, then deleted from Twilio.
+- **Speech-to-text**: turns the child's mood answers into words with Whisper on Workers AI. The clips and the words are not stored or logged.
 - **Pi sync API**: the box uploads its outbox and downloads the callers' messages. The protocol is in [docs/SYNC.md](../../docs/SYNC.md).
 
 State lives in D1 (`DB`). The schema is in `migrations/`.

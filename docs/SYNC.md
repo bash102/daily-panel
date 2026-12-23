@@ -96,6 +96,9 @@ Calls that were turned away because the number is not listed. `since` (inclusive
 [{"id": "CA…", "caller": "+15555550199", "called_at": "2026-12-21T15:00:00.000Z"}]
 ```
 
+### `POST /api/transcribe`
+The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, with an empty `text` when nobody speaks. The worker runs Whisper on it and keeps neither the clip nor the text. An empty body is `400`, a larger one `413`, and `500` means the model failed.
+
 ### `GET /api/config`, `GET /api/health`
 - `/api/config` returns the config the worker is using (the defaults until the Pi pushes one).
 - `/api/health` returns `{"ok": true, "now": "<ISO>"}`.
