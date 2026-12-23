@@ -10,7 +10,8 @@
     --printer fake[:DIR]     FakePrinter, saving PNGs to DIR if given
     --secure-cookies         set the Secure flag (only when served over HTTPS)
     --config PATH            box config for `brother` ([printer] identifier/model/
-                             label/backend, [app].printer_lock_timeout_s); default
+                             label/backend, [app].printer_lock_timeout_s) and
+                             the sound folders ([app].soundboard_dir/phrases_dir); default
                              $ZOZOBOX_CONFIG or ~/.config/zozobox/box.toml, the same
                              file the engine reads (missing = defaults)
     --open-setup             no setup token (local development only)
@@ -110,7 +111,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     default=int(os.environ.get("ZOZOBOX_DASHBOARD_PORT", "8080")))
     ap.add_argument("--printer", default=os.environ.get("ZOZOBOX_DASHBOARD_PRINTER", "none"))
     ap.add_argument("--secure-cookies", action="store_true")
-    ap.add_argument("--config", default=None, help="box config TOML for --printer brother")
+    ap.add_argument("--config", default=None, help="box config TOML (printer brother, sound folders)")
     ap.add_argument("--open-setup", action="store_true",
                     help="no setup token for the first password (local development only)")
     ap.add_argument("-v", "--verbose", action="store_true")
