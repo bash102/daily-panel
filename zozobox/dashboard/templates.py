@@ -17,6 +17,7 @@ CSS = r"""
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,
 "Segoe UI",Roboto,sans-serif}
+a{color:var(--accent)}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:8px 16px;
 position:sticky;top:0;z-index:2}
 header .brand{font-weight:700;margin-right:8px}
@@ -58,6 +59,14 @@ legend{padding:0 8px 0 0;font-weight:600}
 audio{width:100%;max-width:360px;display:block;margin:4px 0}
 img.preview{max-width:100%;width:240px;border:1px solid var(--line);background:#fff;display:block;
 margin:4px 0}
+.today{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.today>:last-child{flex:1;min-width:0}
+.today h3{font-size:1rem;margin:0 0 4px}.today h3 .chip{font-weight:400}.today p{margin:4px 0}
+.today .pic{flex:0 0 112px}
+.today .pic img{display:block;width:112px;height:150px;object-fit:contain;background:#fff;
+border:1px solid var(--line)}
+#soundboard{scroll-margin-top:130px}
+summary{cursor:pointer;padding:11px 0}
 .bar{background:var(--chip);border-radius:6px;height:14px;overflow:hidden}
 .bar>span{display:block;height:100%;background:var(--accent)}
 .bar.over>span{background:var(--bad)}
@@ -250,6 +259,32 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 <p>Manual review for new content ends on {{ h.approval_until }}. <a href="/approvals">Extend review</a></p>
 {% else %}<p class="warn">Manual review may be off. <a href="/approvals">Check approvals</a></p>{% endif %}
 {% if h.pending_approvals %}<div class="flash">{{ h.pending_approvals }} item(s) waiting for <a href="/approvals">approval</a>.</div>{% endif %}
+<section class="card"><h2>What {{ child_name }} gets today</h2>
+{% if h.items is none %}<p class="warn">Unavailable.</p>
+{% else %}<p class="small muted">Each press plays the next card in this order. A card prints once a day; after that a press only plays its words. The story has its own button.</p>
+{% for t in h.items %}{% set story = t.kind == 'story' %}{% set verb = 'heard' if story else 'printed' %}<div class="today">
+{% if t.item and not story %}<a class="pic" href="/card/{{ t.item.id }}.png"><img loading="lazy" width="112" height="150" src="/card/{{ t.item.id }}.png" alt="The {{ t.kind }} card, full size"></a>{% endif %}
+{% set name = t.item and (t.item.meta.get('title') or t.item.meta.get('letter') or t.item.meta.get('summary')) %}
+<div><h3>{{ t.kind|capitalize }}{{ ': ' ~ name if name }}
+{% if t.done %} <span class="chip ok">{{ verb }} today</span>
+{% elif t.item or t.kind == 'mood' %} <span class="chip">not {{ verb }} yet</span>{% endif %}
+{% if t.next_up %} <span class="chip">next press</span>{% endif %}</h3>
+{% if t.kind == 'mood' %}<p>Prints the feeling {{ child_name }} answers with.</p>
+{% elif not t.item %}<p>Nothing is ready{{ ', so the box skips this card' if not story }}.{% if t.waiting %} <a href="/approvals">{{ t.waiting }} waiting for approval</a>.{% endif %}</p>{% endif %}
+{% set says = t.says|join(' ') %}{% set whole = story and t.item %}
+{% if says and not whole %}<p>Says: “{{ says }}”</p>{% endif %}
+{% if t.audio %}<details><summary>{{ 'Read and listen' if story else 'Listen' }}</summary>{% if whole %}<div class="text">{{ says }}</div>{% endif %}{% for rel in t.audio %}{{ m.media(rel) }}{% endfor %}</details>{% endif %}
+</div></div>{% endfor %}{% endif %}
+</section>
+<section class="card" id="soundboard"><h2>Soundboard</h2>
+{% if sounds is none %}<p class="warn">Unavailable.</p>
+{% elif not sounds %}<p class="muted">No sounds yet.</p>
+{% else %}<p class="small muted">Each press plays one of these at random, then the animal's name if one is shown.</p>
+<details><summary>Listen to all {{ sounds|length }}</summary><div class="grid">
+{% for s in sounds %}<div><h3>{{ s.name }}</h3><audio controls preload="none" src="{{ s.clip|sound_url }}" aria-label="{{ s.name }}"></audio>
+{% if s.says %}<p class="small">Then says: “{{ s.says[0] }}”</p><audio controls preload="none" src="{{ s.says[1]|sound_url }}" aria-label="{{ s.says[0] }}"></audio>{% endif %}</div>
+{% endfor %}</div></details>{% endif %}
+</section>
 <div class="grid">
 <div class="card"><h2>Box processes</h2>
 {% if h.processes %}{% for name, state in h.processes.items() %}
@@ -257,20 +292,8 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% endfor %}<p class="small muted">Restarts since supervisor startup. Check the hardware separately.</p>
 {% else %}<p class="warn">No recent supervisor report. Engine and sync status unknown.</p>{% endif %}
 </div>
-<div class="card"><h2>Today's content</h2>
-{% for row in h.content %}<div><b>{{ row.kind|capitalize }}</b>:
-{% if row.item %}{{ row.item.meta.get('title') or row.item.meta.get('letter') or row.item.meta.get('summary') or '' }}
-{{ m.content_status(row.item) }}
-{% else %}<span class="muted">nothing ready</span>{% endif %}</div>{% else %}<p class="muted">Unavailable.</p>{% endfor %}
-</div>
-<div class="card"><h2>Print rotation</h2>
-{% if h.snapshot %}<p>Next up: <b>{{ h.snapshot.print_item }}</b></p>
-{% for it in h.rotation %}<span class="chip {{ 'ok' if it in h.snapshot.printed }}">{{ it }}{{ ' ✓' if it in h.snapshot.printed }}</span>{% endfor %}
-<p class="small muted">✓ = printed today</p>
-<p>Story heard today: {{ 'yes' if h.snapshot.story_heard else 'not yet' }}</p>
-{% else %}<p class="muted">Unavailable.</p>{% endif %}
-</div>
 <div class="card"><h2>Messages</h2>
+{% if h.sync and h.sync.phone_number %}<p>Number to call: <a href="tel:{{ h.sync.phone_number }}">{{ h.sync.phone_number|phone }}</a></p>{% endif %}
 {% if h.withholds is none %}<p class="warn">Withhold status unavailable.</p>
 {% elif false in h.withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish until the cloud confirms.</p>{% endif %}
 {% if h.caller_messages is none %}<p class="warn">Messages unavailable.</p>
@@ -343,6 +366,7 @@ ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 <div><label for="day">Day</label><input id="day" type="date" name="day" value="{{ day or '' }}"></div>
 <div style="align-self:end"><button>Show</button> {% if day %}<a class="btn" href="/archive?kind={{ kind }}">All days</a>{% endif %}</div></form>
 <p></p>
+{% if kind == 'soundboard' %}<p>This tab has only the computer-voice clips. Every sound the button plays is on <a href="/#soundboard">Home</a>.</p>{% endif %}
 {% if kind in content_kinds %}
 {% for item in items %}<div class="card"><b><a href="/archive/item/{{ item.id }}">{{ item.meta.get('title') or item.meta.get('letter') or (item.meta.get('key') and (item.meta.get('text') or item.meta.get('key'))) or item.meta.get('summary') or item.kind.value }}</a></b>
 <span class="small muted">{{ item.created_at|local }}{% if item.for_date %} · for {{ item.for_date }}{% endif %}</span><br>{{ m.content_status(item) }}</div>
@@ -493,6 +517,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <form method="post" action="/settings/phone-line" class="card" autocomplete="off"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
 <input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">
 <h2>Phone line</h2>
+{% if phone_number %}<p>Number to call: <a href="tel:{{ phone_number }}">{{ phone_number|phone }}</a></p>{% endif %}
 {% if no_callers %}<p class="warn">Once you save a list, only these numbers can call. Include Grandma-La.</p>
 <p>Until then, Grandma-La can call from the number set up with the phone line, and she hears {{ child_name }}'s messages.</p>
 {% else %}<p>Only these numbers can call.</p>{% endif %}

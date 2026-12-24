@@ -44,6 +44,7 @@ class SyncStatus:
     last_error: str | None = None
     uploaded_total: int = 0
     imported_total: int = 0
+    phone_number: str | None = None
 
 
 @dataclass

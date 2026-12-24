@@ -180,6 +180,9 @@ Total about $8–12/month, under the $30 cap.
 - Hosted on the Pi. Reachable **over Tailscale only** (access limited to parent devices), published with `tailscale serve` by the pi-ops deployment; the dashboard itself listens on localhost. Not reachable on the home network: pi-ops serves apps to the tailnet only, Tailscale gives HTTPS with a real certificate and device-level access control for free, and nothing on the LAN (guests' devices, IoT gadgets) can reach the login or first-run setup page. Parents' phones and laptops run Tailscale. Password required.
 - Accepted risk (pi-ops): the whole box, the dashboard included, runs as the pi-ops service user `bash102`, which has passwordless `sudo systemctl` for git-deploy, so it is effectively root, and pi-ops' unit has no sandboxing. A code-execution bug in the dashboard would be root on the Pi. Tailscale-only access, the password and the login limits (per parent, keyed on the Tailscale identity) are what keep it out of reach; the old dedicated, sandboxed `zozobox` user is not available under unmodified pi-ops.
 - Features:
+  - See what the box prints and says today, before it happens.
+  - See the number people call.
+  - Listen to every sound the soundboard button can play.
   - Reprint anything.
   - Browse and play the archive.
   - Statistics and the mood log.
