@@ -155,6 +155,9 @@ def test_weather_temps_rounding_and_nan():
     assert render._fmt_temp(7.6) == "8°C"
     assert render._fmt_temp(-2.2) == "-2°C"
     assert render._fmt_temp(-0.4) == "0°C"
+    assert render._fmt_temp(7.6, "imperial") == "46°F"
+    assert render._fmt_temp(-18, "imperial") == "0°F"
+    assert render._fmt_temp(None, "imperial") == "--"
     assert render._fmt_temp(float("nan")) == "--"
     check_card(render_weather_card("", "rain", float("nan"), math.inf))
 

@@ -263,7 +263,7 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% if h.items is none %}<p class="warn">Unavailable.</p>
 {% else %}<p class="small muted">Each press plays the next card in this order. A card prints once a day; after that a press only plays its words. The story has its own button.</p>
 {% for t in h.items %}{% set story = t.kind == 'story' %}{% set verb = 'heard' if story else 'printed' %}<div class="today">
-{% if t.item and not story %}<a class="pic" href="/card/{{ t.item.id }}.png"><img loading="lazy" width="112" height="150" src="/card/{{ t.item.id }}.png" alt="The {{ t.kind }} card, full size"></a>{% endif %}
+{% if t.item and not story %}{% set pic = '/card/' ~ t.item.id ~ '.png' ~ ('?' ~ units if t.kind == 'weather') %}<a class="pic" href="{{ pic }}"><img loading="lazy" width="112" height="150" src="{{ pic }}" alt="The {{ t.kind }} card, full size"></a>{% endif %}
 {% set name = t.item and (t.item.meta.get('title') or t.item.meta.get('letter') or t.item.meta.get('summary')) %}
 <div><h3>{{ t.kind|capitalize }}{{ ': ' ~ name if name }}
 {% if t.done %} <span class="chip ok">{{ verb }} today</span>
@@ -496,6 +496,9 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <div class="row"><div><label for="lat">Latitude</label><input id="lat" name="location_lat" value="{{ f.location_lat }}" inputmode="decimal"></div>
 <div><label for="lon">Longitude</label><input id="lon" name="location_lon" value="{{ f.location_lon }}" inputmode="decimal"></div></div>
 <p><button type="button" id="use-location">Use my location</button> <span id="use-location-msg" role="status" class="small muted"></span></p>
+<fieldset><legend>Temperatures on the weather card</legend>
+{% for value, name in (('imperial', 'Imperial (°F)'), ('metric', 'Metric (°C)')) %}<label class="small"><input type="radio" name="units" value="{{ value }}"{{ ' checked' if f.units == value }}> {{ name }}</label>
+{% endfor %}</fieldset>
 <h2>{{ child_name }}'s world</h2>
 <p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to Microsoft (the voice and, through OpenRouter, the drawings), and kept in your cloud archive.</p>
 <label for="care">Caregivers (one name per line)</label><textarea id="care" name="caregivers" rows="4">

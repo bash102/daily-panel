@@ -536,6 +536,7 @@ def create_app(
     @app.get("/")
     def home(request: Request, _s: Session = Depends(authed)):
         return render(request, "home.html", active="/", title="Home", h=Q.home(store),
+                      units=Q.safe(lambda: store.settings.units, "", "units"),
                       sounds=Q.safe(lambda: Q.sounds(soundboard, phrases), None, "soundboard"))
 
     @app.post("/phone-card")
@@ -762,6 +763,7 @@ def create_app(
             "location_name": loc.name if loc else "",
             "location_lat": f"{loc.lat:g}" if loc else "",
             "location_lon": f"{loc.lon:g}" if loc else "",
+            "units": s.units,
             "rec_cap_s": f"{s.rec_cap_s:g}", "volume": f"{s.volume:g}",
             "spend_cap_usd": f"{s.spend_cap_usd:g}",
             "review_delay_min": f"{s.review_delay_s / 60:g}",
@@ -995,7 +997,7 @@ def reprint_event(store: Store, printer: Any, event_id: int, *, force: bool = Fa
 
 SETTINGS_LABELS = {
     "quiet_hours": "Quiet hours", "timezone": "Time zone", "day_start": "Day start",
-    "location": "Weather location", "rec_cap_s": "Recording cap", "volume": "Volume",
+    "location": "Weather location", "units": "Weather units", "rec_cap_s": "Recording cap", "volume": "Volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
     "approval_required_until": "Approval required until", "child_name": "Child's name",
     "caregivers": "Caregivers", "comfort_things": "Comfort things", "places": "Places",
@@ -1048,8 +1050,10 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         lo = number("location_lon", "Longitude")
         if la is not None and lo is not None:
             raw["location"] = {"name": name, "lat": la, "lon": lo}
-    # A page opened before these fields existed doesn't send them: keep the lists.
+    # A page opened before these fields existed doesn't send them: keep what is saved.
     # Every line is passed on, so the store's "entry 3" is the third line.
+    if "units" in form:
+        raw["units"] = form["units"]
     for key in ("caregivers", "places"):
         if key in form:
             raw[key] = form[key].splitlines()

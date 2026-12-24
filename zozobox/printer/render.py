@@ -203,13 +203,15 @@ def line_art(
 # ------------------------------------------------------------------ cards ---
 
 
-def _fmt_temp(c: float) -> str:
+def _fmt_temp(c: float, units: str = "metric") -> str:
     try:
         c = float(c)
     except (TypeError, ValueError):
         return "--"
     if not math.isfinite(c):
         return "--"
+    if units == "imperial":
+        return f"{round(c * 9 / 5 + 32)}°F"
     return f"{int(round(c))}°C"
 
 
@@ -236,8 +238,9 @@ def render_letter_card(letter: str, words: Sequence[str],
     return stack(blocks)
 
 
-def render_weather_card(summary: str, icon: str, hi_c: float, lo_c: float) -> Image.Image:
-    """Big outlined weather icon, the spoken summary, and the high/low."""
+def render_weather_card(summary: str, icon: str, hi_c: float, lo_c: float,
+                        units: str = "metric") -> Image.Image:
+    """Big outlined weather icon, the spoken summary, and the high/low in `units`."""
     name = normalize_icon(icon)
     if name != (icon or "").strip().lower():
         log.debug("weather icon %r drawn as %r", icon, name)
@@ -245,7 +248,7 @@ def render_weather_card(summary: str, icon: str, hi_c: float, lo_c: float) -> Im
     blocks: list[Image.Image | None] = [pic]
     if summary and summary.strip():
         blocks.append(text_block(wrap(summary.strip(), 54), 54))
-    temps = f"High {_fmt_temp(hi_c)}   Low {_fmt_temp(lo_c)}"
+    temps = f"High {_fmt_temp(hi_c, units)}   Low {_fmt_temp(lo_c, units)}"
     blocks.append(text_block(temps, fit_size(temps, 64)))
     return stack(blocks)
 
