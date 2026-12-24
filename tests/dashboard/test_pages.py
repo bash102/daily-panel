@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from dash_helpers import Client, png_bytes
+from markupsafe import escape
 
 from zozobox.content import ClaudeError
 from zozobox.dashboard import create_app
@@ -1839,12 +1840,12 @@ def test_contact_card(dash, client):
     assert "/contact.vcf" not in client.get("/").text
     assert client.get("/contact.vcf").status_code == 404
     set_phone_number(dash, "+15555550123")
-    dash.store.settings.child_name = "Bud, Jr; <b>"
+    dash.store.settings.child_name = "Bud's, Jr; <b>"
     r = client.get("/contact.vcf")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/vcard")
     assert "attachment" in r.headers["content-disposition"]
     assert r.text.split("\r\n") == [
-        "BEGIN:VCARD", "VERSION:3.0", r"N:;Bud\, Jr\; <b>;;;", r"FN:Bud\, Jr\; <b>",
+        "BEGIN:VCARD", "VERSION:3.0", r"N:;Bud's\, Jr\; <b>;;;", r"FN:Bud's\, Jr\; <b>",
         "TEL;TYPE=VOICE:+15555550123", "END:VCARD", ""]
     page = client.get("/").text
-    assert 'href="/contact.vcf"' in page and html.escape(r.text) in page.replace("&#39;", "&#x27;")
+    assert 'href="/contact.vcf"' in page and f'data-card="{escape(r.text)}"' in page
