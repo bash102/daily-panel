@@ -29,6 +29,8 @@ A parent decides what waits for their OK before the child or the family hears it
 | Soundboard clips made by the computer voice | same |
 | Weather cards | off |
 
+A new box has no approval period, so the five kinds in the middle start on.
+
 Under the switches: "Messages from callers: choose for each person under Phone line."
 
 The switches replace the "Automatic approval starts on" date. A kind stays held until a parent switches it off, instead of ending on a date nobody remembers.
@@ -49,7 +51,7 @@ The switches replace the "Automatic approval starts on" date. A kind stays held 
 5. The daily limit counts messages that were recorded, from midnight to midnight in the box's time zone. Hanging up without a message doesn't count.
 6. A caller at the limit hears "You've already left your messages for today. Please call again tomorrow!" The one caller who can hear the child's messages still can.
 7. A weather card leaves Approvals when its day is over.
-8. Every caller hears "Thank you! Your message is saved." instead of "will hear your message soon", which a hold would make untrue. They aren't told about a hold.
+8. Every caller hears "Thank you! Your message is saved. Goodbye!" instead of "will hear your message soon", which a hold would make untrue. They aren't told about a hold.
 
 ## Approaches
 
