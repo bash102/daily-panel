@@ -108,7 +108,7 @@ The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, wi
 | Key | Body | Effect |
 |---|---|---|
 | `control/config.json` | `{"quiet_hours": {"start": "HH:MM", "end": "HH:MM"}, "timezone": "<IANA>", "review_delay_s": <int 0..604800>, "child_name": "<name>", "phone_line": {"callers": [{"id", "name", "number", "hold", "per_day"}], "reply_contact": "<id>" or null}}` | Replaces the worker's config. `child_name` and `phone_line` are optional (see below). Defaults until the first push: 19:00–07:00, `America/New_York`, 3600, `the child`. |
-| `control/child_user/<rec_id>.json` | `{"action": "new", "rec_id", "media_key", "recorded_at", "duration_s", "approved"}` | Registers a pending message from the child. `approved` is optional: the box sends `true` for a message a parent approved on the box and omits it otherwise. Such a message has no review delay (see below). A worker that doesn't know the field ignores it. `rec_id` must match the key and be `[A-Za-z0-9_]{1,100}` (the store uses uuid hex). `media_key` must be under `recordings/child_user/`. `duration_s` is a number or null. An `approved` that is not a boolean is refused with 422. |
+| `control/child_user/<rec_id>.json` | `{"action": "new", "rec_id", "media_key", "recorded_at", "duration_s", "approved"}` | Registers a pending message from the child. `approved` is optional: the box sends `true` for a message a parent approved on the box and omits it otherwise. An `approved` that is not a boolean is refused with 422, and a worker from before the field ignores it. `rec_id` must match the key and be `[A-Za-z0-9_]{1,100}` (the store uses uuid hex). `media_key` must be under `recordings/child_user/`. `duration_s` is a number or null. |
 | `control/child_user/<rec_id>-withhold.json` | `{"action": "withhold", "rec_id"}` | Never publish it. If it is already published, unpublish it. Final. |
 | any other `control/...` | any JSON | Stored, not applied (`applied: false`). |
 
@@ -153,7 +153,7 @@ Each pass:
    - `media_key` is the recording's media path, which the engine already queued for upload.
    - `recorded_at` is the recording's `created_at`.
    - Superseded or withheld recordings are not announced.
-   - A held recording (`child` in the `holds` setting) is neither announced nor marked as announced. Its audio still uploads for the archive. Once a parent approves it, the next pass announces it with `"approved": true`, however old it is by then, unless a newer one is already live. Other commands have no `approved` key.
+   - A held recording (`child` in the `holds` setting) is not announced either, but its audio still uploads for the archive. Once a parent approves it, the next pass announces it with `"approved": true`, however old it is by then, unless a newer one is already live.
    - Each id is announced once (tracked in `sync_state.json`).
 3. **Upload.**
    - **Withholds first.** Every pending `control/child_user/<id>-withhold.json` is sent before anything else, ignoring its backoff. A withhold must reach the cloud before the review window can end (SPEC 2.2.4), even right after a long outage.
