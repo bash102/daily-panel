@@ -79,7 +79,6 @@ HOLD_LABELS = dict(zip(HOLD_KINDS, (
 ), strict=True))
 
 # Flash messages are chosen by code so nothing user-supplied is reflected.
-# "{child}" and "{Child}" stand for the child's name (child_names).
 FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
     "rejected": ("Rejected. It won't be served.", False),
@@ -862,7 +861,7 @@ def create_app(
                 errors.append(str(e))
         shown = settings_form()
         shown.update({k: v for k, v in form.items() if k in shown})
-        if "holds_shown" in form:  # an unticked box isn't sent
+        if "holds_shown" in form:
             shown.update({f"hold_{k}": form.get(f"hold_{k}", "") for k in HOLD_KINDS})
         return render_settings(request, shown, errors, 400, unsaved="settings")
 

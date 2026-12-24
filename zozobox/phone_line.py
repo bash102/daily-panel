@@ -29,8 +29,8 @@ class Caller:
     id: str
     name: str
     number: str = field(repr=False)  # E.164; "" only for the fallback caller
-    hold: bool = False  # their messages wait for a parent's OK
-    per_day: int | None = None  # messages per day; None means no limit
+    hold: bool = False
+    per_day: int | None = None
 
 
 @dataclass(frozen=True)

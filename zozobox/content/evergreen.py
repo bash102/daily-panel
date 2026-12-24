@@ -139,7 +139,7 @@ def stories(child: str) -> tuple[EvergreenStory, ...]:
     unnamed = child == DEFAULT_CHILD_NAME
 
     def fill(text: str) -> str:
-        if unnamed:  # "the child the Garden Helper" and "Wow, the child, you" don't read.
+        if unnamed:
             text = text.replace("{Child} the ", "The ").replace(", {child},", ",")
         return text.format(**names)
 

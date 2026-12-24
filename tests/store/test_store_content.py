@@ -77,7 +77,7 @@ def test_weather_leaves_approvals_when_its_day_is_over(store, clock):
     store.settings.holds = ["weather"]
     old = store.content.add("weather", safety="passed")
     assert store.content.pending_approval() == [old]
-    clock.set_local(2026, 3, 11, 0, 30)  # the box day is still the 10th
+    clock.set_local(2026, 3, 11, 0, 30)
     new = store.content.add("weather", safety="passed")
     assert store.content.pending_approval() == [new]
 

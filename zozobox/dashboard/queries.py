@@ -49,7 +49,7 @@ SPEND_EVENT = "spend"
 SPEND_CAP_EVENT = "spend_cap_reached"
 SAFETY_FAILED_EVENT = "safety_failed"
 WITHHOLD_EVENT = "dashboard_withhold"
-PANEL_CHILD = "your child"  # the panel's wording until a name is saved
+PANEL_CHILD = "your child"
 
 AUDIO_EXTS = {".wav": "audio/wav", ".opus": "audio/ogg", ".ogg": "audio/ogg",
               ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4"}
@@ -225,7 +225,7 @@ def review_info(store: Store, rec: Recording | None) -> ReviewInfo | None:
 class CallerMessage:
     rec: Recording
     name: str
-    state: str  # plays | no_sound | replaced | withheld | held | removed
+    state: str
 
 
 def caller_messages(store: Store) -> list[CallerMessage]:

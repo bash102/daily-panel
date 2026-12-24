@@ -691,7 +691,7 @@ def test_settings_save_holds(dash, client):
     client.post("/settings", _form(holds_shown="1", hold_callers="1", hold_weather="1"))
     assert dash.store.settings.holds == ("weather",)
     assert "holds" in dash.store.events.query("settings_changed")[-1].payload["keys"]
-    client.post("/settings", _form())  # a page opened before the switches existed
+    client.post("/settings", _form())
     assert dash.store.settings.holds == ("weather",)
     client.post("/settings", _form(holds_shown="1"))
     assert dash.store.settings.holds == ()
@@ -1029,9 +1029,6 @@ def test_generated_text_is_escaped(dash, client):
 def test_flash_codes_are_not_reflected(client):
     t = client.get("/?msg=<b>hi</b>").text
     assert "<b>hi</b>" not in t and "&lt;b&gt;" not in t
-
-
-# -- regression: purge of the child's message must reach the cloud ---------------------------
 
 
 def _ctl_keys(dash):
@@ -1444,7 +1441,7 @@ def test_phone_line_every_hold_choice_marks_one_option(dash, client, hold):
     _save_line(dash, replace(AVA, hold=hold))
     selects = re.findall(r'<select[^>]*name="caller_hold"[^>]*>(.*?)</select>',
                          client.get("/settings").text, re.S)
-    assert len(selects) == 3  # the saved row, the script's and the no-JavaScript one
+    assert len(selects) == 3
     assert [s.count(" selected") for s in selects] == [1, 1, 1]
 
 
@@ -1983,8 +1980,6 @@ def test_pages_render_with_a_held_message(dash, client, items, slot):
     assert rec.media in client.get("/recordings").text
 
 
-# -- voice messages held for a parent's OK ------------------------------------------------------
-
 WAITS = '<a class="chip warn" href="/approvals">waiting for approval</a>'
 
 
@@ -2110,7 +2105,7 @@ def test_recordings_and_archive_link_held_messages_to_approvals(dash, client):
         assert REPLACED not in t, page
     for page in ("/", "/recordings", "/archive?kind=recordings"):
         t = client.get(page).text
-        assert "_msg/withhold" not in t, page  # a stale page would withhold an approved one
+        assert "_msg/withhold" not in t, page
     recs = dash.store.recordings.held()
     assert [m.state for m in describe_messages(dash.store, recs).values()] == ["held"]
 
@@ -2182,7 +2177,6 @@ NO_NAME_PAGES = ("/", "/approvals", "/recordings", "/settings", "/mood", "/stats
 def _assert_reads_without_a_name(t: str, page: str) -> None:
     for word in ("the child", "The child"):
         assert word not in t, (page, word)
-    # "your child" must not start an element, an attribute or a sentence
     assert not re.findall(r'(?:>|="|[.!?] )\s*your child.{0,40}', t), page
 
 

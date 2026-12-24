@@ -989,8 +989,6 @@ def test_queued_new_command_is_dropped_once_withheld(client, cloud, store):
     assert store.outbox.stats().pending == 0
 
 
-# -- held for a parent's OK -----------------------------------------------------------------
-
 def test_import_holds_messages_by_the_rule(client, cloud, store):
     store.settings.phone_line = dump_phone_line(PhoneLine((
         Caller("c1", "Aunt Jo", "+15551234567", hold=True),
@@ -1015,7 +1013,7 @@ def test_held_child_message_is_announced_only_once_approved(client, cloud, store
         save_child_take(store, f"later{i}", held=True)
     assert client.run_once().announced == []
     assert cloud.puts("control/") == [CONFIG_KEY]
-    assert rec.media in cloud.puts()  # the archive still gets the audio
+    assert rec.media in cloud.puts()
     assert not load_state(store.data_dir / STATE_FILE).is_announced(rec.id)
 
     store.recordings.approve(rec.id)
@@ -1052,7 +1050,7 @@ def test_approved_message_waits_until_a_newer_one_is_withheld(client, cloud, sto
     if purge:
         store.recordings.purge(newer.id, confirm=True)
     store.recordings.approve(old.id)
-    cloud.fail_next(500)  # the withhold: the cloud still counts the newer one
+    cloud.fail_next(500)
     client.run_once()
     assert old.id not in cloud.child and cloud.child[newer.id].status == "pending"
     clock.advance(hours=1)

@@ -58,11 +58,11 @@ describe("publishing", () => {
   });
 
   it("holds an approved message until quiet hours end", async () => {
-    w.clock.set("2026-11-26T01:00:00.000Z"); // 20:00 New York
+    w.clock.set("2026-11-26T01:00:00.000Z");
     await approved("2026-11-26T01:00:00.000Z");
     expect((await runCron(w.deps)).published).toEqual([]);
     expect((await w.deps.repo.getChildMessage("m1"))?.publish_at).toBe("2026-11-26T12:00:00.000Z");
-    w.clock.set("2026-11-26T12:00:00.000Z"); // 07:00 New York
+    w.clock.set("2026-11-26T12:00:00.000Z");
     expect((await runCron(w.deps)).published).toEqual(["m1"]);
   });
 

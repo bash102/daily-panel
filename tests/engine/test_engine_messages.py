@@ -875,8 +875,6 @@ def test_chord_works_when_the_request_cannot_be_dropped(box):
     assert len(box.chords) == 1 and not box.eng.busy
 
 
-# ---------------------------------------------------- held for a parent's OK ---
-
 def test_held_reply_is_saved_and_still_archived(make_box):
     box = make_box(takes=[FakeTake(duration_s=4.0)])
     box.store.settings.holds = ("child",)
