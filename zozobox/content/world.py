@@ -1,4 +1,4 @@
-"""The child's world: the caregivers, comfort things and places parents entered.
+"""The child's world: the caregivers, friends, comfort things and places parents entered.
 
 `world_block` puts them into the Claude prompts. `image_subject` keeps the names
 of people and comfort things out of what is sent to the image model.
@@ -15,10 +15,12 @@ SOFT_TOY = "a soft toy"
 GROWN_UP = "a friendly grown-up"
 
 
-def world_block(settings: Settings) -> str:
-    """The section for the system prompts; "" when every list is empty."""
+def world_block(settings: Settings, *, friends: bool = False) -> str:
+    """The section for the system prompts; "" when every list is empty. `friends`
+    adds the child's friends: only for text that is never used for a drawing."""
     lists = (
         ("Caregivers", settings.caregivers),
+        ("Friends (other children)", settings.friends if friends else ()),
         ("Comfort things",
          [f"{t.name}: {t.what}" if t.what else t.name for t in settings.comfort_things]),
         ("Places", settings.places),

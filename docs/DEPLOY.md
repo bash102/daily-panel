@@ -236,15 +236,16 @@ These settings let stories and coloring pages use people, things and places your
 
 1. **Weather location.** Press **Use my location** to fill in the latitude and longitude, then type the town's name yourself. The browser asks for permission first. The button only works on the dashboard's `https` address or on `localhost`; anywhere else, type the numbers in.
 2. **Caregivers.** One name per line, up to 6, as your child says them (`Mama`, `Nana`).
-3. **Comfort things.** One per line, up to 6, as `Name: what it is` (`Bunny: a gray stuffed rabbit`). Drawings use the description, so add one.
-4. **Places.** One per line, up to 8 (`the duck pond`). **Suggest places** asks Claude for ideas near the town in the Name field, or near the saved town if that field is empty, and adds them to the list. Read them and remove what doesn't fit. Each request to Claude costs a little and counts toward the monthly spend cap.
-5. Press **Save settings**. Neither button saves anything by itself.
+3. **Friends.** One first name per line, up to 10. Only stories use them, not coloring pages. They are other families' children, so leave out surnames, and don't put their names in **Places** or **Comfort things**, which drawings can use.
+4. **Comfort things.** One per line, up to 6, as `Name: what it is` (`Bunny: a gray stuffed rabbit`). Drawings use the description, so add one.
+5. **Places.** One per line, up to 8 (`the duck pond`). **Suggest places** asks Claude for ideas near the town in the Name field, or near the saved town if that field is empty, and adds them to the list. Read them and remove what doesn't fit. Each request to Claude costs a little and counts toward the monthly spend cap.
+6. Press **Save settings**. Neither button saves anything by itself.
 
 Famous characters and brands are still not allowed in stories and drawings, so a comfort thing called `Elmo` won't be used.
 
 **Where these settings go.**
 
-- **Claude** gets the three lists, with the child's name and age range, each time it writes or reviews a story or a coloring page. It gets the town's name only when you press **Suggest places**, and never the coordinates.
+- **Claude** gets the lists, with the child's name and age range, each time it writes or reviews a story or a coloring page. The friends list goes with stories only. It gets the town's name only when you press **Suggest places**, and never the coordinates.
 - **Microsoft Azure** speaks the stories and the coloring page introductions, so it gets any name or place in that text.
 - **Microsoft** also makes the drawings, reached through **OpenRouter**. The box asks OpenRouter to use only providers that keep no data. Both get a short description of the picture, which can include a place or what a comfort thing looks like. Saved caregiver and comfort-thing names are taken out of drawing requests as you typed them, or with more capitals. Part of a name, a plural or a different spelling can slip through. One exception: an everyday lowercase word that is part of its own description (`blanket: a soft blue blanket`) stays.
 - **Open-Meteo**, the weather service, gets the coordinates and no names.

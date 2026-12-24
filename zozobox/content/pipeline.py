@@ -291,7 +291,8 @@ class Pipeline:
         both see the same lists when the settings change during a job."""
         s = self.store.settings
         return SimpleNamespace(child_name=s.child_name, caregivers=s.caregivers,
-                               comfort_things=s.comfort_things, places=s.places)
+                               friends=s.friends, comfort_things=s.comfort_things,
+                               places=s.places)
 
     # -- cancellation ---------------------------------------------------------
     def _checkpoint(self) -> None:
@@ -558,7 +559,7 @@ class Pipeline:
         value = self.rng.choice(values)
 
         def attempt(n: int) -> None:
-            world = world_block(self._saved_world())
+            world = world_block(self._saved_world(), friends=True)
             data = self._claude("story", P.generation_system(self.child, world),
                                 P.story_prompt(recent, value, self.child, world),
                                 P.STORY_SCHEMA, effort=self.config.gen_effort)

@@ -1015,9 +1015,10 @@ def test_name_change_makes_new_evergreen_audio_and_never_plays_the_old(store, cl
 
 
 # The Claude calls that get the child's world, by purpose.
-WORLD_PURPOSES = {"story", "story_review", "coloring_theme", "coloring page theme_review",
-                  "coloring_image_review"}
-PRIVATE_NAMES = ("Nana Jo", "Papi", "Bunny", "Lovey")
+STORY_PURPOSES = {"story", "story_review"}
+WORLD_PURPOSES = STORY_PURPOSES | {"coloring_theme", "coloring page theme_review",
+                                   "coloring_image_review"}
+PRIVATE_NAMES = ("Nana Jo", "Papi", "Mia", "Bunny", "Lovey")
 PLACE = "Maple Pond"
 
 
@@ -1029,6 +1030,7 @@ def coloring(subject="a smiling turtle", **extra):
 @pytest.fixture
 def world(store):
     store.settings.caregivers = ["Nana Jo", "Papi"]
+    store.settings.friends = ["Mia"]
     store.settings.comfort_things = [{"name": "Bunny", "what": "a gray stuffed rabbit"},
                                      {"name": "Lovey", "what": ""}]
     store.settings.places = [PLACE]
@@ -1071,13 +1073,16 @@ def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
     }
 
 
-def test_only_story_and_coloring_requests_contain_the_world(pipeline, claude, world):
+def test_only_story_and_coloring_requests_contain_the_world(store, pipeline, claude, world):
     assert set(pipeline.run_nightly().values()) == {"generated"}
     pipeline.bootstrap()
     assert WORLD_PURPOSES < {c.purpose for c in claude.calls}
     for c in claude.calls:
-        if c.purpose in WORLD_PURPOSES:
+        if c.purpose in STORY_PURPOSES:
+            assert c.system.endswith("\n\n" + world_block(store.settings, friends=True)), c.purpose
+        elif c.purpose in WORLD_PURPOSES:
             assert c.system.endswith("\n\n" + world), c.purpose
+            assert "Mia" not in c.system + c.text(), c.purpose
         else:
             sent = c.system + c.text()
             assert not [n for n in (*PRIVATE_NAMES, PLACE) if n in sent], c.purpose
@@ -1159,10 +1164,12 @@ def test_world_changes_show_up_in_the_next_run(pipeline, store, claude, world):
 @pytest.mark.parametrize("kind", ["story", "coloring"])
 def test_one_attempt_uses_one_world(store, clients, clock, media, world, kind):
     """The lists are cleared while Claude writes: that attempt keeps the old ones."""
+    expected = world_block(store.settings, friends=True) if kind == "story" else world
 
     def clear_lists(call):
         if "review" not in call.purpose:
-            store.settings.caregivers = store.settings.comfort_things = store.settings.places = []
+            for name in ("caregivers", "friends", "comfort_things", "places"):
+                setattr(store.settings, name, [])
         if call.purpose == "coloring_theme":
             return coloring("a rabbit", comfort_thing="Bunny")
         return default_fake_response(call)
@@ -1170,7 +1177,7 @@ def test_one_attempt_uses_one_world(store, clients, clock, media, world, kind):
     clients.claude = FakeClaude(clear_lists)
     p = Pipeline(store, clients, clock)
     assert p.run_nightly(jobs=(kind,)) == {kind: "generated"}
-    assert all(c.system.endswith(world) for c in clients.claude.calls)
+    assert all(c.system.endswith(expected) for c in clients.claude.calls)
     if kind == "coloring":
         assert media.image_prompts == [P.image_prompt("a gray stuffed rabbit")]
 

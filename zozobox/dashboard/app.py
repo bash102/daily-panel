@@ -821,6 +821,7 @@ def create_app(
             "child_name": "" if s.child_name == DEFAULT_CHILD_NAME else s.child_name,
             "child_last_name": s.child_last_name,
             "caregivers": "\n".join(s.caregivers),
+            "friends": "\n".join(s.friends),
             "comfort_things": "\n".join(f"{t.name}: {t.what}" if t.what else t.name
                                         for t in s.comfort_things),
             "places": "\n".join(s.places),
@@ -1055,7 +1056,8 @@ SETTINGS_LABELS = {
     "location": "Weather location", "units": "Weather units", "rec_cap_s": "Recording cap", "volume": "Volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
     "child_name": "Child's name", "child_last_name": "Child's last name",
-    "holds": "Parental controls", "caregivers": "Caregivers", "comfort_things": "Comfort things", "places": "Places",
+    "holds": "Parental controls", "caregivers": "Caregivers", "friends": "Friends",
+    "comfort_things": "Comfort things", "places": "Places",
 }
 
 
@@ -1111,7 +1113,7 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
             raw[key] = form[key]
     if "holds_shown" in form:
         raw["holds"] = [k for k in HOLD_KINDS if f"hold_{k}" in form]
-    for key in ("caregivers", "places"):
+    for key in ("caregivers", "friends", "places"):
         if key in form:
             raw[key] = form[key].splitlines()
     comfort_lines: list[int] = []  # line number of each entry: blank lines aren't entries

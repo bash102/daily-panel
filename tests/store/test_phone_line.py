@@ -147,6 +147,7 @@ def test_effective_falls_back_to_grandma_la(store):
 @pytest.mark.parametrize("key, stored", [
     ("phone_line", line(caller(1, "+15551234567"), reply_contact="Secretname")),
     ("caregivers", ["Secretname, +15551234567"]),
+    ("friends", ["Secretname, +15551234567"]),
     ("comfort_things", [{"name": "Secretname +15551234567" * 3}]),
     ("places", ["Secretname +15551234567" * 3]),
     ("child_last_name", "Secretname" * 4),

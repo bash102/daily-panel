@@ -16,6 +16,7 @@ def settings(store):
     s = store.settings
     s.child_name = "Ada"
     s.caregivers = ["Mama", "Nana"]
+    s.friends = ["Mia"]
     s.comfort_things = [
         ComfortThing("Bunny", "a gray stuffed rabbit"),
         ComfortThing("Bear", "a brown stuffed bear"),
@@ -48,22 +49,34 @@ def test_empty_world_leaves_every_prompt_unchanged(store):
 
 
 def test_world_block_lists_every_entry(settings):
-    lines = world_block(settings).splitlines()
+    lines = world_block(settings, friends=True).splitlines()
     assert lines[0] == "Ada's world"
-    for entry in ("Mama", "Nana", "Bunny: a gray stuffed rabbit", "Bear: a brown stuffed bear",
-                  "Lovey", "Quilt: a quilt Nana made", "the duck pond", "the library"):
+    for entry in ("Mama", "Nana", "Mia", "Bunny: a gray stuffed rabbit",
+                  "Bear: a brown stuffed bear", "Lovey", "Quilt: a quilt Nana made",
+                  "the duck pond", "the library"):
         assert f"- {entry}" in lines
 
 
+def test_friends_are_listed_only_when_asked_for(settings, store):
+    assert "Mia" not in world_block(settings) and "riend" not in world_block(settings)
+    settings.friends = []
+    assert world_block(settings, friends=True) == world_block(settings)
+    for name in ("caregivers", "comfort_things", "places"):
+        setattr(settings, name, [])
+    settings.friends = ["Mia"]
+    assert world_block(settings) == ""
+
+
 @pytest.mark.parametrize("name, heading", [
-    ("caregivers", "Caregivers:"), ("comfort_things", "Comfort things:"), ("places", "Places:"),
+    ("caregivers", "Caregivers:"), ("friends", "Friends (other children):"),
+    ("comfort_things", "Comfort things:"), ("places", "Places:"),
 ])
 def test_a_missing_list_has_no_heading(settings, name, heading):
-    assert heading in world_block(settings).splitlines()
+    assert heading in world_block(settings, friends=True).splitlines()
     setattr(settings, name, [])
-    block = world_block(settings)
+    block = world_block(settings, friends=True)
     assert heading not in block
-    assert block.count(":\n") == 2  # the other two headings stay
+    assert block.count(":\n") == 3
 
 
 def test_rules_with_a_world(settings):
@@ -86,7 +99,7 @@ def test_rules_with_a_world(settings):
 def test_story_and_coloring_prompts_with_a_world(settings):
     world = world_block(settings)
     assert (
-        "You may include one caregiver, one comfort thing or one place from Ada's world when it "
+        "You may include one person, one comfort thing or one place from Ada's world when it "
         "fits naturally. Most stories use one or none; never all of them."
     ) in P.story_prompt([], "sharing", "Ada", world)
     assert (
@@ -155,6 +168,12 @@ def test_longer_names_win_across_both_lists(store):
     s.caregivers = ["Nana", "Nana Bear"]
     s.comfort_things = [ComfortThing("Bear", "a brown cub"), ComfortThing("Bear Junior", "a cub")]
     assert image_subject("Nana Bear and Bear Junior", "", s) == "a friendly grown-up and a cub"
+
+
+def test_friends_named_like_ordinary_words_leave_drawings_alone(store):
+    store.settings.friends = ["Teddy", "rose"]
+    assert image_subject("Teddy bear with a red rose", "", store.settings) == (
+        "Teddy bear with a red rose")
 
 
 def test_replacement_text_is_not_a_template(store):

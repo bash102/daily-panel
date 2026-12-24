@@ -2,7 +2,8 @@
 
 Privacy: prompts name the child's first name (settings.child_name) and the age
 range 2-3. No surname, no location, no recordings. `world` (world.world_block) adds
-the caregivers, comfort things and places parents entered; "" changes nothing.
+the caregivers, comfort things, places and, for stories, friends parents entered; ""
+changes nothing.
 The one exception is places_prompt: it has the town's name and nothing else.
 """
 
@@ -160,7 +161,7 @@ VALUES = ("kindness", "sharing", "trying again", "gratitude", "helping", "patien
 def story_prompt(recent: list[str], value: str, child: str, world: str = "") -> str:
     avoid = "\n".join(f"- {t}" for t in recent) or "- (none yet)"
     from_world = (
-        f"- You may include one caregiver, one comfort thing or one place from {child}'s world "
+        f"- You may include one person, one comfort thing or one place from {child}'s world "
         "when it fits naturally. Most stories use one or none; never all of them.\n"
     ) if world else ""
     return f"""\
