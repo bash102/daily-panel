@@ -16,15 +16,14 @@ row in one run look like a global problem and stop the run as "offline".
 
 The worker answers 500 both when Whisper is down and when it can't handle one
 clip. Such a take is skipped and stays pending, but the failure is not counted
-towards MAX_ATTEMPTS, so an outage never turns takes into "unknown". Takes with
-the fewest logged failures go first, so clips that always fail don't hold up the
-others.
+towards MAX_ATTEMPTS, so an outage never turns takes into "unknown". Takes take
+turns: those that never failed go first, then the ones that failed longest ago,
+so clips that always fail don't hold up the others.
 """
 
 from __future__ import annotations
 
 import logging
-from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -100,9 +99,9 @@ def reprocess_pending(
     each take on the spend cap. Never raises for a single bad take."""
     ledger = ledger if ledger is not None else SpendLedger(store)
     todo = unmatched_pending(store)
-    failures = Counter(e.payload.get("media")
-                       for e in store.events.query(MOOD_REPROCESS_FAILED, limit=None))
-    todo.sort(key=lambda ev: failures[ev.media])
+    last_failure = {e.payload.get("media"): e.id
+                    for e in store.events.query(MOOD_REPROCESS_FAILED, limit=None)}
+    todo.sort(key=lambda ev: last_failure.get(ev.media, 0))
     rep = ReprocessReport(pending=len(todo))
     if dry_run:
         rep.left_pending = len(todo)

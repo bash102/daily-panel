@@ -272,6 +272,19 @@ def test_clips_that_always_fail_go_last_so_later_ones_get_a_turn(store, clock):
     assert {e.id for e in unmatched_pending(store)} == {b.id for b in bad}
 
 
+def test_a_take_that_waited_out_an_outage_is_not_stuck_behind_newer_failures(store, clock):
+    good = pending(store, clock, "a")
+    down = ServiceUnavailable("cloudflare", "server", "HTTP 500")
+    for _ in range(10):
+        reprocess_pending(store, CloudMoodClassifier(FakeTranscriber([down]), FakeLabeler()))
+    for n in ("bad1", "bad2", "bad3"):
+        pending(store, clock, n)
+    clf = CloudMoodClassifier(PoisonTranscriber(down), FakeLabeler())
+    for _ in range(2):
+        reprocess_pending(store, clf)
+    assert [e.media for e in store.events.moods()] == [good.media]
+
+
 def test_a_speech_to_text_outage_stops_the_run_and_loses_nothing(store, clock):
     for n in ("bad1", "bad2", "bad3", "bad4"):
         pending(store, clock, n)
