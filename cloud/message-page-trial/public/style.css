@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; --bg: #fdfaf5; --fg: #22252b; --muted: #595d66; --go: #17663a; --stop: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg: #17181c; --fg: #f1efe9; --muted: #b4b7bf; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 1.25rem/1.45 system-ui, sans-serif; }
+main { max-width: 34rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+h1 { font-size: 1.7rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 .5rem; }
+[lang=it] { display: block; color: var(--muted); font-weight: 400; }
+button { width: 100%; min-height: 6rem; border: 0; border-radius: 1rem; background: var(--go); color: #fff; font: 700 1.6rem/1.2 system-ui, sans-serif; cursor: pointer; }
+button span[lang=it] { color: #fff; font-size: 1.2rem; }
+button.on { background: var(--stop); }
+button:disabled { opacity: .6; cursor: not-allowed; }
+button:focus-visible { outline: 4px solid var(--fg); outline-offset: 4px; }
+audio { width: 100%; }
+#status { min-height: 3.6rem; }
+pre { margin: 0; font: .95rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }

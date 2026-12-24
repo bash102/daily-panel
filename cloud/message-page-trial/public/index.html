@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice message test</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1>Voice message test <span lang="it">Prova messaggio vocale</span></h1>
+<p>Press Record, say hello, press Stop, then listen. Your recording stays on this phone.
+<span lang="it">Premi Registra, di' ciao, premi Ferma, poi ascolta. La registrazione resta su questo telefono.</span></p>
+<button id="rec" type="button">Record <span lang="it">Registra</span></button>
+<p id="status" role="status"></p>
+<section id="listen" hidden>
+<h2>Listen <span lang="it">Ascolta</span></h2>
+<audio id="player" controls></audio>
+<p>Did you hear yourself clearly? Please send a screenshot of this page.
+<span lang="it">Ti sei sentita bene? Manda una foto di questa schermata.</span></p>
+</section>
+<section>
+<h2>Details <span lang="it">Dettagli</span></h2>
+<pre id="log"></pre>
+</section>
+</main>
+<script src="page.js"></script>
+</body>
+</html>

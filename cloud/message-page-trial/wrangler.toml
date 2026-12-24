@@ -1,0 +1,7 @@
+# Throwaway test site: can a relative record and listen from a WhatsApp link?
+# Nothing here touches the phone line. Remove it with `npx wrangler delete`.
+name = "message-page-trial"
+compatibility_date = "2025-11-01"
+
+[assets]
+directory = "./public"
