@@ -30,7 +30,8 @@ from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 
 from ..phone_line import (
-    MAX_CALLERS, Caller, PhoneLine, dump_phone_line, effective, new_caller_id, parse_phone_line,
+    MAX_CALLERS, MAX_PER_DAY, Caller, PhoneLine, dump_phone_line, effective, new_caller_id,
+    parse_phone_line,
 )
 from ..store import RECORD_MESSAGE, Kind, RecStatus, Slot, Store, StoreError
 from ..store.settings import DEFAULT_CHILD_NAME, HOLD_KINDS, SPECS, SettingsError
@@ -789,7 +790,8 @@ def create_app(
         """The saved callers, or one empty row; a button adds more. Without a saved list
         nobody is chosen yet (None), so that Nobody is never picked by accident."""
         line = store.settings.phone_line
-        rows = [(c.id, c.name, c.number) for c in line.callers] or [("", "", "")]
+        rows = [(c.id, c.name, c.number, "1" if c.hold else "", str(c.per_day or ""))
+                for c in line.callers] or [("",) * 5]
         reply = next((str(i) for i, c in enumerate(line.callers, 1)
                       if c.id == line.reply_contact), "" if line.callers else None)
         return {"rows": rows, "reply": reply, "seen": phone_line_fingerprint(line)}
@@ -837,16 +839,16 @@ def create_app(
     @app.post("/settings/phone-line")
     async def phone_line_submit(request: Request, _s: Session = Depends(authed_csrf)):
         form = await request.form()
-        ids, names, numbers = ([str(v) for v in form.getlist(k)]
-                               for k in ("caller_id", "caller_name", "caller_number"))
+        columns = [[str(v) for v in form.getlist(f"caller_{k}")]
+                   for k in ("id", "name", "number", "hold", "per_day")]
         reply, seen = form.get("reply_contact"), str(form.get("phone_line_seen"))
         # Rows are matched by position, so with a field missing a name could end
         # up on someone else's number.
-        if not len(ids) == len(names) == len(numbers) > 0:
+        if not columns[0] or len({len(c) for c in columns}) != 1:
             return render_settings(request, settings_form(), [
                 "Phone line: the form arrived incomplete, so nothing was saved. "
                 "Please try again"], 400)
-        rows = list(zip(ids, names, numbers))
+        rows = list(zip(*columns))
         with store.db.tx():
             saved = store.settings.phone_line
             line, errors = parse_phone_form(rows, reply, saved, store.settings.child_name)
@@ -1112,9 +1114,9 @@ def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
     return tuple(out)
 
 
-def parse_phone_form(rows: list[tuple[str, str, str]], reply: str | None, saved: PhoneLine,
-                     child: str) -> tuple[PhoneLine | None, list[str]]:
-    """Turn the (id, name, number) rows into a phone line; `reply` is a row's
+def parse_phone_form(rows: list[tuple[str, str, str, str, str]], reply: str | None,
+                     saved: PhoneLine, child: str) -> tuple[PhoneLine | None, list[str]]:
+    """Turn the (id, name, number, hold, per_day) rows into a phone line; `reply` is a row's
     position counted from 1, or "" for nobody. Empty rows are dropped, and with
     no callers left the choice doesn't matter. Returns (line, error messages);
     the errors count rows as the page does and never quote a number."""
@@ -1122,11 +1124,17 @@ def parse_phone_form(rows: list[tuple[str, str, str]], reply: str | None, saved:
     filled = [(pos, row) for pos, row in enumerate(rows, 1) if row[1].strip() or row[2].strip()]
     if not filled:
         return PhoneLine((), None), []
-    for pos, (_, name, number) in filled:
+    limits: list[int | None] = []
+    for pos, (_, name, number, _, per_day) in filled:
         if not name.strip():
             errors.append(f"Caller {pos}: add a name")
         elif not number.strip():
             errors.append(f"Caller {pos}: add a phone number")
+        text = per_day.strip()
+        limit = int(text) if re.fullmatch(r"[0-9]{1,2}", text) else None
+        if text and not (limit and limit <= MAX_PER_DAY):
+            errors.append(f"Caller {pos}: messages per day must be 1 to {MAX_PER_DAY}, or empty")
+        limits.append(limit)
     positions = [str(pos) for pos, _ in filled]
     if reply not in ("", *positions):
         if reply in map(str, range(1, len(rows) + 1)):
@@ -1138,8 +1146,9 @@ def parse_phone_form(rows: list[tuple[str, str, str]], reply: str | None, saved:
         return None, errors
     try:
         callers = parse_phone_line({"reply_contact": None, "callers": [
-            {"id": new_caller_id(), "name": name, "number": number}
-            for _, (_, name, number) in filled]}).callers
+            {"id": new_caller_id(), "name": name, "number": number, "hold": hold == "1",
+             "per_day": limit}
+            for (_, (_, name, number, hold, _)), limit in zip(filled, limits)]}).callers
     except SettingsError as e:
         return None, [re.sub(r"^caller (\d+)", lambda m: f"Caller {positions[int(m[1]) - 1]}",
                              str(e))]

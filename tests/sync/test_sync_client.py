@@ -1,6 +1,7 @@
 import json
 import logging
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -82,7 +83,8 @@ def test_changed_caller_list_is_pushed_once(client, cloud, store):
     store.settings.phone_line = PhoneLine((JO,), "c1")
     assert client.run_once().config_queued
     assert cloud.config["phone_line"] == {
-        "callers": [{"id": "c1", "name": "Aunt Jo", "number": "+15551234567"}], "reply_contact": "c1"}
+        "callers": [{"id": "c1", "name": "Aunt Jo", "number": "+15551234567", "hold": False,
+                     "per_day": None}], "reply_contact": "c1"}
     assert not client.run_once().config_queued
     assert len(cloud.puts(CONFIG_KEY)) == 2
 
@@ -114,6 +116,18 @@ def test_config_the_worker_spells_differently_is_not_pushed_again(client, cloud,
     clock.advance(hours=1)
     rep = client.run_once()
     assert rep.ok and not rep.config_queued
+
+
+@pytest.mark.parametrize("dropped, resent", [(("hold",), False), (("hold", "per_day"), True)])
+def test_worker_never_keeps_hold_but_is_sent_a_limit_it_dropped(client, cloud, store, clock,
+                                                                dropped, resent):
+    store.settings.phone_line = PhoneLine((replace(JO, hold=True, per_day=2),), "c1")
+    client.run_once()
+    for caller in cloud.config["phone_line"]["callers"]:
+        for key in dropped:
+            del caller[key]
+    clock.advance(hours=1)
+    assert client.run_once().config_queued == resent
 
 
 def test_number_callers_dial_is_kept_for_the_dashboard(client, cloud, clock):

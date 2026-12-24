@@ -47,7 +47,7 @@ import mimetypes
 import shutil
 import tempfile
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -122,13 +122,17 @@ def config_record(store: Store) -> dict[str, Any]:
 
 def _parsed_config_value(key: str, value: Any) -> Any:
     """`value` as the setting reads it, so that spelling does not count as a
-    difference. None when it is not valid."""
+    difference, nor does a caller's `hold`, which only the box uses. None when
+    it is not valid."""
     if key == "phone_line" and value is None:
         return SPECS[key].default  # the worker's null is our empty list
     try:
-        return SPECS[key].parse(value)
+        parsed = SPECS[key].parse(value)
     except SettingsError:
         return None
+    if key == "phone_line":
+        return replace(parsed, callers=tuple(replace(c, hold=False) for c in parsed.callers))
+    return parsed
 
 
 def default_normalizer() -> Normalizer | None:

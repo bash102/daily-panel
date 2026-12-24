@@ -15,6 +15,7 @@ from typing import Any
 
 MAX_CALLERS = 20
 CALLER_NAME_MAX = 30
+MAX_PER_DAY = 20
 DEFAULT_ID = "default"  # the fallback caller, see `effective`
 _ID = re.compile(r"[A-Za-z0-9_]{1,64}")
 _E164 = re.compile(r"\+[1-9][0-9]{6,14}")  # the worker checks the same pattern
@@ -28,6 +29,8 @@ class Caller:
     id: str
     name: str
     number: str = field(repr=False)  # E.164; "" only for the fallback caller
+    hold: bool = False  # their messages wait for a parent's OK
+    per_day: int | None = None  # messages per day; None means no limit
 
 
 @dataclass(frozen=True)
@@ -89,12 +92,17 @@ def parse_phone_line(v: Any) -> PhoneLine:
             number = normalize_number(text if isinstance(text, str) else "")
         except ValueError as e:
             raise SettingsError(f"{where}: check the phone number") from e
+        hold, per_day = entry.get("hold", False), entry.get("per_day")
+        if not isinstance(hold, bool):
+            raise SettingsError(f"{where}: hold must be true or false")
+        if per_day is not None and (type(per_day) is not int or not 1 <= per_day <= MAX_PER_DAY):
+            raise SettingsError(f"{where}: messages per day must be 1 to {MAX_PER_DAY}, or empty")
         for other in callers:
             if other.id == cid:
                 raise SettingsError(f"{where}: same id as another caller")
             if other.number == number:
                 raise SettingsError(f"{where}: same number as another caller")
-        callers.append(Caller(cid, name, number))
+        callers.append(Caller(cid, name, number, hold, per_day))
     reply = v.get("reply_contact")
     if reply is not None and not any(c.id == reply for c in callers):
         raise SettingsError("reply contact must be one of the callers")

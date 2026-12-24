@@ -535,13 +535,15 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <p class="small muted">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
 <p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to Microsoft, which makes the box's voice. Nothing from this list goes to Claude.</p>
 <p class="small muted">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
-{% macro caller_row(n, id="", name="", number="") %}<fieldset><legend>Caller {{ n }}</legend>
+{% macro caller_row(n, id="", name="", number="", hold="", per_day="") %}<fieldset><legend>Caller {{ n }}</legend>
 <input type="hidden" name="caller_id" value="{{ id }}">
 <div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"></div>
 <div><label for="pp{{ n }}">Phone number</label><input id="pp{{ n }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
+<div class="row"><div><label for="ph{{ n }}">Their messages</label><select id="ph{{ n }}" name="caller_hold"><option value="">Play right away</option><option value="1"{{ ' selected' if hold == '1' }}>Wait for my OK</option></select></div>
+<div><label for="pd{{ n }}">Messages per day</label><input id="pd{{ n }}" type="number" name="caller_per_day" value="{{ per_day }}" min="1" max="20" placeholder="No limit"></div></div>
 <label class="small"><input type="radio" name="reply_contact" value="{{ n }}"{{ ' checked' if phone.reply == n|string }}> Hears {{ child_name }}'s messages</label></fieldset>
 {% endmacro %}
-{% for id, name, number in phone.rows %}{{ caller_row(loop.index, id, name, number) }}{% endfor %}
+{% for row in phone.rows %}{{ caller_row(loop.index, *row) }}{% endfor %}
 {% if phone.rows|length < max_callers %}<template id="caller-row" data-max="{{ max_callers }}">{{ caller_row("__N__") }}</template>
 <noscript>{{ caller_row(phone.rows|length + 1) }}</noscript>
 <p><button type="button" id="add-caller">Add another caller</button></p>{% endif %}

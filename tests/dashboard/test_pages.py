@@ -3,6 +3,7 @@ import io
 import logging
 import re
 import sys
+from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
 from types import SimpleNamespace
@@ -1307,9 +1308,10 @@ def _row(c):
 
 
 def _phone(*rows, reply=""):
-    ids, names, numbers = zip(*rows)
+    """Rows are (id, name, number), or with hold and messages per day after those."""
+    ids, names, numbers, holds, per_day = zip(*((*r, "", "")[:5] for r in rows))
     return {"caller_id": ids, "caller_name": names, "caller_number": numbers,
-            "reply_contact": reply}
+            "caller_hold": holds, "caller_per_day": per_day, "reply_contact": reply}
 
 
 def _save_line(dash, *callers, reply=None):
@@ -1331,6 +1333,18 @@ def _phone_rows(t):
     assert len(checked) <= 1
     return list(zip(values("caller_id"), values("caller_name"), values("caller_number"),
                     strict=True)), (checked[0] if checked else None)
+
+
+def _phone_settings(t):
+    """(hold, messages per day) of each row, as a browser would send them back."""
+    t = re.sub(r"<(template|noscript)\b.*?</\1>", "", t, flags=re.S)
+    holds = []
+    for options in re.findall(r'<select[^>]*name="caller_hold"[^>]*>(.*?)</select>', t, re.S):
+        picked = re.findall(r'<option value="([^"]*)" selected>', options)
+        holds.append(picked[0] if picked else "")
+    per_day = [html.unescape(re.search(r'value="([^"]*)"', tag)[1])
+               for tag in re.findall(r'<input[^>]*name="caller_per_day"[^>]*>', t)]
+    return list(zip(holds, per_day, strict=True))
 
 
 def _post_phone(client, data, seen=None):
@@ -1392,6 +1406,58 @@ def test_phone_line_rename_change_number_and_remove(dash, client):
                                 Caller("la1", LA.name, "+15559876543"))
     assert line.callers[2].name == "Cleo" and line.callers[2].id not in ("", "ben1")
     assert len(line.callers) == 3 and line.reply_contact == "la1"
+
+
+def test_phone_line_saves_hold_and_messages_per_day(dash, client):
+    r = _post_phone(client, _phone(("", "Ben", "5553456789", "1", "3"),
+                                   ("", "Cleo", "5554567890", "", " "), reply=""))
+    assert r.status_code == 303
+    callers = dash.store.settings.phone_line.callers
+    assert [(c.hold, c.per_day) for c in callers] == [(True, 3), (False, None)]
+    assert _phone_settings(client.get("/settings").text) == [("1", "3"), ("", "")]
+
+
+def test_phone_line_rows_offer_hold_and_messages_per_day(client):
+    """The empty row, the script's row and the no-JavaScript row all have both."""
+    t = client.get("/settings").text
+    for kind in ("template", "noscript"):
+        row = re.search(rf"<{kind}\b[^>]*>(.*?)</{kind}>", t[t.index('id="caller-row"') - 40:],
+                        re.S)[1]
+        assert 'name="caller_hold"' in row and 'name="caller_per_day"' in row
+    assert _phone_settings(t) == [("", "")]
+    assert re.search(r'<label for="ph1">Their messages</label><select id="ph1"', t)
+    assert re.search(r'<label for="pd1">Messages per day</label><input id="pd1" type="number" '
+                     r'name="caller_per_day" value="" min="1" max="20" placeholder="No limit"', t)
+    assert ">Play right away</option>" in t and ">Wait for my OK</option>" in t
+
+
+@pytest.mark.parametrize("typed", ["0", "21", "abc", "2.5", "9" * 5000])
+def test_phone_line_refuses_a_bad_daily_limit(dash, client, typed):
+    _save_line(dash, AVA)
+    rows = [(*_row(AVA), "", "2"), ("", "Ben", "5553456789", "1", typed)]
+    t = _phone_error(client, dash, _phone(*rows, reply=""),
+                     "Caller 2: messages per day must be 1 to 20, or empty")
+    assert _phone_rows(t)[0] == [r[:3] for r in rows]
+    assert _phone_settings(t) == [("", "2"), ("1", typed)]
+
+
+def test_phone_line_settings_follow_the_person(dash, client):
+    ben = Caller("ben1", "Ben", "+15553456789", hold=False, per_day=5)
+    _save_line(dash, AVA, replace(LA, hold=True), ben)
+    _post_phone(client, _phone(("ava1", "", ""), (*_row(LA), "1", ""), (*_row(ben), "", "5")))
+    assert dash.store.settings.phone_line.callers == (replace(LA, hold=True), ben)
+    _post_phone(client, _phone(("la1", "Nana", LA.number, "1", ""), (*_row(ben), "", "5")))
+    assert dash.store.settings.phone_line.callers == (
+        replace(LA, name="Nana", hold=True), ben)
+
+
+@pytest.mark.parametrize("saved", [(), (replace(AVA, hold=True, per_day=2),)])
+def test_phone_line_page_from_before_the_settings_clears_nothing(dash, client, saved):
+    _save_line(dash, *saved)
+    data = _phone(("ava1", AVA.name, AVA.number), ("", "Ben", "5553456789"))
+    del data["caller_hold"], data["caller_per_day"]
+    _phone_error(client, dash, data,
+                 "the form arrived incomplete, so nothing was saved. Please try again")
 
 
 def test_phone_line_ids_come_only_from_the_saved_list(dash, client):
