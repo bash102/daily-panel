@@ -159,6 +159,18 @@ def test_needs_generation_counts_pending_items(store):
     assert store.content.needs_generation("coloring")
 
 
+@pytest.mark.parametrize("kind", ["story", "letter", "coloring", "weather"])
+def test_a_waiting_item_does_not_stop_new_ones_once_its_kind_is_not_held(store, kind):
+    store.settings.holds = [kind]
+    ok(store, Kind(kind), approval=None)
+    assert not store.content.needs_generation(kind)
+    store.settings.holds = []
+    assert store.content.needs_generation(kind)
+    ok(store, Kind(kind), approval=None)  # made while nothing is held
+    assert not store.content.needs_generation(kind)
+    assert store.content.current_for_today(kind).approval is Approval.AUTO
+
+
 def test_needs_generation_kinds_are_independent(store):
     ok(store, Kind.LETTER)
     assert not store.content.needs_generation("letter")

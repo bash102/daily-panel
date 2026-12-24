@@ -141,7 +141,7 @@ Total about $8–12/month, under the $30 cap.
 
 ### 7.1 Content generation (cloud AI, nightly)
 - Pre-generates the story (text + text-to-speech), line art, letter vocabulary and audio. The Pi only plays and prints cached files.
-- **Only regenerate what was served.** An unserved story, letter or coloring page carries over unchanged and keeps its "new" LED.
+- **Only regenerate what was served.** An unserved story, letter or coloring page carries over unchanged and keeps its "new" LED. One that waits for approval doesn't stop new ones once its kind no longer waits.
 - Weather is an inexpensive API call, not generation, so it is refreshed every night or morning regardless.
 - **Safety gate:**
   - A fixed safety system prompt.

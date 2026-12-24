@@ -46,7 +46,7 @@ The switches replace the "Automatic approval starts on" date. A kind stays held 
 
 1. A held message changes nothing for the child: no pulsing light and no sound. The caller's previous message stays playable.
 2. Approving makes it the caller's current message and starts the pulse, unless a newer one was already approved.
-3. A switch affects messages and content that arrive after it is changed. What is already waiting stays on Approvals after a switch is turned off.
+3. A switch affects messages and content that arrive after it is changed. What is already waiting stays on Approvals after a switch is turned off, and doesn't stop new items of that kind.
 4. A held child's message is not published, however long it waits. Approving it publishes it without the review delay, but never during quiet hours.
 5. The daily limit counts messages that were recorded, from midnight to midnight in the box's time zone. Hanging up without a message doesn't count.
 6. A caller at the limit hears "You've already left your messages for today. Please call again tomorrow!" The one caller who can hear the child's messages still can.

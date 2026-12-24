@@ -391,6 +391,10 @@ def test_holds_caller(store):
     assert store.holds_caller("g1") and not store.holds_caller("a1")
     assert store.holds_caller(None) and store.holds_caller("default")
     assert not store.holds_caller("stranger")
+    store.settings.phone_line = dump_phone_line(
+        PhoneLine((GRANDMA, replace(ANA, hold=True)), "g1"))
+    assert not store.holds_caller("g1") and store.holds_caller("a1")
+    assert store.holds_caller(None) and store.holds_caller("default")
     store.settings.phone_line = dump_phone_line(PhoneLine((GRANDMA, replace(ANA, hold=True)), None))
     assert store.holds_caller(None) and store.holds_caller("default")
     store.settings.phone_line = dump_phone_line(PhoneLine((GRANDMA, ANA), None))
