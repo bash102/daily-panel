@@ -622,7 +622,7 @@ SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block 
 {% else %}<p class="muted">No unknown callers in the last {{ unknown_days }} days.</p>{% endif %}</form>
 <section class="card links" id="private-links"><h2>Private links</h2>
 {% if sync %}{{ m.sync_warning(sync, child_name) }}{% endif %}
-{% if sync and sync.message_page %}<p>A private link lets someone leave a message from their phone's browser, without calling. Send it only to that person: anyone who has it can leave a message as them.</p>
+{% if sync and sync.message_page %}<p>A private link lets someone leave a message from their phone's browser, without calling. Send it only to that person: anyone who has it can leave a message as them. The link of whoever hears {{ child_name }}'s messages also plays the latest one.</p>
 {% macro link_button(c, action, text, ask="") %}{% set who = link_names[c.id] %}<form class="inline" method="post" action="/settings/phone-line/{{ c.id }}/link"{% if ask %} data-confirm="{{ text }} the link for {{ who }}? {{ ask }}"{% endif %}>""" + CSRF + r"""
 <input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="shown" value="{{ 'on' if c.link }}">
 <button{{ ' class="danger"'|safe if action == 'off' }} aria-label="{{ text }} link for {{ who }}">{{ text }} link</button></form>

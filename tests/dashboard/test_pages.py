@@ -1800,10 +1800,11 @@ def _secret(t):
 def test_private_links_lists_the_saved_callers(dash, client):
     set_message_page(dash, PAGE)
     _save_line(dash, LINK_ON, NANA, replace(POP, link=None))
+    dash.store.settings.child_name = "Ada"
     t = client.get("/settings").text
     assert ("A private link lets someone leave a message from their phone's browser, without "
             "calling. Send it only to that person: anyone who has it can leave a message as "
-            "them.") in _links(t)
+            "them. The link of whoever hears Ada's messages also plays the latest one.") in _links(t)
     assert _link_rows(t) == [
         ("Ava's mom Link on", ["Replace link for Ava's mom", "Turn off link for Ava's mom"]),
         ("Nana Link on", ["Replace link for Nana", "Turn off link for Nana"]),
