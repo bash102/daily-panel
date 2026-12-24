@@ -1142,20 +1142,26 @@ def phone_line_fingerprint(line: PhoneLine) -> str:
 def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
                     saved: PhoneLine) -> tuple[Caller, ...]:
     """Give each caller the id and link of the saved person they are; the others
-    keep their new id and have no link. A posted id counts unless both the name
-    and the number changed: that is someone else typed over the row. After that,
-    a saved id nobody claimed goes to the caller with its number, if it has one."""
+    keep their new id and have no link. The rules go in order, each for all rows,
+    and a saved person is given out once. With a number, changing both the name
+    and the number means someone else typed over the row. Without one, a new name
+    is a rename and keeps the link, unless it is the name of another saved caller
+    without a number: then the row is that caller."""
     unused = {c.id: c for c in saved.callers}
+    ids = set(unused)
     out = list(callers)
-    for i, (c, cid) in enumerate(zip(callers, posted, strict=True)):
-        old = unused.get(cid)
-        if old and (c.name == old.name or c.number == old.number):
-            del unused[cid]
-            out[i] = replace(c, id=old.id, link=old.link)
-    by_number = {c.number: c for c in unused.values() if c.number}
-    for i, c in enumerate(out):
-        if c is callers[i] and (old := by_number.get(c.number)):
-            out[i] = replace(c, id=old.id, link=old.link)
+    rules: tuple[Callable[[Caller, str, Caller], bool], ...] = (
+        lambda c, cid, old: cid == old.id and (c.name == old.name or c.number == old.number != ""),
+        lambda c, cid, old: c.number == old.number != "",
+        lambda c, cid, old: cid in ids and c.number == old.number == "" and c.name == old.name,
+        lambda c, cid, old: cid == old.id and c.number == old.number == "",
+    )
+    for rule in rules:
+        for i, (c, cid) in enumerate(zip(callers, posted, strict=True)):
+            old = next((o for o in unused.values() if rule(c, cid, o)), None)
+            if old and out[i] is c:
+                del unused[old.id]
+                out[i] = replace(c, id=old.id, link=old.link)
     return tuple(out)
 
 

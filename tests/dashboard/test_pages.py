@@ -1629,6 +1629,9 @@ POP = Caller("pop1", "Pop", "", link="b" * 64)
     ([("nana1", "Ben", "5553456789")], [None]),
     ([("nana1", "", ""), ("", "Ben", "")], [None]),                 # new, also without a number
     ([("", "Nana", "")], [None]),
+    ([("nana1", "Pop", ""), ("pop1", "", "")], ["pop1"]),           # another saved caller's name
+    ([("nana1", "Pop", ""), ("pop1", "Nana", "")], ["pop1", "nana1"]),
+    ([("ava1", "Nana", ""), ("nana1", AVA.name, AVA.number)], ["nana1", "ava1"]),
 ])
 def test_phone_line_links_follow_the_person(dash, client, rows, kept):
     ava = replace(AVA, link="c" * 64)
