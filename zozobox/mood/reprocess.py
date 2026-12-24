@@ -16,13 +16,15 @@ row in one run look like a global problem and stop the run as "offline".
 
 The worker answers 500 both when Whisper is down and when it can't handle one
 clip. Such a take is skipped and stays pending, but the failure is not counted
-towards MAX_ATTEMPTS, so an outage never turns takes into "unknown". Three clips in a row that always
-fail this way would hold up the takes after them.
+towards MAX_ATTEMPTS, so an outage never turns takes into "unknown". Takes with
+the fewest logged failures go first, so clips that always fail don't hold up the
+others.
 """
 
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,6 +38,7 @@ PURPOSE = "mood_offline"
 MOOD_REPROCESS_FAILED = "mood_reprocess_failed"
 MAX_ATTEMPTS = 3
 MAX_CONSECUTIVE_FAILURES = 3
+STT_DOWN = ("cloudflare", "server")
 
 GIVE_UP_REASONS = {
     ("cloudflare", "bad_request"): "stt_rejected",
@@ -97,6 +100,9 @@ def reprocess_pending(
     each take on the spend cap. Never raises for a single bad take."""
     ledger = ledger if ledger is not None else SpendLedger(store)
     todo = unmatched_pending(store)
+    failures = Counter(e.payload.get("media")
+                       for e in store.events.query(MOOD_REPROCESS_FAILED, limit=None))
+    todo.sort(key=lambda ev: failures[ev.media])
     rep = ReprocessReport(pending=len(todo))
     if dry_run:
         rep.left_pending = len(todo)
@@ -116,7 +122,7 @@ def reprocess_pending(
             rep.left_pending += len(todo) - i
             break
         if isinstance(result, _PerTakeFailure):
-            label_reason = _note_failure(store, ev, result) if result.is_attempt else None
+            label_reason = _note_failure(store, ev, result)
             if label_reason is None:  # will be retried on a later run
                 rep.failed += 1
                 rep.left_pending += 1
@@ -161,7 +167,6 @@ def reprocess_pending(
 class _PerTakeFailure:
     provider: str
     kind: str
-    is_attempt: bool = True
 
 
 def _attempt(ev) -> dict[str, Any]:
@@ -170,14 +175,17 @@ def _attempt(ev) -> dict[str, Any]:
 
 def _note_failure(store, ev, f: _PerTakeFailure) -> str | None:
     """Log one failed attempt for this take; return the give-up reason when
-    it has now failed MAX_ATTEMPTS times, else None."""
+    it has now failed MAX_ATTEMPTS times, else None. Only failures that count
+    as an attempt add up."""
     try:
         prior = sum(1 for e in store.events.query(MOOD_REPROCESS_FAILED, limit=None)
-                    if e.payload.get("media") == ev.media)
+                    if e.payload.get("media") == ev.media
+                    and (e.payload.get("provider"), e.payload.get("kind")) != STT_DOWN)
     except Exception:
         log.exception("mood: could not count failures for event %s", ev.id)
         prior = 0
-    attempts = prior + 1
+    counts = (f.provider, f.kind) != STT_DOWN
+    attempts = prior + counts
     log.warning("mood: pending take %s failed (%s %s), attempt %d/%d",
                 ev.id, f.provider, f.kind, attempts, MAX_ATTEMPTS)
     try:
@@ -186,7 +194,7 @@ def _note_failure(store, ev, f: _PerTakeFailure) -> str | None:
                              "provider": f.provider, "kind": f.kind})
     except Exception:
         log.exception("mood: could not log failure for event %s", ev.id)
-    if attempts < MAX_ATTEMPTS:
+    if not counts or attempts < MAX_ATTEMPTS:
         return None
     return GIVE_UP_REASONS.get((f.provider, f.kind), f"{f.provider}_{f.kind}")
 
@@ -215,10 +223,8 @@ def _classify_one(store, classifier, ev):
         return None
     if res.offline:
         provider, kind = getattr(res, "provider", ""), getattr(res, "kind", "")
-        if getattr(res, "per_take", False):
+        if getattr(res, "per_take", False) or (provider, kind) == STT_DOWN:
             return _PerTakeFailure(provider, kind)
-        if (provider, kind) == ("cloudflare", "server"):
-            return _PerTakeFailure(provider, kind, is_attempt=False)
         return None
     label = res.label if res.label in CLASSIFIER_LABELS else "unknown"
     return label, res.transcript, extra

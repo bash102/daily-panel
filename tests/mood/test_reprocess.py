@@ -261,6 +261,17 @@ def test_a_clip_that_whisper_fails_on_does_not_block_the_others(store, clock):
     assert [e.id for e in unmatched_pending(store)] == [bad.id]
 
 
+def test_clips_that_always_fail_go_last_so_later_ones_get_a_turn(store, clock):
+    bad = [pending(store, clock, n) for n in ("bad1", "bad2", "bad3")]
+    good = pending(store, clock, "a")
+    clf = CloudMoodClassifier(
+        PoisonTranscriber(ServiceUnavailable("cloudflare", "server", "HTTP 500")), FakeLabeler())
+    assert reprocess_pending(store, clf).stopped == "offline"
+    assert reprocess_pending(store, clf).recognized == 1
+    assert [e.media for e in store.events.moods()] == [good.media]
+    assert {e.id for e in unmatched_pending(store)} == {b.id for b in bad}
+
+
 def test_a_speech_to_text_outage_stops_the_run_and_loses_nothing(store, clock):
     for n in ("bad1", "bad2", "bad3", "bad4"):
         pending(store, clock, n)
