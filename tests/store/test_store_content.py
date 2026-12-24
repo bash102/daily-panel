@@ -13,8 +13,8 @@ def ok(store, kind=Kind.STORY, **kw):
 
 
 @pytest.fixture
-def after_month(store):
-    store.settings.approval_required_until = None
+def nothing_held(store):
+    store.settings.holds = []
     return store
 
 
@@ -46,7 +46,7 @@ def test_unknown_kind_rejected(store):
         store.content.add("poem")
 
 
-def test_first_month_needs_approval_then_auto(store, clock):
+def test_held_kind_needs_approval(store):
     it = store.content.add("story", safety="passed")
     assert it.approval is Approval.PENDING
     assert not it.servable
@@ -55,21 +55,44 @@ def test_first_month_needs_approval_then_auto(store, clock):
     store.content.approve(it.id)
     assert store.content.current_for_today("story").id == it.id
 
-    clock.advance(days=31)
-    it2 = store.content.add("story", safety="passed")
-    assert it2.approval is Approval.AUTO
+
+def test_only_held_kinds_wait_weather_included(store):
+    store.settings.holds = ["weather"]
+    w = store.content.add("weather", safety="passed")
+    assert w.approval is Approval.PENDING
+    assert store.content.add("story", safety="passed").approval is Approval.AUTO
+    store.settings.holds = []
+    assert store.content.add("weather", safety="passed").approval is Approval.AUTO
+    assert store.content.get(w.id).approval is Approval.PENDING
 
 
-def test_weather_skips_first_month_approval(store):
-    assert store.settings.approval_required(store.box_day())
+def test_weather_is_not_held_by_default(store):
     w = store.content.add("weather", safety="passed")
     assert w.approval is Approval.AUTO
     assert store.content.current_for_today("weather", w.for_date).id == w.id
     assert store.content.pending_approval() == []
 
 
-def test_servable_needs_safety_passed(after_month):
-    s = after_month
+def test_weather_leaves_approvals_when_its_day_is_over(store, clock):
+    store.settings.holds = ["weather"]
+    old = store.content.add("weather", safety="passed")
+    assert store.content.pending_approval() == [old]
+    clock.set_local(2026, 3, 11, 0, 30)  # the box day is still the 10th
+    new = store.content.add("weather", safety="passed")
+    assert store.content.pending_approval() == [new]
+
+
+def test_stale_weather_does_not_crowd_out_older_waiting_items(store, clock):
+    store.settings.holds = ["story", "weather"]
+    story = store.content.add("story", safety="passed")
+    for _ in range(100):
+        store.content.add("weather", safety="passed", for_date=date(2026, 3, 10))
+    clock.advance(days=1)
+    assert store.content.pending_approval() == [story]
+
+
+def test_servable_needs_safety_passed(nothing_held):
+    s = nothing_held
     it = s.content.add("story")
     assert it.approval is Approval.AUTO
     assert s.content.current_for_today("story") is None

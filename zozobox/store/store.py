@@ -117,7 +117,7 @@ class Store:
             self.db,
             self.clock,
             self.box_day,
-            self.settings.approval_required,
+            lambda kind: kind.value in self.settings.holds,
             on_purge=self._purge_content_media,
             local=self.settings.local,
         )

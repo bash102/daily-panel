@@ -18,7 +18,7 @@ from zozobox.dashboard.queries import withhold_status
 from zozobox.dashboard.templates import CSS, JS
 from zozobox.phone_line import Caller, PhoneLine
 from zozobox.store import PRINT_ROTATION, RECORD_MESSAGE, Kind, RecStatus, RequestStatus, Slot
-from zozobox.store.settings import ComfortThing
+from zozobox.store.settings import HOLD_KINDS, ComfortThing
 
 
 @pytest.fixture
@@ -613,8 +613,7 @@ def _form(**over):
     f = {"quiet_start": "19:30", "quiet_end": "07:00", "timezone": "America/Chicago",
          "day_start": "06:30", "location_name": "Home", "location_lat": "41.88",
          "location_lon": "-87.63", "rec_cap_s": "45", "volume": "0.5", "spend_cap_usd": "25",
-         "review_delay_min": "90", "approval_required_until": "2026-04-01",
-         "child_name": "Ada"}
+         "review_delay_min": "90", "child_name": "Ada"}
     f.update(over)
     return f
 
@@ -633,7 +632,6 @@ def test_settings_save(dash, client):
     assert s.location.name == "Home" and s.location.lat == pytest.approx(41.88)
     assert s.rec_cap_s == 45 and s.volume == 0.5 and s.spend_cap_usd == 25
     assert s.review_delay_s == 5400 and s.child_name == "Ada"
-    assert s.approval_required_until.isoformat() == "2026-04-01"
     ev = dash.store.events.query("settings_changed")[-1]
     assert "rec_cap_s" in ev.payload["keys"]
 
@@ -654,14 +652,43 @@ def test_weather_units_switch_the_card(dash, client, items):
     assert client.get(url).content == celsius.content
 
 
-def test_settings_clear_location_and_approval(dash, client):
+def test_settings_clear_location(dash, client):
     client.post("/settings", _form())
-    r = client.post("/settings", _form(location_name="", location_lat="", location_lon="",
-                                       approval_required_until=""))
+    r = client.post("/settings", _form(location_name="", location_lat="", location_lon=""))
     assert r.status_code == 303
     assert dash.store.settings.location is None
-    assert dash.store.settings.approval_required_until is None
 
+def _ticked(page):
+    return re.findall(r'name="hold_(\w+)" value="1" checked', page)
+
+def test_settings_shows_parental_controls(dash, client):
+    dash.store.settings.child_name = "Ada"
+    t = client.get("/settings").text
+    assert "Parental controls" in t and "Wait for my OK" in t
+    assert 'name="holds_shown"' in t
+    assert ("A switch affects what arrives after you save. Anything already waiting "
+            "stays on Approvals.") in t
+    for kind, label in zip(HOLD_KINDS, (
+            "Messages from callers", "Messages from Ada", "Stories", "Letter cards",
+            "Coloring pages", "Weather cards", "Spoken phrases and names",
+            "Soundboard clips made by the computer voice"), strict=True):
+        assert re.search(rf'name="hold_{kind}"[^>]*> {label}</label>', t), kind
+    assert _ticked(t) == ["story", "letter", "coloring", "phrase", "soundboard"]
+
+def test_settings_save_holds(dash, client):
+    client.post("/settings", _form(holds_shown="1", hold_callers="1", hold_weather="1"))
+    assert dash.store.settings.holds == ("callers", "weather")
+    assert "holds" in dash.store.events.query("settings_changed")[-1].payload["keys"]
+    client.post("/settings", _form())  # a page opened before the switches existed
+    assert dash.store.settings.holds == ("callers", "weather")
+    client.post("/settings", _form(holds_shown="1"))
+    assert dash.store.settings.holds == ()
+
+def test_refused_settings_keep_the_switches_as_typed(dash, client):
+    r = client.post("/settings", _form(rec_cap_s="0", holds_shown="1", hold_child="1"))
+    assert r.status_code == 400 and _ticked(r.text) == ["child"]
+    r = client.post("/settings", _form(rec_cap_s="0"))
+    assert _ticked(r.text) == ["story", "letter", "coloring", "phrase", "soundboard"]
 
 @pytest.mark.parametrize("over,needle", [
     ({"units": "kelvin"}, "Weather units"),
@@ -678,7 +705,6 @@ def test_settings_clear_location_and_approval(dash, client):
     ({"location_lat": ""}, "Latitude"),
     ({"location_name": ""}, "Weather location"),
     ({"review_delay_min": "-5"}, "Review delay"),
-    ({"approval_required_until": "soon"}, "Approval required until"),
     ({"child_name": " "}, "Child&#39;s name"),
     ({"child_name": "x" * 31}, "Child&#39;s name"),
 ])
@@ -1173,18 +1199,20 @@ def test_withhold_confirmation_tracks_delivery(dash, client, items):
     assert "Cloud confirmation unavailable" in client.get("/recordings").text
 
 
-def test_extend_review_only_moves_deadline_forward(dash, client):
-    settings = dash.store.settings
-    today = dash.store.box_day()
-    settings.approval_required_until = today
-    assert "Manual review is off" in client.get("/approvals").text
-    assert client.post("/approvals/extend", token="bad").status_code == 403
-    assert settings.approval_required_until == today
-    assert client.post("/approvals/extend", page="/approvals").status_code == 303
-    assert settings.approval_required_until == today + timedelta(days=30)
-    settings.approval_required_until = today + timedelta(days=90)
-    client.post("/approvals/extend")
-    assert settings.approval_required_until == today + timedelta(days=90)
+def test_approvals_names_the_kinds_that_wait(dash, client):
+    dash.store.settings.holds = ["child", "story"]
+    dash.store.settings.child_name = "Ada"
+    t = client.get("/approvals").text
+    assert "These wait for your OK: Messages from Ada, Stories." in t
+    assert "Nothing waits for approval right now." not in t
+    dash.store.settings.holds = []
+    t = client.get("/approvals").text
+    assert "Nothing waits for approval right now." in t and 'href="/settings">Settings</a>' in t
+
+
+def test_home_has_no_approval_end_date(client):
+    t = client.get("/").text
+    assert "Manual review" not in t and "Extend review" not in t
 
 
 def test_stale_supervisor_data_is_not_shown_as_current(dash, client):
@@ -1218,28 +1246,6 @@ def test_live_published_reply_is_not_called_previous(dash, client, items):
     assert 'chip ok">published' in t and "previously published" not in t
     dash.store.recordings.put(Slot.CHILD_USER, items["child"].media, duration_s=3.0)  # now superseded
     assert "previously published" in client.get("/recordings").text
-
-
-def test_unreadable_review_deadline_is_not_reported_as_off(dash, client, monkeypatch):
-    def boom(self):
-        raise RuntimeError("settings unreadable")
-
-    monkeypatch.setattr(type(dash.store.settings), "approval_required_until", property(boom))
-    t = client.get("/").text
-    assert "Manual review may be off" not in t and "Review status unavailable" in t
-
-
-def test_extend_review_flash_says_whether_the_deadline_moved(dash, client):
-    from zozobox.store.settings import APPROVAL_PERIOD_DAYS
-
-    settings, today = dash.store.settings, dash.store.box_day()
-    assert f"at least {APPROVAL_PERIOD_DAYS} days" in client.get("/approvals").text
-    settings.approval_required_until = today
-    r = client.post("/approvals/extend", page="/approvals")
-    assert "msg=review_extended" in r.headers["location"]
-    settings.approval_required_until = today + timedelta(days=90)
-    r = client.post("/approvals/extend", page="/approvals")
-    assert "msg=review_unchanged" in r.headers["location"]
 
 
 # -- the child's name ------------------------------------------------------------------------
@@ -1530,8 +1536,8 @@ def test_phone_line_mentions_voicing_only_for_new_names(dash, client, rows, msg)
     _save_line(dash, AVA, LA)
     r = _post_phone(client, _phone(*rows))
     assert r.headers["location"] == f"/settings?msg={msg}"
-    note = ("New names are usually voiced within a day. While manual review is on "
-            "(normally the first month), they then wait in Approvals.")
+    note = ("New names are usually voiced within a day. If spoken phrases wait for your OK, "
+            "they then wait in Approvals.")
     t = client.get(r.headers["location"]).text
     assert "Phone line saved." in t and (note in t) == (msg == "phone_line_new_names")
 

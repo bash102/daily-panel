@@ -148,7 +148,7 @@ Total about $8–12/month, under the $30 cap.
   - A second AI moderation pass on text and a check of each image for safety, borders and misdrawn subjects.
   - Retry once on failure, then fall back to pre-vetted evergreen content.
   - Failures are flagged on the dashboard.
-  - **For the first month every item except the daily weather also needs parent approval on the dashboard** before it can be served (weather is short, fact-based and still safety-reviewed). After that, approval is automatic, and parents can still flag or delete items.
+  - **A parent chooses which kinds wait for approval on the dashboard** before they can be served. A new box holds stories, letter cards, coloring pages, spoken phrases and computer-voice soundboard clips until a parent switches each off; weather cards are not held (they are short, fact-based and still safety-reviewed). Parents can still flag or delete items.
 - **Privacy:** AI providers (Claude for writing and review, Microsoft Azure for speech, Microsoft through OpenRouter for drawings) get the child's name and the age range and, for stories and coloring pages only, the caregiver names, comfort things and places a parent enters on the dashboard. Claude gets the lists; Azure gets what is used from them in the text it speaks, and Microsoft, through OpenRouter, gets what is used in the drawing request. Saved caregiver and comfort-thing names are taken out of drawing requests as they were typed, or with more capitals; part of a name, a plural or a different spelling can slip through, and an everyday lowercase word that is part of its own description ("blanket": "a soft blue blanket") stays. The town name goes to Claude only when a parent presses Suggest places. Coordinates go only to the weather service. The Cloudflare archive (R2) keeps finished stories and coloring pages, with any names and places in them; the lists themselves are not uploaded, and deleting an item on the dashboard does not delete the archive's copy. The callers' names go to Azure, which speaks them. Nothing from the caller list goes to Claude (see 7.2). The AI providers' data retention is in 7.0.
 
 ### 7.2 Phone line (Twilio, fully in the cloud)
@@ -188,10 +188,11 @@ Total about $8–12/month, under the $30 cap.
   - Statistics and the mood log.
   - Review or delete his message, see who left each message, and withhold callers' messages.
   - Ask the box to record a message, and see what became of the request.
-  - Approve generated content (first month).
+  - Approve generated content of the kinds that wait.
 - Settings:
   - The child's name (default "Buddy"; 1 to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it.
   - Phone line: who can call, and who hears the child's messages (7.2). It also shows recent unknown callers.
+  - Parental controls: which kinds wait for a parent's approval (7.1).
   - Quiet hours.
   - Weather location.
   - Imperial or metric temperatures on the weather card (default metric).

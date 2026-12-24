@@ -27,7 +27,11 @@ PRINT_ROTATION: tuple[str, ...] = ("letter", "weather", "mood", "coloring")
 
 REC_CAP_MIN_S = 1.0
 REC_CAP_MAX_S = 300.0  # SPEC 2.2 / 8: max 5 min
-APPROVAL_PERIOD_DAYS = 30  # SPEC 7.1: first month needs parent approval
+# What a parent can hold for approval (SPEC 7.1): the content kinds, plus the
+# two sides' voice messages.
+HOLD_KINDS: tuple[str, ...] = (
+    "callers", "child", "story", "letter", "coloring", "weather", "phrase", "soundboard"
+)
 DEFAULT_CHILD_NAME = "Buddy"
 CHILD_NAME_MAX = 30  # characters; the cloud worker has the same rules (control.ts)
 # Personalization lists (SPEC 7.1): most entries, and most characters in each.
@@ -232,6 +236,12 @@ def _parse_comfort_thing(v: Any, name: str) -> ComfortThing:
     )
 
 
+def _parse_holds(v: Any) -> tuple[str, ...]:
+    if not isinstance(v, (list, tuple)) or any(k not in HOLD_KINDS for k in v):
+        raise SettingsError(f"holds: expected a list from {', '.join(HOLD_KINDS)}, got {v!r}")
+    return tuple(k for k in HOLD_KINDS if k in v)
+
+
 def _parse_date(v: Any) -> date | None:
     if v is None:
         return None
@@ -283,9 +293,7 @@ SPECS: dict[str, _Spec] = {
     "volume": _Spec(0.7, _range(0.0, 1.0, "volume"), _ident),
     "spend_cap_usd": _Spec(30.0, _range(0.0, 10_000.0, "spend_cap_usd"), _ident),
     "review_delay_s": _Spec(3600, _parse_int_range(0, 7 * 86400, "review_delay_s"), _ident),
-    "approval_required_until": _Spec(
-        None, _parse_date, lambda d: None if d is None else d.isoformat()
-    ),
+    "holds": _Spec(("story", "letter", "coloring", "phrase", "soundboard"), _parse_holds, list),
     "child_name": _Spec(DEFAULT_CHILD_NAME, _parse_child_name, _ident),
     "caregivers": _Spec(
         (), _parse_list(MAX_CAREGIVERS, _parse_caregiver, _ident), list, private=True
@@ -395,9 +403,8 @@ class Settings:
     review_delay_s: int = property(  # type: ignore[assignment]
         lambda self: self.get("review_delay_s"), lambda self, v: self.set("review_delay_s", v)
     )
-    approval_required_until: date | None = property(  # type: ignore[assignment]
-        lambda self: self.get("approval_required_until"),
-        lambda self, v: self.set("approval_required_until", v),
+    holds: tuple[str, ...] = property(  # type: ignore[assignment]
+        lambda self: self.get("holds"), lambda self, v: self.set("holds", v)
     )
     child_name: str = property(  # type: ignore[assignment]
         lambda self: self.get("child_name"), lambda self, v: self.set("child_name", v)
@@ -448,17 +455,24 @@ class Settings:
             d -= timedelta(days=1)
         return d
 
-    def approval_required(self, day: date | None = None) -> bool:
-        """SPEC 7.1: manual approval while day < approval_required_until."""
-        until = self.approval_required_until
-        if until is None:
-            return False
-        return (day or self.box_day()) < until
-
     def init_defaults(self) -> None:
-        """First-run seeding: start the one-month manual-approval period."""
-        if not self.is_set("approval_required_until"):
-            self.set(
-                "approval_required_until",
-                self.box_day() + timedelta(days=APPROVAL_PERIOD_DAYS),
+        """Seed `holds` once. A box that still has the old approval date keeps
+        holding the default kinds only while that date is in the future; an
+        unreadable date holds them too."""
+        with self._db.tx():  # several processes open the store at once
+            if self.is_set("holds"):
+                return
+            holds = SPECS["holds"].default
+            # Left in place: an older version of the box still reads it.
+            row = self._db.query_one(
+                "SELECT value FROM settings WHERE key='approval_required_until'"
             )
+            if row is not None:
+                try:
+                    until = _parse_date(json.loads(row["value"]))
+                except (SettingsError, ValueError):
+                    log.warning("settings: bad stored approval date %r", row["value"])
+                else:
+                    if until is None or until <= self.box_day():
+                        holds = ()
+            self.set("holds", holds)

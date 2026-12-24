@@ -24,7 +24,7 @@ import threading
 import time
 import zoneinfo
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
@@ -33,7 +33,7 @@ from ..phone_line import (
     MAX_CALLERS, Caller, PhoneLine, dump_phone_line, effective, new_caller_id, parse_phone_line,
 )
 from ..store import RECORD_MESSAGE, Kind, RecStatus, Slot, Store, StoreError
-from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
+from ..store.settings import DEFAULT_CHILD_NAME, HOLD_KINDS, SPECS, SettingsError
 from ..sync.client import enqueue_withhold
 from ..today import card_image
 from . import queries as Q
@@ -71,6 +71,13 @@ NAV = [
     ("/settings", "Settings"),
 ]
 
+# "{child}" stands for the child's name.
+HOLD_LABELS = dict(zip(HOLD_KINDS, (
+    "Messages from callers", "Messages from {child}", "Stories", "Letter cards",
+    "Coloring pages", "Weather cards", "Spoken phrases and names",
+    "Soundboard clips made by the computer voice",
+), strict=True))
+
 # Flash messages are chosen by code so nothing user-supplied is reflected.
 # "{child}" stands for the child's name.
 FLASH: dict[str, tuple[str, bool]] = {
@@ -89,11 +96,9 @@ FLASH: dict[str, tuple[str, bool]] = {
     "print_unlogged": ("Printed, but the reprint couldn't be added to the archive.", True),
     "saved": ("Settings saved.", False),
     "phone_line_saved": ("Phone line saved.", False),
-    "phone_line_new_names": ("Phone line saved. New names are usually voiced within a day. While "
-                             "manual review is on (normally the first month), they then wait in "
-                             "Approvals.", False),
-    "review_extended": (f"Manual review now runs until at least {APPROVAL_PERIOD_DAYS} days from today (date below).", False),
-    "review_unchanged": (f"Manual review already runs past {APPROVAL_PERIOD_DAYS} days from today; the date did not change.", False),
+    "phone_line_new_names": ("Phone line saved. New names are usually voiced within a day. If "
+                             "spoken phrases wait for your OK, they then wait in Approvals.",
+                             False),
     "password_changed": ("Password changed. Other devices are logged out.", False),
     "not_found": ("That item no longer exists.", True),
     "error": ("Something went wrong; it has been logged.", True),
@@ -386,7 +391,8 @@ def create_app(
             nav_pending = Q.safe(lambda: len(Q.pending_approvals(store)), 0, "approvals")
         html = env.get_template(name).render(
             csrf=s.csrf, authed=s.auth, nav=NAV, active=ctx.pop("active", None),
-            nav_pending=nav_pending, child_name=child_name, **ctx,
+            nav_pending=nav_pending, child_name=child_name,
+            hold_labels={k: v.format(child=child_name) for k, v in HOLD_LABELS.items()}, **ctx,
         )
         return HTMLResponse(html, status_code=status)
 
@@ -597,20 +603,9 @@ def create_app(
     @app.get("/approvals")
     def approvals(request: Request, _s: Session = Depends(authed)):
         items = Q.safe(lambda: Q.pending_approvals(store), [], "approvals")
-        until = Q.safe(lambda: store.settings.approval_required_until, None, "settings")
+        holds = Q.safe(lambda: store.settings.holds, None, "settings")
         return render(request, "approvals.html", active="/approvals", title="Approvals",
-                      items=items, approval_until=until, today=store.box_day())
-
-    @app.post("/approvals/extend")
-    def extend_approval(_s: Session = Depends(authed_csrf)):
-        with store.db.tx():
-            end = store.box_day() + timedelta(days=APPROVAL_PERIOD_DAYS)
-            current = store.settings.approval_required_until
-            moved = current is None or current < end
-            if moved:
-                store.settings.approval_required_until = end
-                _log_event("settings_changed", {"keys": ["approval_required_until"]})
-        return redirect("/approvals", "review_extended" if moved else "review_unchanged")
+                      items=items, holds=holds)
 
     @app.post("/approvals/{item_id}/{action}")
     def approval_action(request: Request, item_id: str, action: str,
@@ -773,7 +768,6 @@ def create_app(
         s = store.settings
         loc = s.location
         q = s.quiet_hours
-        until = s.approval_required_until
         return {
             "quiet_start": q.start.strftime("%H:%M"), "quiet_end": q.end.strftime("%H:%M"),
             "timezone": s.timezone, "day_start": s.day_start.strftime("%H:%M"),
@@ -781,10 +775,10 @@ def create_app(
             "location_lat": f"{loc.lat:g}" if loc else "",
             "location_lon": f"{loc.lon:g}" if loc else "",
             "units": s.units,
+            **{f"hold_{k}": "1" if k in s.holds else "" for k in HOLD_KINDS},
             "rec_cap_s": f"{s.rec_cap_s:g}", "volume": f"{s.volume:g}",
             "spend_cap_usd": f"{s.spend_cap_usd:g}",
             "review_delay_min": f"{s.review_delay_s / 60:g}",
-            "approval_required_until": until.isoformat() if until else "",
             "child_name": s.child_name,
             "caregivers": "\n".join(s.caregivers),
             "comfort_things": "\n".join(f"{t.name}: {t.what}" if t.what else t.name
@@ -837,6 +831,8 @@ def create_app(
                 errors.append(str(e))
         shown = settings_form()
         shown.update({k: v for k, v in form.items() if k in shown})
+        if "holds_shown" in form:  # an unticked box isn't sent
+            shown.update({f"hold_{k}": form.get(f"hold_{k}", "") for k in HOLD_KINDS})
         return render_settings(request, shown, errors, 400, unsaved="settings")
 
     @app.post("/settings/phone-line")
@@ -1016,8 +1012,8 @@ SETTINGS_LABELS = {
     "quiet_hours": "Quiet hours", "timezone": "Time zone", "day_start": "Day start",
     "location": "Weather location", "units": "Weather units", "rec_cap_s": "Recording cap", "volume": "Volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
-    "approval_required_until": "Approval required until", "child_name": "Child's name",
-    "caregivers": "Caregivers", "comfort_things": "Comfort things", "places": "Places",
+    "child_name": "Child's name",
+    "holds": "Parental controls", "caregivers": "Caregivers", "comfort_things": "Comfort things", "places": "Places",
 }
 
 
@@ -1047,7 +1043,6 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         "quiet_hours": {"start": g("quiet_start"), "end": g("quiet_end")},
         "timezone": g("timezone"),
         "day_start": g("day_start"),
-        "approval_required_until": g("approval_required_until") or None,
         "child_name": g("child_name"),
     }
     for key, field, label in (("rec_cap_s", "rec_cap_s", "Recording cap"),
@@ -1071,6 +1066,8 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
     # Every line is passed on, so the store's "entry 3" is the third line.
     if "units" in form:
         raw["units"] = form["units"]
+    if "holds_shown" in form:
+        raw["holds"] = [k for k in HOLD_KINDS if f"hold_{k}" in form]
     for key in ("caregivers", "places"):
         if key in form:
             raw[key] = form[key].splitlines()

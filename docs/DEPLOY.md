@@ -215,7 +215,7 @@ So that merges deploy at once (the 10-minute timer catches up otherwise), add a 
 
 The authenticated **Home → Box processes** panel shows the supervisor's engine and sync process states, restart counts and nightly schedule. Reports older than 90 seconds are treated as unavailable. Use the separate Sync panel to verify cloud delivery and the bring-up checklist to verify hardware. The deployment probe `/healthz` checks dashboard availability only.
 
-Set `ZOZOBOX_NIGHTLY_AT=off` in the service env file and restart to suspend scheduled nightly generation and catch-up. Bootstrap and mood remain enabled. Set a local HH:MM or remove the override and restart to resume. A missed run may start immediately. The manual approval clock starts on store creation. On **Approvals** you can extend it to at least 30 days from today without shortening a later deadline. Existing items retain their approval status.
+Set `ZOZOBOX_NIGHTLY_AT=off` in the service env file and restart to suspend scheduled nightly generation and catch-up. Bootstrap and mood remain enabled. Set a local HH:MM or remove the override and restart to resume. A missed run may start immediately.
 
 **Dashboard password.** Until a parent password exists, `/setup` only works with a one-time token:
 
@@ -228,7 +228,7 @@ From a tailnet device, open `https://raspberryfly.tailaba449.ts.net:8792/setup?t
 
 **Content bootstrap.** Once the Anthropic, OpenRouter and Azure values are in the env file, the supervisor notices that the fixed phrases are missing (about a minute after start) and runs `python -m zozobox.content bootstrap` by itself: the phrases, the evergreen fallbacks and the soundboard starter pack. Follow it with `journalctl -u app-zozobox -g bootstrap -f`. It respects the spend cap; if it stops early, the supervisor tries again after 12 hours while phrases are still missing. To run it now instead, see "Run content by hand" under Operating.
 
-**Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (it starts as `Buddy`), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases; this is the first-month approval rule (SPEC 7.1). The nightly run (about 02:30) makes new content each night, and that content also waits for approval during the first month, except the weather, which needs no approval. The first nightly run is at the first 02:30 after the first start.
+**Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (it starts as `Buddy`), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases. The nightly run (about 02:30) makes new content each night. Which kinds wait for your approval is set under **Parental controls** on the settings page (SPEC 7.1): at first everything but the weather. The first nightly run is at the first 02:30 after the first start.
 
 ### The child's world (optional)
 
@@ -270,7 +270,7 @@ Weather, letter words and the fixed phrases never use the lists.
 | Remove (clear both fields) | They stop playing, on the box and for the light. They stay in the archive and in the history. |
 | Add a removed person again | They start fresh: their old message stays silent until they leave a new one. |
 
-**New names are voiced** ("A message from <name>!") usually within a day. During the first month they then wait in **Approvals**. Until then the message plays without the announcement. To voice them now, run `zbox zozobox.content bootstrap` (see "Run content by hand").
+**New names are voiced** ("A message from <name>!") usually within a day. If spoken phrases wait for your approval, they then wait in **Approvals**. Until then the message plays without the announcement. To voice them now, run `zbox zozobox.content bootstrap` (see "Run content by hand").
 
 **Record a message** on the **Recordings** page makes the box invite the child to talk. This is the only way the box records for the phone line. It waits up to 5 minutes while the box is busy. The request is dropped in quiet hours, when nobody is chosen, after a restart or power cut, and when the parent buttons are held; the page says what happened, and you can ask again.
 
@@ -291,7 +291,7 @@ Weather, letter words and the fixed phrases never use the lists.
 
 ### Soundboard clips
 
-`bootstrap` TTS-generates the starter pack: 16 hand-reviewed silly clips (animal sounds, a robot, giggles, nursery rhymes), stored like the phrases in the content store. The texts are in `zozobox/content/soundboard.py`. They are TTS output, so in the first month each clip waits on the **Approvals** page like every other generated item (SPEC 7.1), and the soundboard plays only the approved ones. Until you approve some or import your own, Yellow plays nothing but the click. SPEC 2.3 asks for bundled CC0 sounds; those can't be redistributed from this repo, so the TTS pack stands in and your imported CC0 clips complete it. To add real recordings:
+`bootstrap` TTS-generates the starter pack: 16 hand-reviewed silly clips (animal sounds, a robot, giggles, nursery rhymes), stored like the phrases in the content store. The texts are in `zozobox/content/soundboard.py`. They are TTS output, so while **Parental controls** holds them each clip waits on the **Approvals** page (SPEC 7.1), and the soundboard plays only the approved ones. Until you approve some or import your own, Yellow plays nothing but the click. SPEC 2.3 asks for bundled CC0 sounds; those can't be redistributed from this repo, so the TTS pack stands in and your imported CC0 clips complete it. To add real recordings:
 
 1. On [freesound.org](https://freesound.org), search, then under **License** tick **Creative Commons 0**. CC0 needs no attribution. We still record the source.
 2. Prefer short clips (1 to 10 s), gentle sounds and no sudden loud parts. Listen to the whole clip before adding it. The file name matters: after a clip named exactly `cow`, `duck`, `sheep`, `puppy`, `kitty`, `pig`, `horse`, `owl`, `frog` or `lion`, the box says the animal's name, once you approve that phrase.
@@ -581,7 +581,7 @@ This applies once, to a box that already runs with the OpenAI voice. **Merging d
    zbox zozobox.content bootstrap --force --force-evergreen-audio
    ```
    This is 190 clips, about $0.40. Add `--force-soundboard` only if the box still plays the spoken starter clips: it also makes the ones you rejected again.
-4. **Approve the new phrases** in **Approvals** during the first-month approval period. Until then the box plays the old ones. The ready-made stories, cards and weather lines change without approval. Stories and cards the box has already made keep the old voice.
+4. **Approve the new phrases** in **Approvals** if spoken phrases wait for your approval. Until then the box plays the old ones. The ready-made stories, cards and weather lines change without approval. Stories and cards the box has already made keep the old voice.
 
 To go back, revert the merge on GitHub. This works only until OpenAI's old voice shuts down on January 6, 2027. The old program ignores the Azure values and plays the new clips.
 

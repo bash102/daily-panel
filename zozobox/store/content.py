@@ -151,7 +151,7 @@ class ContentRepo:
         db: Database,
         clock: Callable[[], datetime],
         box_day: Callable[[datetime | None], date],
-        approval_required: Callable[[date], bool],
+        held: Callable[[Kind], bool],
         on_purge: Callable[[ContentItem], None] | None = None,
         local: Callable[[datetime], datetime] | None = None,
     ):
@@ -159,7 +159,7 @@ class ContentRepo:
         self._local = local
         self._clock = clock
         self._box_day = box_day
-        self._approval_required = approval_required
+        self._held = held
         self._on_purge = on_purge
 
     # -- create ---------------------------------------------------------------
@@ -174,20 +174,15 @@ class ContentRepo:
         approval: Approval | str | None = None,
         created_at: datetime | None = None,
     ) -> ContentItem:
-        """Add a generated item. approval=None picks PENDING during the first
-        month (approval_required) and AUTO afterwards; weather is always AUTO
-        (short, fact-based, and still safety-reviewed). Weather defaults to
+        """Add a generated item. approval=None picks PENDING if its kind is held
+        for a parent's approval and AUTO otherwise. Weather defaults to
         for_date=weather_day(created); once servable it supersedes earlier
         unserved weather for the same date."""
         kind = Kind(kind)
         safety = Safety(safety)
         created = created_at or self._clock()
         if approval is None:
-            approval = (
-                Approval.PENDING
-                if kind is not Kind.WEATHER and self._approval_required(self._box_day(created))
-                else Approval.AUTO
-            )
+            approval = Approval.PENDING if self._held(kind) else Approval.AUTO
         approval = Approval(approval)
         if kind is Kind.WEATHER and for_date is None:
             for_date = self.weather_day(created)
@@ -343,7 +338,12 @@ class ContentRepo:
         return [ContentItem.from_row(r) for r in self._db.query(sql, (*params, limit, offset))]
 
     def pending_approval(self) -> list[ContentItem]:
-        return self.list(approval=Approval.PENDING, include_withheld=False, include_superseded=False)
+        """Items waiting for a parent, without weather whose day is over."""
+        today = self.weather_day()
+        items = self.list(approval=Approval.PENDING, include_withheld=False,
+                          include_superseded=False, limit=-1)  # filtered below
+        return [i for i in items
+                if i.kind is not Kind.WEATHER or i.for_date is None or i.for_date >= today]
 
     # -- state changes --------------------------------------------------------
     def _update(

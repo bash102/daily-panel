@@ -6,7 +6,6 @@ import random
 import re
 import threading
 import time
-from datetime import date
 from hashlib import sha256
 
 import pytest
@@ -68,7 +67,7 @@ FAIL = {"verdict": "fail", "reasons": ["too scary"]}
 def test_nightly_generates_all_items_in_contract_shape(pipeline, store, claude, media):
     res = pipeline.run_nightly()
     assert res == {k: "generated" for k in ("weather", "story", "letter", "coloring")}
-    # first month: approval pending, nothing servable yet except weather (never needs approval)
+    # held by default: approval pending, nothing servable yet except weather (not held)
     assert servable(store, "weather") is not None
     assert all(servable(store, k) is None for k in KINDS if k != "weather")
     assert len(store.content.pending_approval()) == 3
@@ -121,8 +120,8 @@ def test_letter_item_shape(b_letter, store, media):
     assert not any("a banana" in p for p in media.image_prompts)
 
 
-def test_after_auto_approval_items_are_servable(store, pipeline):
-    store.settings.approval_required_until = date(2026, 3, 1)
+def test_when_not_held_items_are_servable(store, pipeline):
+    store.settings.holds = []
     pipeline.run_nightly()
     for k in KINDS:
         it = servable(store, k)
@@ -172,7 +171,7 @@ def test_rerun_is_idempotent(pipeline, store, claude, media):
 
 
 def test_only_served_kinds_regenerate(pipeline, store, clock, claude):
-    store.settings.approval_required_until = date(2026, 3, 1)
+    store.settings.holds = []
     pipeline.run_nightly()
     story = servable(store, "story")
     store.content.mark_served(story.id)
@@ -224,15 +223,15 @@ def test_story_rejected_twice_falls_back_to_evergreen(store, clients, clock):
     assert all(store.media_exists(r) for r in it.media.values())
     assert not any(r.startswith("evergreen/") for r in it.media.values())  # a copy
     assert len(events(store, SAFETY_FAILED)) == 2
-    # SPEC 7.1: in the first month evergreen copies need parent approval too
+    # SPEC 7.1: held evergreen copies need parent approval too
     assert it.approval is Approval.PENDING and servable(store, "story") is None
     store.content.approve(it.id)
     assert servable(store, "story").id == it.id
 
 
-def test_evergreen_copy_after_first_month_is_auto(store, clients, clock):
+def test_evergreen_copy_when_not_held_is_auto(store, clients, clock):
     Pipeline(store, clients, clock).bootstrap()
-    store.settings.approval_required_until = date(2026, 3, 1)
+    store.settings.holds = []
     clients.claude = FakeClaude(responder({"story_review": [FAIL, FAIL]}))
     assert Pipeline(store, clients, clock).job_story() == "fallback"
     it = servable(store, "story")
@@ -324,7 +323,7 @@ def test_coloring_all_images_rejected_falls_back(store, clients, clock):
     clients.claude = FakeClaude(responder({"coloring_image_review": [FAIL] * 4}))
     p = Pipeline(store, clients, clock)
     assert p.job_coloring() == "fallback"
-    assert servable(store, "coloring") is None  # first month: pending approval
+    assert servable(store, "coloring") is None  # held: pending approval
     approve_all(store)
     it = servable(store, "coloring")
     assert it.meta["source"] == "evergreen" and store.media_exists(it.media["art"])
@@ -414,7 +413,7 @@ def test_weather_without_location_or_forecast(store, clients, clock):
 
 
 def test_weather_force_refresh(store, clients, clock):
-    store.settings.approval_required_until = date(2026, 3, 1)
+    store.settings.holds = []
     p = Pipeline(store, clients, clock)
     assert p.job_weather() == "generated"
     assert p.job_weather() == "skipped"
@@ -435,7 +434,7 @@ def test_weather_prompt_lists_recent_sentences_to_avoid(store, clients, clock):
     assert "(none yet)" in prompts[0]
     assert f"- {heard.meta['sentence']}" in prompts[-1]
     assert "A rejected sentence." not in prompts[-1]
-    assert servable(store, "weather").approval is Approval.AUTO  # no first-month approval
+    assert servable(store, "weather").approval is Approval.AUTO  # weather is not held
 
 
 # ------------------------------------------------------------ robustness ----
@@ -661,7 +660,7 @@ def test_bootstrap_phrases_and_evergreen(store, clients, clock, media):
     out = p.bootstrap()
     assert set(out["phrases"]) == set(ALL_PHRASES)
     assert set(out["phrases"].values()) == {"generated"}
-    # SPEC 7.1: first month -> phrases wait for parent approval like every item
+    # SPEC 7.1: held phrases wait for parent approval like every item
     assert all(store.content.phrase(name) is None for name in PHRASES)
     st = p.status()
     assert set(st["phrases_missing"]) == set(ALL_PHRASES)
@@ -693,8 +692,8 @@ def test_bootstrap_rerun_skips_pending_phrases(store, clients, clock, media):
     assert len(store.content.list("phrase")) == len(ALL_PHRASES)
 
 
-def test_phrases_after_first_month_are_auto(store, clients, clock):
-    store.settings.approval_required_until = date(2026, 3, 1)
+def test_phrases_when_not_held_are_auto(store, clients, clock):
+    store.settings.holds = []
     Pipeline(store, clients, clock).bootstrap_phrases()
     assert store.content.phrase("sleepy").approval is Approval.AUTO
 
@@ -718,8 +717,8 @@ def test_bootstrap_force_supersedes_phrases(store, clients, clock):
     assert store.content.phrase("sleepy").id == pending2[0].id
 
 
-def test_bootstrap_force_supersedes_phrases_after_first_month(store, clients, clock):
-    store.settings.approval_required_until = date(2026, 3, 1)
+def test_bootstrap_force_supersedes_phrases_when_not_held(store, clients, clock):
+    store.settings.holds = []
     p = Pipeline(store, clients, clock)
     p.bootstrap_phrases()
     old = store.content.phrase("sleepy")
@@ -884,7 +883,7 @@ def test_story_item_plays_in_engine_builder(store, pipeline):
     """The engine's story builder accepts what the pipeline stores."""
     from zozobox.today import sound_keys
 
-    store.settings.approval_required_until = date(2026, 3, 1)
+    store.settings.holds = []
     pipeline.job_story()
     item = servable(store, "story")
     keys = sound_keys(item)

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from hashlib import sha256
 
-from ..store.settings import APPROVAL_PERIOD_DAYS
 
 CSS = r"""
 :root{--bg:#fbfaf7;--fg:#222;--muted:#6b6b6b;--card:#fff;--line:#e4e1da;--accent:#2f6fdf;
@@ -263,10 +262,6 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 <h1>Today{% if h.today %} · {{ h.today.strftime('%a %b %d') }}{% endif %}
 {% if h.quiet %}<span class="chip">quiet hours</span>{% endif %}</h1>
 {% if h.spend and h.spend.over %}<div class="flash bad">Monthly spend cap reached: new content is paused and {{ child_name }} gets cached and evergreen content.</div>{% endif %}
-{% if h.approval_unknown %}<p class="warn">Review status unavailable. <a href="/approvals">Check approvals</a></p>
-{% elif h.approval_until and h.approval_until > h.today %}
-<p>Manual review for new content ends on {{ h.approval_until }}. <a href="/approvals">Extend review</a></p>
-{% else %}<p class="warn">Manual review may be off. <a href="/approvals">Check approvals</a></p>{% endif %}
 {% if h.pending_approvals %}<div class="flash">{{ h.pending_approvals }} item(s) waiting for <a href="/approvals">approval</a>.</div>{% endif %}
 <section class="card"><h2>What {{ child_name }} gets today</h2>
 {% if h.items is none %}<p class="warn">Unavailable.</p>
@@ -352,11 +347,8 @@ Last good sync: {% if h.sync.last_ok_at %}{{ h.sync.last_ok_at|local }}{% else %
 
 APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Approvals</h1>
-{% if approval_until and approval_until > today %}<p>New content requires manual review until {{ approval_until }}. Automatic approval starts that day.</p>
-{% else %}<p class="warn">Manual review is off for new content. Check the date in <a href="/settings">Settings</a>.</p>{% endif %}
-<form method="post" action="/approvals/extend">""" + CSRF + r"""
-<button>Require review for at least """ + str(APPROVAL_PERIOD_DAYS) + r""" days from today</button></form>
-<p class="small muted">Applies to future items only. Existing approvals stay unchanged.</p>
+{% if holds %}<p>These wait for your OK: {% for k in holds %}{{ hold_labels[k] }}{{ '.' if loop.last else ',' }} {% endfor %}<a href="/settings">Change in Settings</a></p>
+{% elif holds is not none %}<p>Nothing waits for approval right now. You can change that in <a href="/settings">Settings</a>.</p>{% endif %}
 {% for item in items %}<div class="card" id="item-{{ item.id }}">
 <h2>{{ item.kind.value|capitalize }} <span class="small muted">{{ item.created_at|local }}{% if item.for_date %} · for {{ item.for_date }}{% endif %}</span></h2>
 {{ m.content_status(item) }}
@@ -525,8 +517,13 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <label for="vol">Volume (0–1, always under the hearing-safe ceiling)</label><input id="vol" type="number" name="volume" min="0" max="1" step="0.05" value="{{ f.volume }}" required>
 <h2>Cloud</h2>
 <label for="sc">Monthly spend cap (USD)</label><input id="sc" type="number" name="spend_cap_usd" min="0" step="0.5" value="{{ f.spend_cap_usd }}" required>
+<h2>Parental controls</h2>
+<input type="hidden" name="holds_shown" value="1">
+<fieldset><legend>Wait for my OK</legend>
+{% for kind, label in hold_labels.items() %}<label class="small"><input type="checkbox" name="hold_{{ kind }}" value="1"{{ ' checked' if f['hold_' ~ kind] }}> {{ label }}</label>
+{% endfor %}</fieldset>
+<p class="small muted">A switch affects what arrives after you save. Anything already waiting stays on Approvals.</p>
 <label for="rd">Review delay for {{ child_name }}'s messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
-<label for="au">Automatic approval starts on (blank turns off manual review)</label><input id="au" type="date" name="approval_required_until" value="{{ f.approval_required_until }}">
 <p><button class="primary">Save settings</button></p></form>
 <form method="post" action="/settings/phone-line" class="card" autocomplete="off"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
 <input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">

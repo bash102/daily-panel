@@ -28,7 +28,7 @@ def test_bootstrap_soundboard_generates_once_as_gated_items(store, clients, cloc
     its = items(store)
     assert {it.meta["key"] for it in its} == set(STARTER_CLIPS)
     for it in its:
-        assert it.safety.value == "passed" and it.approval.value == "pending"  # first month
+        assert it.safety.value == "passed" and it.approval.value == "pending"  # held
         assert it.media["audio"].startswith("soundboard/")
         assert store.media_exists(it.media["audio"])
     assert media.tts_texts == list(STARTER_CLIPS.values())
