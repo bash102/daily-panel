@@ -24,6 +24,7 @@ from .render import (
     render_coloring_page,
     render_letter_card,
     render_mood_card,
+    render_phone_card,
     render_weather_card,
 )
 
@@ -35,6 +36,7 @@ __all__ = [
     "render_letter_card",
     "render_weather_card",
     "render_mood_card",
+    "render_phone_card",
     "render_coloring_page",
     "Printer",
     "PrinterError",

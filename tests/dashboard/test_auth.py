@@ -12,7 +12,7 @@ PROTECTED_GET = ["/", "/approvals", "/recordings", "/archive", "/archive?kind=pr
                  "/stats", "/reprint", "/settings", "/archive/item/abc",
                  "/media/prints/x.png"]
 PROTECTED_POST = ["/approvals/abc/approve", "/approvals/abc/reject", "/recordings/abc/withhold",
-                  "/reprint/1", "/settings", "/settings/password", "/archive/purge"]
+                  "/reprint/1", "/phone-card", "/settings", "/settings/password", "/archive/purge"]
 
 
 # -- first run / setup ------------------------------------------------------------------

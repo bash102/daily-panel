@@ -11,6 +11,7 @@ sync client delivers them.
 """
 
 
+import contextlib
 import hashlib
 import hmac
 import io
@@ -537,6 +538,19 @@ def create_app(
         return render(request, "home.html", active="/", title="Home", h=Q.home(store),
                       sounds=Q.safe(lambda: Q.sounds(soundboard, phrases), None, "soundboard"))
 
+    @app.post("/phone-card")
+    def phone_card(_s: Session = Depends(authed_csrf), force: str = Form("")):
+        from ..printer import render_phone_card
+
+        number = Q.sync_info(store).phone_number
+        if not number:
+            return redirect("/", "not_found")
+        if not force and store.is_quiet():
+            return redirect("/", "print_quiet")
+        img = render_phone_card(store.settings.child_name, _fmt_phone(number))
+        return redirect("/", "reprinted" if print_or_log(store, printer, img, "phone_card_failed",
+                                                         lock=print_lock) else "print_failed")
+
     @app.get("/sound/{sound_id}")
     def sound(sound_id: str, _s: Session = Depends(authed)):
         sounds = Q.sounds(soundboard, phrases)
@@ -925,6 +939,23 @@ def withhold_recording(store: Store, rec_id: str):
     return rec
 
 
+def print_or_log(store: Store, printer: Any, img: Any, error_kind: str, *,
+                 lock: "threading.Lock | None" = None, **payload: Any) -> bool:
+    """Print `img`. A failure is logged as an "error" event and returns False."""
+    try:
+        with lock or contextlib.nullcontext():
+            printer.print_image(img)
+        return True
+    except Exception as e:
+        log.warning("dashboard: %s %s: %s", error_kind, payload, e)
+        try:
+            store.events.append("error", {"kind": error_kind, **payload,
+                                          "error": f"{type(e).__name__}: {e}"[:300]})
+        except Exception:
+            log.exception("dashboard: could not log %s", error_kind)
+        return False
+
+
 def reprint_event(store: Store, printer: Any, event_id: int, *, force: bool = False,
                   lock: "threading.Lock | None" = None) -> str:
     """Reprint the archived PNG of a print event. Returns a FLASH code.
@@ -947,19 +978,7 @@ def reprint_event(store: Store, printer: Any, event_id: int, *, force: bool = Fa
     except Exception:
         log.exception("dashboard: cannot load print image %s", ev.media)
         return "print_missing"
-    try:
-        if lock is not None:
-            with lock:
-                printer.print_image(img)
-        else:
-            printer.print_image(img)
-    except Exception as e:  # PrinterError or anything else from the backend
-        log.warning("dashboard: reprint of event %s failed: %s", event_id, e)
-        try:
-            store.events.append("error", {"kind": "reprint_failed", "event_id": ev.id,
-                                          "error": f"{type(e).__name__}: {e}"[:300]})
-        except Exception:
-            log.exception("dashboard: could not log reprint failure")
+    if not print_or_log(store, printer, img, "reprint_failed", lock=lock, event_id=ev.id):
         return "print_failed"
     try:
         extra = {"source_event": ev.id}

@@ -181,7 +181,7 @@ Total about $8–12/month, under the $30 cap.
 - Accepted risk (pi-ops): the whole box, the dashboard included, runs as the pi-ops service user `bash102`, which has passwordless `sudo systemctl` for git-deploy, so it is effectively root, and pi-ops' unit has no sandboxing. A code-execution bug in the dashboard would be root on the Pi. Tailscale-only access, the password and the login limits (per parent, keyed on the Tailscale identity) are what keep it out of reach; the old dedicated, sandboxed `zozobox` user is not available under unmodified pi-ops.
 - Features:
   - See what the box prints and says today, before it happens.
-  - See the number people call.
+  - See the number people call, and print a card with it and the child's name. The card isn't archived and doesn't count as one of the day's prints.
   - Listen to every sound the soundboard button can play.
   - Reprint anything.
   - Browse and play the archive.
