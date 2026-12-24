@@ -29,7 +29,7 @@ The unit runs `python -m zozobox.run`, a small supervisor ([`zozobox/run.py`](..
 | `mood` | `python -m zozobox.mood reprocess` | Hourly: mood takes recorded while offline. |
 | `bootstrap` | `python -m zozobox.content bootstrap` | Automatically while fixed phrases, the callers' names included, are missing (not just awaiting approval). Checked a minute after start and then every 6 hours, and run at most once every 12 hours. |
 
-`nightly`, `mood` and `bootstrap` need the Anthropic key. `nightly` and `bootstrap` also need the OpenRouter key and the Azure key and region; `mood` also needs the OpenAI key. These three heavy jobs never run at the same time (the supervisor waits, and content also holds its own lock), and the content CLI enforces the spend cap. A child that exits with its configuration-error status (engine or dashboard `2`, a bad `box.toml` or a store that cannot be opened; sync `3`) is not restarted in a loop: the supervisor logs the error and retries every 5 minutes. Any other exit, an uncaught exception (`1`) included, is restarted with backoff. Anything missing from the env file is logged once at start-up and only the parts that need it are skipped, so the engine and the dashboard keep running and the health check stays green.
+`nightly`, `mood` and `bootstrap` need the Anthropic key. `nightly` and `bootstrap` also need the OpenRouter key and the Azure key and region; `mood` also needs the cloud URL and token. These three heavy jobs never run at the same time (the supervisor waits, and content also holds its own lock), and the content CLI enforces the spend cap. A child that exits with its configuration-error status (engine or dashboard `2`, a bad `box.toml` or a store that cannot be opened; sync `3`) is not restarted in a loop: the supervisor logs the error and retries every 5 minutes. Any other exit, an uncaught exception (`1`) included, is restarted with backoff. Anything missing from the env file is logged once at start-up and only the parts that need it are skipped, so the engine and the dashboard keep running and the health check stays green.
 
 Limits the supervisor puts on its jobs, because the unit is one cgroup:
 
@@ -102,9 +102,8 @@ Edit the env file as the service user: `nano ~/.config/zozobox/env`. Keep it mod
 |---|---|
 | `ANTHROPIC_API_KEY` | Anthropic Console. Create a **separate key** in a "zozobox" workspace and set a workspace spend limit (SPEC 7.0). |
 | `OPENROUTER_API_KEY` | OpenRouter, for the drawings. Add credit, then create a key with a credit limit. In its [privacy settings](https://openrouter.ai/settings/privacy), enforce zero data retention and choose **ZDR only**. |
-| `OPENAI_API_KEY` | OpenAI, for mood answers. Create a key in a separate project and set a project budget. |
 | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Azure. In the Azure portal, create a Foundry resource on the Standard (S0) tier in **East US** (`eastus`), East US 2 or West US 2, which have the HD voices. The resource's page shows its key. |
-| `ZOZOBOX_CLOUD_URL` | The worker's `PUBLIC_BASE_URL` (step 5), an `https://` URL. Sync is not started (and the token is never sent) while this or the token is still `replace-me`, or when the URL is not https. |
+| `ZOZOBOX_CLOUD_URL` | The worker's `PUBLIC_BASE_URL` (step 5), an `https://` URL. Sync and mood jobs are not started (and the token is never sent) while this or the token is still `replace-me`, or when the URL is not https. |
 | `ZOZOBOX_BOX_TOKEN` | The same value as the worker's `BOX_TOKEN` secret. |
 
 You can deploy before the worker exists: leave the cloud values as `replace-me` and fill them in after step 5. Editing the env file does not deploy anything; afterwards run `sudo systemctl restart app-zozobox`.
@@ -546,11 +545,28 @@ To go back, revert the merge on GitHub. This works only until OpenAI's old voice
 
 This applies once, to a box that already runs with OpenAI's drawings. **Merging deploys the Pi, so add the OpenRouter key before the merge.** Without it the box makes no new content at all, the stories and the weather included.
 
-1. **Before the merge, on the Pi**, add `OPENROUTER_API_KEY` to `~/.config/zozobox/env` (step 4). The old program ignores it. If the file sets `ZOZOBOX_IMAGE_MODEL`, remove that line: OpenAI's own model names don't work with OpenRouter. Keep `OPENAI_API_KEY`, which mood answers still need.
+1. **Before the merge, on the Pi**, add `OPENROUTER_API_KEY` to `~/.config/zozobox/env` (step 4). The old program ignores it. If the file sets `ZOZOBOX_IMAGE_MODEL`, remove that line: OpenAI's own model names don't work with OpenRouter. Keep `OPENAI_API_KEY` until you have done the next section.
 2. **Merge**, and wait until `git-deploy status daily-panel` shows the new commit as `active`.
 3. **Check the next letter card and coloring page** on the dashboard. The nightly job draws them once the current ones are used.
 
 Drawings the box already has are kept. To go back, revert the merge on GitHub and restore any `ZOZOBOX_IMAGE_MODEL` line you removed. This works only until OpenAI shuts down `gpt-image-2` on February 10, 2027.
+
+## Changing over to Cloudflare speech-to-text
+
+This applies once, to a box whose mood answers still go to OpenAI. **Update the worker before the merge.** Merging deploys the Pi, and the new program needs the new worker: until it is updated, mood answers wait and the dashboard shows a configuration error. The old program works with either. On Cloudflare's free plan, answers also wait once the day's free allowance is used up.
+
+1. **Update the worker** on the computer, from the branch, in `cloud/worker`: `npm install && npm run deploy`. It needs no migration and no new secret.
+2. **Check it from the Pi.** This sends one of the box's own phrases and should print its words, as in `{"text": "..."}`:
+   ```bash
+   (set -a; . ~/.config/zozobox/env; curl -sS -H "Authorization: Bearer $ZOZOBOX_BOX_TOKEN" -H "Content-Type: audio/wav" \
+     --data-binary @"$(ls ~/.local/share/zozobox/media/phrases/all_printed_today-*.wav | head -1)" "$ZOZOBOX_CLOUD_URL/api/transcribe")
+   ```
+   If it prints anything else, or no words, do not merge.
+3. **Merge**, and wait until `git-deploy status daily-panel` shows the new commit as `active`.
+4. **Do the mood check-in once** and look for the answer on the dashboard. If it is missing, go back as described below.
+5. **Remove the OpenAI key**: delete the `OPENAI_API_KEY` line from `~/.config/zozobox/env`, and delete the key in OpenAI's console once you are sure you won't go back.
+
+To go back, revert the merge on GitHub and put the key back. The new worker can stay. This works only until OpenAI shuts down its transcription models on February 26, 2027.
 
 ## Moving from the old standalone install
 

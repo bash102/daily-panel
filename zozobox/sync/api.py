@@ -158,6 +158,15 @@ class CloudApi:
         return self._call("GET", "/api/objects/" + quote_key(key),
                           timeout=self.upload_timeout_s).body
 
+    def transcribe(self, wav: bytes, *, timeout_s: float) -> str:
+        """The words in a WAV clip, "" when nobody speaks. The cloud keeps neither."""
+        data = self._json(self._call("POST", "/api/transcribe", body=wav,
+                                     content_type="audio/wav", timeout=timeout_s))
+        text = data.get("text") if isinstance(data, dict) else None
+        if not isinstance(text, str):
+            raise CloudError("transcribe: expected a text")
+        return text
+
     # -- queries ----------------------------------------------------------------
     def caller_messages(self, since: str | None = None, limit: int = 50) -> list[CallerMessage]:
         q = {"limit": str(limit)}

@@ -79,7 +79,7 @@ def test_hardware_failures_degrade_and_printer_is_retried(tmp_path, monkeypatch)
     monkeypatch.setattr(pi, "GpioButtonBackend", boom)
     monkeypatch.setattr(pi, "Pca9685LedBackend", boom)
     monkeypatch.setattr(zozobox.audio, "create_alsa_audio", boom)
-    monkeypatch.setattr(zozobox.mood.OpenAIClaudeMoodClassifier, "from_store",
+    monkeypatch.setattr(zozobox.mood.CloudMoodClassifier, "from_store",
                         classmethod(lambda cls, store: boom()))
     printer_up = {"ok": False}
     fp = FakePrinter()

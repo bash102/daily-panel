@@ -3,8 +3,11 @@
 const enc = new TextEncoder();
 
 export function bytesToBase64(bytes: Uint8Array): string {
+  // In chunks: byte by byte, a long mood clip could run past the free plan's 10 ms of CPU.
   let s = "";
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]!);
+  for (let i = 0; i < bytes.length; i += 0x2000) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x2000) as unknown as number[]);
+  }
   return btoa(s);
 }
 

@@ -44,6 +44,9 @@ export type Clock = () => Date;
 /** Same shape as the global fetch; injected so tests never hit the network. */
 export type FetchFn = (input: string | Request, init?: RequestInit) => Promise<Response>;
 
+/** A WAV clip's words, "" when nobody speaks. */
+export type Transcribe = (wav: Uint8Array) => Promise<string>;
+
 /** Logger; defaults to console. Never pass secrets or PIN digits to it. */
 export interface Logger {
   info(msg: string, ...rest: unknown[]): void;

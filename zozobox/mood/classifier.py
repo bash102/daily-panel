@@ -1,9 +1,9 @@
 """M7 mood classifier (SPEC 2.1, docs/ENGINE.md "Mood classifier contract").
 
-    clf = OpenAIClaudeMoodClassifier.from_store(store)
+    clf = CloudMoodClassifier.from_store(store)
     clf.classify(path) -> MoodResult      # engine's MoodClassifier protocol
 
-Pipeline: spend-cap check -> OpenAI speech-to-text -> empty transcript =>
+Pipeline: spend-cap check -> speech-to-text -> empty transcript =>
 unknown -> local keyword pre-match (no Claude call when unambiguous) ->
 deadline check -> spend-cap check -> Claude label. Network/timeout/auth/API
 errors and a reached spend cap => MoodResult(offline=True); when the cause is
@@ -28,7 +28,7 @@ from .errors import ServiceUnavailable
 from .keywords import has_speech, keyword_match
 from .labeler import ClaudeMoodLabeler, MoodLabeler
 from .spend import SpendLedger
-from .stt import OpenAITranscriber, Transcriber
+from .stt import CloudTranscriber, Transcriber
 
 log = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ PURPOSE_STT = "mood_stt"
 PURPOSE_LABEL = "mood_classify"
 
 
-class OpenAIClaudeMoodClassifier:
+class CloudMoodClassifier:
     def __init__(
         self,
         transcriber: Transcriber,
@@ -90,11 +90,11 @@ class OpenAIClaudeMoodClassifier:
         claude_timeout_s: float = 10.0,
         purpose_suffix: str = "",
         deadline_s: float | None = 18.0,
-    ) -> "OpenAIClaudeMoodClassifier":
-        """Production wiring. Keys come from OPENAI_API_KEY / ANTHROPIC_API_KEY;
-        models from ZOZOBOX_STT_MODEL / ZOZOBOX_CLAUDE_MODEL (optional).
+    ) -> "CloudMoodClassifier":
+        """Production wiring. Needs ANTHROPIC_API_KEY, ZOZOBOX_CLOUD_URL
+        and ZOZOBOX_BOX_TOKEN; ZOZOBOX_CLAUDE_MODEL is optional.
 
-        No SDK retries (max_retries=0). The SDK timeouts apply per phase
+        No retries. The timeouts apply per phase
         (connect/read/write), not to the whole call, so they alone can't bound
         a call; deadline_s (default 18 s, under the engine's
         classify_timeout_s=20) bounds the Claude step by the time left after
@@ -104,7 +104,7 @@ class OpenAIClaudeMoodClassifier:
         text paid twice for it; a fraction of a cent per take). Pass
         deadline_s=None for offline reprocessing."""
         return cls(
-            OpenAITranscriber(timeout_s=stt_timeout_s, max_retries=0),
+            CloudTranscriber(timeout_s=stt_timeout_s),
             ClaudeMoodLabeler(timeout_s=claude_timeout_s, max_retries=0,
                               child_name=lambda: store.settings.child_name),
             ledger=SpendLedger(store),

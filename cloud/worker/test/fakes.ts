@@ -164,6 +164,8 @@ export interface World {
   r2: FakeR2;
   twilio: FakeTwilio;
   clock: FakeClock;
+  /** Clips sent to speech-to-text; each answers "I'm happy.". */
+  clips: Uint8Array[];
 }
 
 export function makeWorld(start = "2026-11-25T15:00:00.000Z", settings: Partial<Settings> = {}): World {
@@ -172,14 +174,19 @@ export function makeWorld(start = "2026-11-25T15:00:00.000Z", settings: Partial<
   const twilio = new FakeTwilio();
   const clock = new FakeClock(new Date(start));
   const log: Logger = { info() {}, warn() {}, error() {} };
+  const clips: Uint8Array[] = [];
   const deps = makeDeps({
     db,
     archive: r2,
     twilio,
+    transcribe: async (wav) => {
+      clips.push(wav);
+      return "I'm happy.";
+    },
     twilioAccountSid: "AC" + "0".repeat(32),
     settings: { ...TEST_SETTINGS, ...settings },
     now: clock.now,
     log,
   });
-  return { deps, db, r2, twilio, clock };
+  return { deps, db, r2, twilio, clock, clips };
 }

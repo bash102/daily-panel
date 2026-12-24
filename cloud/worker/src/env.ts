@@ -2,6 +2,7 @@
 export interface Env {
   ARCHIVE: R2Bucket;
   DB: D1Database;
+  AI: Ai;
 
   // secrets (wrangler secret put ...)
   TWILIO_ACCOUNT_SID: string;

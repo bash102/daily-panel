@@ -118,22 +118,22 @@ Pulse times: `LedConfig` in `zozobox/config.py`.
 | Safety check on text **and images** | **Claude** (`claude-opus-5-5`, vision) | An independent second call that reviews each story and each generated image against the content rules in 2.4 and 7.1. A different vendor from the image generator, so one model's blind spots aren't checked by the same model. |
 | Coloring pages and letter-card drawings | **OpenRouter** (currently Microsoft's `mai-image-2.7-flash`; `ZOZOBOX_IMAGE_MODEL` changes it) | Prompted for thick black line art on a white background. The Pi converts the result to 1-bit at the QL-800's 62mm / 300 dpi width with Pillow. Claude can't generate images. Read "Data retention" below before changing the model. |
 | Text-to-speech (stories, prompts, fixed phrases) | **Azure Speech** HD voice (currently Tiana) | Use one fixed warm, gentle voice everywhere so the child hears one consistent "box voice". Fixed phrases ("Shh, the box is sleeping", "A message from <name>!") are generated once and cached permanently. |
-| Speech-to-text (mood answers) | **OpenAI transcription** (`gpt-4o-mini-transcribe`, ~$0.003/min) | The transcript goes to Claude for the mood label. Toddler speech will often fail; the `unknown` path in 2.1 covers that. |
+| Speech-to-text (mood answers) | **Whisper** (`whisper-large-v3-turbo`) on Cloudflare Workers AI, through the box's own worker (~$0.0005/min) | The transcript goes to Claude for the mood label. Toddler speech will often fail; the `unknown` path in 2.1 covers that. |
 | Archive | **Cloudflare R2** | See 7.3. |
 | Twilio relay, review timer, SMS | **Cloudflare Workers** (with R2) | Handles the Twilio webhooks, the caller list, the 1-hour publish timer and the SMS. Works while the Pi is offline. |
 | Weather | A free weather API (e.g. Open-Meteo, no key needed) | Fetched daily; Claude turns it into toddler-friendly phrasing. |
 
-**Keys:** reuse the existing Anthropic and OpenAI accounts (already on the Pi for another project), but create a **separate API key per project** for the button box. Group them in an Anthropic Console workspace and an OpenAI project, and set provider-side spend limits there (Anthropic workspace limit, OpenAI project budget). That makes the $30/month cap (7.5) enforceable and the bill traceable.
+**Keys:** reuse the existing Anthropic account (already on the Pi for another project), but create a **separate API key** for the button box in its own Anthropic Console workspace, and set a spend limit there. Give the OpenRouter key a credit limit too. That makes the $30/month cap (7.5) enforceable and the bill traceable.
 
-**Where the nightly job runs:** on the Pi, as a scheduled Python job using the keys above. Generation needs the internet anyway. The Worker only handles Twilio, R2 and timers.
+**Where the nightly job runs:** on the Pi, as a scheduled Python job using the keys above. Generation needs the internet anyway. The Worker only handles Twilio, R2, timers and speech-to-text.
 
-**Data retention:** Anthropic and OpenAI keep API data for a limited time for abuse monitoring by default, and neither trains on it. True zero retention needs approval from each of them. Drawing requests ask OpenRouter for [zero data retention](https://openrouter.ai/docs/guides/features/zdr), which excludes only content flagged as possible child abuse material and any storage turned on in the account. Unless the account is set to **ZDR only**, OpenRouter also counts providers that keep requests for abuse checks. The Microsoft model is not one of them; Google's are, and may keep flagged requests for up to 90 days. Microsoft [says](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security) it doesn't store the text or audio of real-time speech. From the family, only the child's name, the age range, mood clips and their transcripts, and what 7.1 (Privacy) lists are sent.
+**Data retention:** Anthropic keeps API data for a limited time for abuse monitoring by default, and doesn't train on it. True zero retention needs its approval. Cloudflare [says](https://developers.cloudflare.com/workers-ai/platform/data-usage/) Workers AI keeps the audio and the text of mood answers only as long as it takes to answer, and doesn't train on them. Drawing requests ask OpenRouter for [zero data retention](https://openrouter.ai/docs/guides/features/zdr), which excludes only content flagged as possible child abuse material and any storage turned on in the account. Unless the account is set to **ZDR only**, OpenRouter also counts providers that keep requests for abuse checks. The Microsoft model is not one of them; Google's are, and may keep flagged requests for up to 90 days. Microsoft [says](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security) it doesn't store the text or audio of real-time speech. From the family, only the child's name, the age range, mood clips and their transcripts, and what 7.1 (Privacy) lists are sent.
 
 **Estimated monthly cost:**
 - Claude: ~$3–6
 - Drawings: about $1 (about 2 per day, $0.01 each)
 - TTS: about $1
-- Speech-to-text: < $0.50
+- Speech-to-text: free tier
 - Twilio: ~$2–3
 - R2 and Workers: free tier
 
@@ -202,4 +202,4 @@ Total about $8–12/month, under the $30 cap.
 ## 9. Open items
 1. ~~LED driver part selection~~ → decided: Adafruit PCA9685 (#815).
 2. ~~Handset~~ → decided: Native Union POP Phone (USB-C), no hook switch in v1. Still to do: confirm Linux detects it as USB audio (`aplay -l`, `arecord -l`) and check whether its button shows up as an input key (`evtest`).
-3. ~~Cloud services~~ → decided (see 7.0). At build time: confirm the current OpenRouter image and OpenAI transcription model names and prices.
+3. ~~Cloud services~~ → decided (see 7.0). At build time: confirm the current OpenRouter image and Workers AI speech-to-text model names and prices.
