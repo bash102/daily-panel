@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import secrets
 import unicodedata
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -19,6 +20,7 @@ MAX_PER_DAY = 20
 DEFAULT_ID = "default"  # the fallback caller, see `effective`
 _ID = re.compile(r"[A-Za-z0-9_]{1,64}")
 _E164 = re.compile(r"\+[1-9][0-9]{6,14}")  # the worker checks the same pattern
+_LINK = re.compile(r"[0-9a-f]{64}")
 # Numbers Twilio reports when the caller hides theirs: one of these in the list
 # would let every hidden caller in.
 _HIDDEN = frozenset({"+266696687", "+7378742833", "+2562533", "+8656696", "+86282452253"})
@@ -28,9 +30,10 @@ _HIDDEN = frozenset({"+266696687", "+7378742833", "+2562533", "+8656696", "+8628
 class Caller:
     id: str
     name: str
-    number: str = field(repr=False)  # E.164; "" only for the fallback caller
+    number: str = field(repr=False)  # E.164, or "" for none
     hold: bool = False
     per_day: int | None = None
+    link: str | None = field(default=None, repr=False)  # SHA-256 of the secret, in hex
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,13 @@ class PhoneLine:
 
 def new_caller_id() -> str:
     return uuid.uuid4().hex
+
+
+def new_link() -> tuple[str, str]:
+    """(secret, link) for a new private link. Only `link`, the secret's hash, is
+    saved: show the secret once and never log it."""
+    secret = secrets.token_urlsafe(32)
+    return secret, hashlib.sha256(secret.encode()).hexdigest()
 
 
 def normalize_number(s: str) -> str:
@@ -83,13 +93,13 @@ def parse_phone_line(v: Any) -> PhoneLine:
     for i, entry in enumerate(raw, 1):
         where = f"caller {i}"
         if not isinstance(entry, dict):
-            raise SettingsError(f"{where}: needs a name and a number")
+            raise SettingsError(f"{where}: needs a name")
         cid, text = entry.get("id"), entry.get("number")
         if not isinstance(cid, str) or not _ID.fullmatch(cid) or cid == DEFAULT_ID:
             raise SettingsError(f"{where}: bad id")
         name = _parse_phrase(entry.get("name"), f"{where} name", 1, CALLER_NAME_MAX)
         try:
-            number = normalize_number(text if isinstance(text, str) else "")
+            number = "" if text == "" else normalize_number(text if isinstance(text, str) else "")
         except ValueError as e:
             raise SettingsError(f"{where}: check the phone number") from e
         hold, per_day = entry.get("hold", False), entry.get("per_day")
@@ -97,12 +107,17 @@ def parse_phone_line(v: Any) -> PhoneLine:
             raise SettingsError(f"{where}: hold must be true or false")
         if per_day is not None and (type(per_day) is not int or not 1 <= per_day <= MAX_PER_DAY):
             raise SettingsError(f"{where}: messages per day must be 1 to {MAX_PER_DAY}, or empty")
+        link = entry.get("link")
+        if link is not None and not (isinstance(link, str) and _LINK.fullmatch(link)):
+            raise SettingsError(f"{where}: bad link")
         for other in callers:
             if other.id == cid:
                 raise SettingsError(f"{where}: same id as another caller")
-            if other.number == number:
+            if number and other.number == number:
                 raise SettingsError(f"{where}: same number as another caller")
-        callers.append(Caller(cid, name, number, hold, per_day))
+            if link and other.link == link:
+                raise SettingsError(f"{where}: same link as another caller")
+        callers.append(Caller(cid, name, number, hold, per_day, link))
     reply = v.get("reply_contact")
     if reply is not None and not any(c.id == reply for c in callers):
         raise SettingsError("reply contact must be one of the callers")

@@ -1141,20 +1141,21 @@ def phone_line_fingerprint(line: PhoneLine) -> str:
 
 def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
                     saved: PhoneLine) -> tuple[Caller, ...]:
-    """Give each caller the id of the saved person they are; the others keep
-    their new one. A posted id counts unless both the name and the number
-    changed: that is someone else typed over the row. After that, a saved id
-    nobody claimed goes to the caller with its number."""
+    """Give each caller the id and link of the saved person they are; the others
+    keep their new id and have no link. A posted id counts unless both the name
+    and the number changed: that is someone else typed over the row. After that,
+    a saved id nobody claimed goes to the caller with its number, if it has one."""
     unused = {c.id: c for c in saved.callers}
     out = list(callers)
     for i, (c, cid) in enumerate(zip(callers, posted, strict=True)):
         old = unused.get(cid)
         if old and (c.name == old.name or c.number == old.number):
-            out[i] = replace(c, id=unused.pop(cid).id)
-    by_number = {c.number: c.id for c in unused.values()}
+            del unused[cid]
+            out[i] = replace(c, id=old.id, link=old.link)
+    by_number = {c.number: c for c in unused.values() if c.number}
     for i, c in enumerate(out):
-        if c is callers[i] and c.number in by_number:
-            out[i] = replace(c, id=by_number[c.number])
+        if c is callers[i] and (old := by_number.get(c.number)):
+            out[i] = replace(c, id=old.id, link=old.link)
     return tuple(out)
 
 
@@ -1169,11 +1170,9 @@ def parse_phone_form(rows: list[tuple[str, str, str, str, str]], reply: str | No
     if not filled:
         return PhoneLine((), None), []
     limits: list[int | None] = []
-    for pos, (_, name, number, _, per_day) in filled:
+    for pos, (_, name, _, _, per_day) in filled:
         if not name.strip():
             errors.append(f"Caller {pos}: add a name")
-        elif not number.strip():
-            errors.append(f"Caller {pos}: add a phone number")
         text = per_day.strip()
         limit = int(text) if re.fullmatch(r"[0-9]{1,2}", text) else None
         if text and not (limit and limit <= MAX_PER_DAY):
@@ -1190,7 +1189,7 @@ def parse_phone_form(rows: list[tuple[str, str, str, str, str]], reply: str | No
         return None, errors
     try:
         callers = parse_phone_line({"reply_contact": None, "callers": [
-            {"id": new_caller_id(), "name": name, "number": number, "hold": hold == "1",
+            {"id": new_caller_id(), "name": name, "number": number.strip(), "hold": hold == "1",
              "per_day": limit}
             for (_, (_, name, number, hold, _)), limit in zip(filled, limits)]}).callers
     except SettingsError as e:

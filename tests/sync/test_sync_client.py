@@ -77,6 +77,7 @@ def test_config_state_survives_restart(make_client, cloud, store):
 
 
 JO = Caller("c1", "Aunt Jo", "+15551234567")
+LINK = "0123456789abcdef" * 4
 
 
 def test_changed_caller_list_is_pushed_once(client, cloud, store):
@@ -85,9 +86,14 @@ def test_changed_caller_list_is_pushed_once(client, cloud, store):
     assert client.run_once().config_queued
     assert cloud.config["phone_line"] == {
         "callers": [{"id": "c1", "name": "Aunt Jo", "number": "+15551234567", "hold": False,
-                     "per_day": None}], "reply_contact": "c1"}
+                     "per_day": None, "link": None}], "reply_contact": "c1"}
     assert not client.run_once().config_queued
     assert len(cloud.puts(CONFIG_KEY)) == 2
+    store.settings.phone_line = PhoneLine((replace(JO, number="", link=LINK),), "c1")
+    assert client.run_once().config_queued
+    (sent,) = cloud.config["phone_line"]["callers"]
+    assert (sent["number"], sent["link"]) == ("", LINK)
+    assert not client.run_once().config_queued
 
 
 @pytest.mark.parametrize("field, value", [
@@ -119,10 +125,11 @@ def test_config_the_worker_spells_differently_is_not_pushed_again(client, cloud,
     assert rep.ok and not rep.config_queued
 
 
-@pytest.mark.parametrize("dropped, resent", [(("hold",), False), (("hold", "per_day"), True)])
-def test_worker_never_keeps_hold_but_is_sent_a_limit_it_dropped(client, cloud, store, clock,
-                                                                dropped, resent):
-    store.settings.phone_line = PhoneLine((replace(JO, hold=True, per_day=2),), "c1")
+@pytest.mark.parametrize("dropped, resent", [
+    (("hold",), False), (("hold", "per_day"), True), (("hold", "link"), True)])
+def test_worker_never_keeps_hold_but_is_sent_what_else_it_dropped(client, cloud, store, clock,
+                                                                  dropped, resent):
+    store.settings.phone_line = PhoneLine((replace(JO, hold=True, per_day=2, link=LINK),), "c1")
     client.run_once()
     for caller in cloud.config["phone_line"]["callers"]:
         for key in dropped:
@@ -142,6 +149,28 @@ def test_number_callers_dial_is_kept_for_the_dashboard(client, cloud, clock):
     clock.advance(hours=1)
     assert client.run_once().ok
     assert load_status(client.store.data_dir).phone_number == "+15555550123"
+
+
+def test_a_worker_from_before_links_is_not_sent_a_list_without_any_again(client, cloud, store,
+                                                                         clock):
+    store.settings.phone_line = PhoneLine((JO,), "c1")
+    client.run_once()
+    del cloud.config["phone_line"]["callers"][0]["link"]
+    clock.advance(hours=1)
+    assert not client.run_once().config_queued
+
+
+def test_message_page_is_kept_until_the_worker_sends_none(client, cloud, store):
+    page = "https://box.example.test/messages/"
+    client.run_once()
+    assert load_status(store.data_dir).message_page is None
+    for sent, kept in ((page, page), ("", None), (page, page), (5, None), (page, page)):
+        cloud.config["message_page"] = sent
+        client.run_once()
+        assert load_status(store.data_dir).message_page == kept
+    del cloud.config["message_page"]  # an older worker, which has no such page
+    client.run_once()
+    assert load_status(store.data_dir).message_page is None
 
 
 def test_older_worker_without_a_phone_line_is_left_alone(client, cloud, clock):
@@ -190,7 +219,7 @@ def test_refused_config_is_not_queued_again_while_pending(client, cloud, store, 
 
 
 def test_logs_never_show_a_caller(client, cloud, store, clock, caplog):
-    store.settings.phone_line = PhoneLine((JO,), "c1")
+    store.settings.phone_line = PhoneLine((replace(JO, link=LINK),), "c1")
     cloud.add_rejected("CA1", "+15557654321", "2026-11-25T12:00:00.000Z")
     cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z", caller_id="c1",
                      caller="+15551234567", caller_name="Aunt Jo")
@@ -202,7 +231,7 @@ def test_logs_never_show_a_caller(client, cloud, store, clock, caplog):
         cloud.fail_next(422)
         client.run_once()
     assert "phone_line" in caplog.text
-    for secret in ("Aunt Jo", "5551234567", "5557654321"):
+    for secret in ("Aunt Jo", "5551234567", "5557654321", LINK):
         assert secret not in caplog.text
         assert secret not in repr(client.api.caller_messages()) + repr(client.api.rejected_calls())
 
@@ -1004,6 +1033,19 @@ def test_import_holds_messages_by_the_rule(client, cloud, store):
     assert store.recordings.get("RE1").live
     assert len(store.recordings.history()) == 2
     assert len(store.events.query(types=["recording"])) == 2
+
+
+def test_messages_from_a_private_link_are_imported_and_held_by_the_rule(client, cloud, store):
+    store.settings.phone_line = PhoneLine((
+        Caller("c1", "Nana", "", link=LINK), Caller("c2", "Ben", "", hold=True)), None)
+    free, waits = "web_" + "1" * 32, "web_" + "2" * 32
+    cloud.add_caller(free, b"one", "2026-11-25T12:00:00.000Z", caller_id="c1", caller=None,
+                     caller_name="Nana")
+    cloud.add_caller(waits, b"two", "2026-11-25T13:00:00.000Z", caller_id="c2", caller=None,
+                     caller_name="Ben")
+    assert client.run_once().imported == [free, waits]
+    assert store.recordings.get(free).live
+    assert store.recordings.get(waits).status is RecStatus.HELD
 
 
 def test_held_child_message_is_announced_only_once_approved(client, cloud, store, clock):

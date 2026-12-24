@@ -16,7 +16,7 @@ from markupsafe import escape
 
 from zozobox.content import ClaudeError
 from zozobox.dashboard import create_app
-from zozobox.dashboard.queries import describe_messages, withhold_status
+from zozobox.dashboard.queries import describe_messages, sync_info, withhold_status
 from zozobox.dashboard.templates import CSS, JS
 from zozobox.phone_line import Caller, PhoneLine
 from zozobox.store import PRINT_ROTATION, RECORD_MESSAGE, Kind, RecStatus, RequestStatus, Slot
@@ -186,6 +186,17 @@ def set_phone_number(dash, number):
     state = SyncState()
     state.status.phone_number = number
     save_state(state_path(dash.store.data_dir), state)
+
+
+@pytest.mark.parametrize("saved, shown", [
+    (None, None), ("https://box.example.test/messages/", "https://box.example.test/messages/"), (5, None)])
+def test_sync_info_has_the_message_page(dash, saved, shown):
+    from zozobox.sync.state import SyncState, save_state, state_path
+
+    state = SyncState()
+    state.status.message_page = saved
+    save_state(state_path(dash.store.data_dir), state)
+    assert sync_info(dash.store).message_page == shown
 
 
 @pytest.mark.parametrize("number, shown", [
@@ -1519,8 +1530,7 @@ def test_hidden_beats_the_display_of_buttons(client):
 
 
 @pytest.mark.parametrize("rows,messages", [
-    ([EMPTY, ("", "Ben", ""), ("", "", "555 345 6789")],
-     ["Caller 2: add a phone number", "Caller 3: add a name"]),
+    ([EMPTY, ("", "Ben", ""), ("", "", "555 345 6789")], ["Caller 3: add a name"]),
     ([EMPTY, ("", "Ben", "12345")], ["Caller 2: check the phone number"]),
     ([_row(AVA), EMPTY, ("", "Ben", "1 555 123 4567")],
      ["Caller 3: same number as another caller"]),
@@ -1591,6 +1601,45 @@ def test_phone_line_ids_follow_the_person(dash, client, rows, ids):
     assert _post_phone(client, _phone(*rows)).status_code == 303
     got = [c.id for c in dash.store.settings.phone_line.callers]
     assert [i if i in ("ava1", "la1") else None for i in got] == ids and len(set(got)) == len(ids)
+
+
+def test_phone_line_caller_without_a_number(dash, client):
+    assert _post_phone(client, _phone(("", "Nana", " "), ("", "Ben", ""), reply="1")).status_code == 303
+    line = dash.store.settings.phone_line
+    assert [(c.name, c.number, c.link) for c in line.callers] == [("Nana", "", None), ("Ben", "", None)]
+    assert line.reply_contact == line.callers[0].id != line.callers[1].id
+    assert _phone_rows(client.get("/settings").text) == ([*map(_row, line.callers)], "1")
+
+
+NANA = Caller("nana1", "Nana", "", link="a" * 64)
+POP = Caller("pop1", "Pop", "", link="b" * 64)
+
+
+@pytest.mark.parametrize("rows,kept", [
+    ([_row(AVA), _row(NANA), _row(POP)], ["ava1", "nana1", "pop1"]),
+    ([_row(POP), _row(NANA), _row(AVA)], ["pop1", "nana1", "ava1"]),
+    ([("ava1", "Ava's dad", AVA.number)], ["ava1"]),                # name only
+    ([("ava1", AVA.name, "5553456789")], ["ava1"]),                 # number only
+    ([("ava1", AVA.name, "")], ["ava1"]),                           # number removed
+    ([("", "Ava", AVA.number)], ["ava1"]),                          # retyped, same number
+    ([_row(NANA), ("pop1", "Grandpa", "")], ["nana1", "pop1"]),     # one is renamed
+    ([("nana1", "Nana", "5553456789")], ["nana1"]),                 # got a number
+    ([("ava1", "Ben", "5553456789")], [None]),                      # someone else
+    ([("ava1", "Ben", "")], [None]),
+    ([("nana1", "Ben", "5553456789")], [None]),
+    ([("nana1", "", ""), ("", "Ben", "")], [None]),                 # new, also without a number
+    ([("", "Nana", "")], [None]),
+])
+def test_phone_line_links_follow_the_person(dash, client, rows, kept):
+    ava = replace(AVA, link="c" * 64)
+    saved = {c.id: c.link for c in (ava, NANA, POP)}
+    # Someone else in the list, so that saving the same rows is still a change.
+    _save_line(dash, ava, NANA, POP, LA)
+    assert _post_phone(client, _phone(*rows)).status_code == 303
+    got = [(c.id, c.link) for c in dash.store.settings.phone_line.callers]
+    assert [(i, link) if i in saved else (None, link) for i, link in got] == [
+        (i, saved.get(i)) for i in kept]
+    assert len({i for i, _ in got}) == len(kept)
 
 
 def test_phone_line_same_new_row_sent_twice(dash, client):

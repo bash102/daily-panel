@@ -45,6 +45,7 @@ class SyncStatus:
     uploaded_total: int = 0
     imported_total: int = 0
     phone_number: str | None = None
+    message_page: str | None = None  # the private links' address; None: the worker has no such page
 
 
 @dataclass
