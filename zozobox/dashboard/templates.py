@@ -24,7 +24,7 @@ nav a{color:var(--fg);text-decoration:none;padding:4px 0}
 nav a.on{color:var(--accent);font-weight:600}
 nav form{margin:0 0 0 auto}
 main{max-width:960px;margin:0 auto;padding:16px}
-h1{font-size:1.4rem;margin:.2rem 0 1rem}h2{font-size:1.1rem;margin:1.2rem 0 .5rem}
+h1{font-size:1.4rem;margin:.2rem 0 1rem}h2{font-size:1.1rem;margin:1.2rem 0 .5rem;overflow-wrap:anywhere}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;
 margin:0 0 12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
@@ -191,9 +191,9 @@ BASE = r"""<!doctype html>
 CSRF = '<input type="hidden" name="csrf_token" value="{{ csrf }}">'
 
 MACROS = r"""
-{% macro media(rel) -%}
+{% macro media(rel, label="") -%}
 {% if rel %}{% set mk = rel|media_kind %}
-{% if mk == 'audio' %}<audio controls preload="none" src="{{ rel|media_url }}"></audio>
+{% if mk == 'audio' %}<audio controls preload="none" src="{{ rel|media_url }}"{% if label %} aria-label="{{ label }}"{% endif %}></audio>
 {% elif mk == 'image' %}<a href="{{ rel|media_url }}"><img class="preview" loading="lazy" src="{{ rel|media_url }}" alt=""></a>
 {% else %}<a href="{{ rel|media_url }}">{{ rel }}</a>{% endif %}
 {% endif %}
@@ -222,7 +222,8 @@ MACROS = r"""
 {% if r.slot.value == 'child_user' %}{{ child_name }}{% elif r.id in callers %}{{ callers[r.id].name }}{% else %}Caller{% endif %}
 {%- endmacro %}
 {% macro rec_status(r, callers={}) -%}
-{% if r.id in callers %}{{ caller_state(callers[r.id]) }}
+{% if r.status.value == 'held' %}<a class="chip warn" href="/approvals">waiting for approval</a>
+{% elif r.id in callers %}{{ caller_state(callers[r.id]) }}
 {% else %}<span class="chip {{ 'ok' if r.status.value == 'live' else ('bad' if r.status.value == 'withheld' else '') }}">{{ r.status.value }}</span>{% endif %}
 {% if r.heard_at %}<span class="chip">heard {{ r.heard_at|local }}</span>{% endif %}
 {% if r.published_at %}{% if r.status.value == 'live' %}<span class="chip ok">published {{ r.published_at|local }}</span>{% else %}<span class="chip">previously published {{ r.published_at|local }}</span>{% endif %}{% endif %}
@@ -346,9 +347,18 @@ Last good sync: {% if h.sync.last_ok_at %}{{ h.sync.last_ok_at|local }}{% else %
 
 APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Approvals</h1>
-{% if holds %}<p>These wait for your OK: {% for k in holds %}{{ hold_labels[k] }}{{ '.' if loop.last else ',' }} {% endfor %}<a href="/settings">Change in Settings</a></p>
-{% elif holds is not none %}{% if items %}<p>New items don't wait for approval. The ones below still need your OK.</p>
+{% if holds or some_callers %}<p>These wait for your OK: {% for k in holds %}{{ hold_labels[k] }}{{ ', ' if not loop.last or some_callers }}{% endfor %}{% if some_callers %}Messages from some callers{% endif %}. <a href="/settings">Change in Settings</a></p>
+{% elif holds is not none %}{% if items or held %}<p>New items don't wait for approval. The ones below still need your OK.</p>
 {% else %}<p>Nothing waits for approval right now. You can change that in <a href="/settings">Settings</a>.</p>{% endif %}{% endif %}
+{% if held is none %}<p class="warn">Messages unavailable.</p>{% endif %}
+{% for rec, who in held or [] %}{% set what = 'message from ' ~ who ~ ', ' ~ rec.created_at|local %}<div class="card" id="message-{{ rec.id }}">
+<h2>From {{ who }} <span class="small muted">{{ rec.created_at|local }}</span></h2>
+{{ m.media(rec.media, 'Play the ' ~ what) }}
+<div class="row" style="margin-top:8px">
+<form class="inline" method="post" action="/recordings/{{ rec.id }}/approve">""" + CSRF + r"""<button class="primary" aria-label="Approve the {{ what }}">Approve</button></form>
+<form class="inline" method="post" action="/recordings/{{ rec.id }}/reject">""" + CSRF + r"""<button class="danger" aria-label="Reject the {{ what }}">Reject</button></form>
+</div></div>
+{% endfor %}
 {% for item in items %}<div class="card" id="item-{{ item.id }}">
 <h2>{{ item.kind.value|capitalize }} <span class="small muted">{{ item.created_at|local }}{% if item.for_date %} · for {{ item.for_date }}{% endif %}</span></h2>
 {{ m.content_status(item) }}
@@ -359,7 +369,7 @@ APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block
 <form class="inline" method="post" action="/approvals/{{ item.id }}/approve">""" + CSRF + r"""<button class="primary" {{ 'disabled' if item.safety.value == 'failed' }}>Approve</button></form>
 <form class="inline" method="post" action="/approvals/{{ item.id }}/reject">""" + CSRF + r"""<button class="danger">Reject</button></form>
 </div></div>
-{% else %}{% if holds is none or holds %}<p class="muted">Nothing is waiting for approval.</p>{% endif %}{% endfor %}
+{% else %}{% if held == [] and (holds is none or holds or some_callers) %}<p class="muted">Nothing is waiting for approval.</p>{% endif %}{% endfor %}
 {% endblock %}"""
 
 ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
@@ -418,6 +428,7 @@ RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% bloc
 {{ m.media(child.rec.media) }}
 {% if child.in_review %}<p><b>In review{% if child.paused %} (paused for quiet hours){% endif %}:</b> <span data-ends="{{ child.ends_at.isoformat() }}">{{ child.remaining_s|remaining }}</span>. {% if reply %}{{ reply }} gets it{% else %}It is published{% endif %} around {{ child.ends_at|local }} unless the cloud receives your request to withhold it first. <span class="small muted">(The review clock stops during quiet hours.)</span></p>
 {% elif child.published %}<p>Published{% if reply %} to {{ reply }}'s line{% endif %} {{ child.rec.published_at|local }}. Withholding removes it from the line once the cloud confirms.</p>
+{% elif child.rec.meta.held %}<p>You approved it, so there is no review delay. The cloud hasn't reported publishing it yet (it publishes outside quiet hours, once the box has synced). You can still withhold it.</p>
 {% else %}<p>The review window is over but the cloud hasn't reported publishing it yet (it publishes outside quiet hours, once the box has synced). You can still withhold it.</p>{% endif %}
 <form method="post" action="/recordings/{{ child.rec.id }}/withhold" data-confirm="Request withholding? The message may still play or publish until the cloud confirms.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
 </div>{% else %}<p class="muted">No live message from {{ child_name }}.</p>{% endif %}

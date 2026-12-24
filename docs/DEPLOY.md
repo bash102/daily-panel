@@ -389,6 +389,8 @@ zbox zozobox.content bootstrap        # phrases, evergreen, soundboard pack
 
 **Updating** is merging to `main`. Never `git pull`, edit or `git reset` inside `~/apps/daily-panel`: a local change blocks deploys with "worktree has local changes", and pi-ops' README explains how to recover. Changes to `deploy/host-setup.sh` need a manual re-run (`sudo ~/apps/daily-panel/deploy/host-setup.sh`); git-deploy does not run it.
 
+**Going back to an older version.** Approve or reject every held voice message on **Approvals** first: older versions can't read them.
+
 ## Changing over to the generic names
 
 This applies once, to a box and worker from before the code stopped naming people. **Merging deploys the Pi, so migrate and deploy the worker before the merge.** The old worker cannot use the renamed D1 tables. **"The new worker" in this section is the one at commit `a158458`, not a later one**: later versions refuse the old box's recordings of the child, ignore its commands to withhold them, and their migrations fail on a database that has only `0001`. The old box works with the old worker and with that one, so no message is lost on the way. The box is stopped only to make a safe backup, and it stays stopped until it runs the new code so that the backup is complete. Pick a quiet time.

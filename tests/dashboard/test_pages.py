@@ -15,11 +15,12 @@ from markupsafe import escape
 
 from zozobox.content import ClaudeError
 from zozobox.dashboard import create_app
-from zozobox.dashboard.queries import withhold_status
+from zozobox.dashboard.queries import describe_messages, withhold_status
 from zozobox.dashboard.templates import CSS, JS
 from zozobox.phone_line import Caller, PhoneLine
 from zozobox.store import PRINT_ROTATION, RECORD_MESSAGE, Kind, RecStatus, RequestStatus, Slot
 from zozobox.store.settings import HOLD_KINDS, ComfortThing
+from zozobox.sync.client import child_withhold_key
 
 
 @pytest.fixture
@@ -1973,3 +1974,147 @@ def test_pages_render_with_a_held_message(dash, client, items, slot):
               "/reprint", "/settings"):
         assert client.get(p).status_code == 200, p
     assert rec.media in client.get("/recordings").text
+
+
+# -- voice messages held for a parent's OK ------------------------------------------------------
+
+WAITS = '<a class="chip warn" href="/approvals">waiting for approval</a>'
+
+
+def _held(dash, rec_id, caller_id=None, stored=None, *, slot=Slot.ALLOWED_CALLERS, **ago):
+    rel = f"recordings/{slot.value}/{rec_id}.wav"
+    dash.media(rel, b"RIFF")
+    return dash.store.recordings.put(
+        slot, rel, rec_id=rec_id, caller_id=caller_id, held=True,
+        created_at=dash.clock() - timedelta(**ago), meta={"caller_name": stored})
+
+
+def test_approvals_lists_held_messages_first(dash, client, items):
+    _save_line(dash, AVA, reply="ava1")
+    _held(dash, "ava_msg", "ava1", "Old name", hours=3)
+    _held(dash, "cleo_msg", "cleo1", "Cleo", hours=2)
+    _held(dash, "own_msg", slot=Slot.CHILD_USER, hours=1)
+    t = html.unescape(client.get("/approvals").text)
+    order = ["From Ava's mom", "From Cleo", "From Buddy to Ava's mom", "Buddy and the Kind Cloud"]
+    assert [t.index(s) for s in order] == sorted(t.index(s) for s in order)
+    for rec_id, who, at in (("ava_msg", "Ava's mom", "07:00"), ("cleo_msg", "Cleo", "08:00"),
+                            ("own_msg", "Buddy to Ava's mom", "09:00")):
+        card = t[t.index(f'id="message-{rec_id}"'):]
+        card = card[:card.index("</div></div>")]
+        label = re.search(r'aria-label="Play the (message from [^"]+)"', card).group(1)
+        assert label.startswith(f"message from {who}, ") and at in label and at in card
+        assert f"/{rec_id}.wav" in card
+        for action in ("approve", "reject"):
+            assert f'action="/recordings/{rec_id}/{action}"' in card
+            assert f'aria-label="{action.capitalize()} the {label}"' in card
+    assert "5551234567" not in t
+
+
+def test_held_child_message_with_nobody_to_hear_it(dash, client):
+    _save_line(dash, AVA)
+    _held(dash, "own_msg", slot=Slot.CHILD_USER)
+    assert "From Buddy <span" in client.get("/approvals").text
+
+
+def test_held_messages_are_counted_as_waiting(dash, client, items):
+    _held(dash, "one")
+    _held(dash, "two", slot=Slot.CHILD_USER)
+    assert 'Approvals <span class="chip warn">4</span>' in client.get("/settings").text
+    assert "4 item(s) waiting" in client.get("/").text
+
+
+def test_approvals_text_with_only_a_held_message(dash, client):
+    dash.store.settings.holds = []
+    _held(dash, "one")
+    t = client.get("/approvals").text
+    assert "New items don't wait for approval. The ones below still need your OK." in t
+    assert "Nothing waits for approval" not in t and "Nothing is waiting" not in t
+
+
+def test_approvals_says_when_only_some_callers_wait(dash, client):
+    _save_line(dash, replace(AVA, hold=True))
+    dash.store.settings.holds = []
+    t = client.get("/approvals").text
+    assert "These wait for your OK: Messages from some callers." in t
+    assert "Nothing waits for approval right now." not in t
+    dash.store.settings.holds = ["story"]
+    assert ("These wait for your OK: Stories, Messages from some callers."
+            in client.get("/approvals").text)
+    dash.store.settings.holds = ["callers"]
+    assert "some callers" not in client.get("/approvals").text
+
+
+@pytest.mark.parametrize("slot", [Slot.ALLOWED_CALLERS, Slot.CHILD_USER])
+def test_approve_a_held_message(dash, client, slot):
+    _held(dash, "one", slot=slot)
+    r = client.post("/recordings/one/approve", page="/approvals")
+    assert r.status_code == 303
+    assert r.headers["location"] == "/approvals?msg=approved_message"
+    assert dash.store.recordings.get("one").live
+    assert dash.store.events.query("dashboard_approve")[0].payload == {
+        "rec_id": "one", "slot": slot.value}
+    t = client.get(r.headers["location"]).text
+    assert "Approved." in t and "From " not in t
+
+
+@pytest.mark.parametrize("slot", [Slot.ALLOWED_CALLERS, Slot.CHILD_USER])
+def test_reject_a_held_message(dash, client, slot):
+    _held(dash, "one", slot=slot)
+    r = client.post("/recordings/one/reject", page="/approvals")
+    assert r.status_code == 303 and r.headers["location"] == "/approvals?msg=rejected"
+    assert dash.store.recordings.get("one").status is RecStatus.WITHHELD
+    assert dash.store.events.query("dashboard_withhold")[0].payload == {
+        "rec_id": "one", "slot": slot.value}
+    keys = [i.remote_key for i in dash.store.outbox.pending()]
+    assert keys == ([child_withhold_key("one")] if slot is Slot.CHILD_USER else [])
+
+
+def test_a_stale_approvals_page_changes_nothing(dash, client):
+    _held(dash, "approved", "a1")
+    _held(dash, "rejected", "b1", slot=Slot.CHILD_USER)
+    client.post("/recordings/approved/approve")
+    client.post("/recordings/rejected/reject")
+
+    def state():
+        return ([(r.id, r.status) for r in dash.store.recordings.history()],
+                len(dash.store.events.query()), len(dash.store.outbox.pending()))
+
+    before = state()
+    for rec_id in ("approved", "rejected", "nope", "bad%20id"):
+        for action in ("approve", "reject"):
+            r = client.post(f"/recordings/{rec_id}/{action}")
+            assert r.headers["location"] == "/approvals?msg=not_found", (rec_id, action)
+    assert state() == before
+
+
+@pytest.mark.parametrize("action", ["approve", "reject"])
+def test_held_message_actions_need_login_and_csrf(dash, client, action):
+    _held(dash, "one")
+    url = f"/recordings/one/{action}"
+    anon = dash.client()
+    r = anon.post(url, token="x", page="/login")
+    assert r.status_code == 303 and "/login" in r.headers["location"]
+    assert client.post(url, token="wrong").status_code == 403
+    assert dash.store.recordings.get("one").status is RecStatus.HELD
+
+
+def test_recordings_and_archive_link_held_messages_to_approvals(dash, client):
+    _save_line(dash, AVA, reply="ava1")
+    _held(dash, "ava_msg", "ava1")
+    _held(dash, "own_msg", slot=Slot.CHILD_USER)
+    for page in ("/recordings", "/archive?kind=recordings"):
+        t = client.get(page).text
+        assert t.count(WAITS) == 2, page
+        assert REPLACED not in t, page
+    recs = dash.store.recordings.held()
+    assert [m.state for m in describe_messages(dash.store, recs).values()] == ["held"]
+
+
+def test_message_approved_early_shows_no_review_countdown(dash, client):
+    _held(dash, "one", slot=Slot.CHILD_USER)
+    dash.store.recordings.approve("one")
+    for page in ("/recordings", "/"):
+        t = client.get(page).text
+        assert "data-ends" not in t and "in review" not in t.lower(), page
+    t = client.get("/recordings").text
+    assert "You approved it" in t and "review window is over" not in t

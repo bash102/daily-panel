@@ -173,7 +173,8 @@ class ReviewInfo:
     """The child's live message as the parent should see it. `ends_at` is the
     effective publish time (review clock paused in quiet hours, like the
     cloud). The cloud is authoritative: `published` comes from the
-    published_at the sync client copies back."""
+    published_at the sync client copies back. A message a parent approved from
+    hold has no review delay."""
     rec: Recording
     ends_at: datetime
     remaining_s: float
@@ -185,7 +186,8 @@ class ReviewInfo:
 
     @property
     def in_review(self) -> bool:
-        return self.remaining_s > 0 and self.rec.status is RecStatus.LIVE and not self.published
+        return (self.remaining_s > 0 and self.rec.status is RecStatus.LIVE and not self.published
+                and not self.rec.meta.get("held"))
 
     @property
     def paused(self) -> bool:
@@ -221,7 +223,7 @@ def review_info(store: Store, rec: Recording | None) -> ReviewInfo | None:
 class CallerMessage:
     rec: Recording
     name: str
-    state: str  # plays | no_sound | replaced | withheld | removed
+    state: str  # plays | no_sound | replaced | withheld | held | removed
 
 
 def caller_messages(store: Store) -> list[CallerMessage]:
@@ -245,6 +247,8 @@ def describe_messages(store: Store, recs: list[Recording]) -> dict[str, CallerMe
         caller = current.get(rec.id) or line.caller(line.reply_contact if old else rec.caller_id)
         if rec.status is RecStatus.WITHHELD:
             state = "withheld"
+        elif rec.status is RecStatus.HELD:
+            state = "held"
         elif rec.id in current:
             state = "plays" if store.has_sound(rec) else "no_sound"
         elif rec.status is RecStatus.LIVE and caller is None and not old:
@@ -262,6 +266,16 @@ def reply_name(store: Store) -> str | None:
     line = effective(store.settings.phone_line)
     contact = line.caller(line.reply_contact)
     return contact.name if contact else None
+
+
+def held_messages(store: Store) -> list[tuple[Recording, str]]:
+    """What waits for a parent's OK, oldest first, with whom each is from (and,
+    for the child's own, to)."""
+    recs = store.recordings.held()
+    callers = describe_messages(store, recs)
+    child, to = store.settings.child_name, reply_name(store)
+    own = f"{child} to {to}" if to else child
+    return [(r, callers[r.id].name if r.id in callers else own) for r in recs]
 
 
 def record_request(store: Store) -> tuple[BoxRequest | None, bool]:
@@ -444,7 +458,7 @@ def home(store: Store) -> Home:
     h.quiet = safe(store.is_quiet, None, "quiet hours")
 
     pending = safe(lambda: pending_approvals(store), None, "approvals")
-    h.pending_approvals = None if pending is None else len(pending)
+    h.pending_approvals = safe(lambda: waiting_count(store), None, "approvals")
     h.items = safe(lambda: today_items(store, pending or []), None, "today's content")
     h.caller_messages = safe(lambda: caller_messages(store), None, "caller messages")
     h.reply_name = safe(lambda: reply_name(store), None, "phone line")
@@ -631,3 +645,8 @@ def pending_approvals(store: Store) -> list[ContentItem]:
     (failed ones are never servable and show under safety checks instead)."""
     return [i for i in store.content.pending_approval()
             if i.approval is Approval.PENDING and i.safety is not Safety.FAILED]
+
+
+def waiting_count(store: Store) -> int:
+    """Generated items and voice messages that wait for a parent's OK."""
+    return len(pending_approvals(store)) + len(store.recordings.held())

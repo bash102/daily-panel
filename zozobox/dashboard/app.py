@@ -83,6 +83,7 @@ HOLD_LABELS = dict(zip(HOLD_KINDS, (
 FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
     "rejected": ("Rejected. It won't be served.", False),
+    "approved_message": ("Approved.", False),
     "withheld_child": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
     "withheld_caller": ("Withheld. {child} won't hear this message.", False),
     "withheld": ("Withheld.", False),
@@ -388,7 +389,7 @@ def create_app(
             ctx["flash"] = text.format(child=child_name)
         nav_pending = 0
         if s.auth:
-            nav_pending = Q.safe(lambda: len(Q.pending_approvals(store)), 0, "approvals")
+            nav_pending = Q.safe(lambda: Q.waiting_count(store), 0, "approvals")
         html = env.get_template(name).render(
             csrf=s.csrf, authed=s.auth, nav=NAV, active=ctx.pop("active", None),
             nav_pending=nav_pending, child_name=child_name,
@@ -604,8 +605,12 @@ def create_app(
     def approvals(request: Request, _s: Session = Depends(authed)):
         items = Q.safe(lambda: Q.pending_approvals(store), [], "approvals")
         holds = Q.safe(lambda: store.settings.holds, None, "settings")
+        held = Q.safe(lambda: Q.held_messages(store), None, "held messages")
+        some_callers = Q.safe(
+            lambda: "callers" not in holds
+            and any(c.hold for c in effective(store.settings.phone_line).callers), False, "callers")
         return render(request, "approvals.html", active="/approvals", title="Approvals",
-                      items=items, holds=holds)
+                      items=items, holds=holds, held=held, some_callers=some_callers)
 
     @app.post("/approvals/{item_id}/{action}")
     def approval_action(request: Request, item_id: str, action: str,
@@ -720,6 +725,25 @@ def create_app(
             return redirect("/recordings", "not_found")
         return redirect("/recordings",
                         "withheld_child" if rec.slot is Slot.CHILD_USER else "withheld_caller")
+
+    @app.post("/recordings/{rec_id}/approve")
+    def approve_message(rec_id: str, _s: Session = Depends(authed_csrf)):
+        try:
+            rec = store.recordings.approve(rec_id)
+        except StoreError:
+            return redirect("/approvals", "not_found")
+        _log_event("dashboard_approve", {"rec_id": rec_id, "slot": rec.slot.value})
+        return redirect("/approvals", "approved_message")
+
+    @app.post("/recordings/{rec_id}/reject")
+    def reject_message(rec_id: str, _s: Session = Depends(authed_csrf)):
+        # One transaction, or another parent could approve it between the check and the withhold.
+        with store.db.tx():
+            rec = store.recordings.find(rec_id)
+            if rec is None or rec.status is not RecStatus.HELD:
+                return redirect("/approvals", "not_found")
+            withhold_recording(store, rec_id)
+        return redirect("/approvals", "rejected")
 
     # -- mood / stats -----------------------------------------------------------------
     def _days(v: str, default: int) -> int:
