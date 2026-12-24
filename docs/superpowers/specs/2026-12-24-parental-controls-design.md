@@ -70,7 +70,7 @@ The switches replace the "Automatic approval starts on" date. A kind stays held 
 3. **Phone line:** the two caller fields (optional, so lists saved earlier still load), the daily limit and the new wording.
 4. **Panel:** the Settings card, the caller fields and held messages on Approvals.
 
-Steps 1, 2 and 4 reach the box by merging. Step 3 also needs an update of the live phone line, which the owner approves separately. An older phone line ignores the new fields, so either order is safe. Until it is updated, the limit isn't enforced.
+Steps 1, 2 and 4 reach the box by merging. Step 3 also needs an update of the live phone line, which the owner approves separately. An older phone line ignores the new fields, so nothing breaks in either order. Until it is updated, the limit isn't enforced and an approved message still waits for the review delay, so update it first.
 
 ## Limits
 
