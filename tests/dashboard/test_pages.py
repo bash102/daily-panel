@@ -1882,15 +1882,15 @@ def test_archive_shows_the_callers_names(dash, client):
 
 
 def test_message_names_are_escaped_and_numbers_stay_hidden(dash, client):
-    _save_line(dash, Caller("q1", '"Q" & co', "+15553456789"), reply="q1")
-    _message(dash, "q", "q1")
-    _message(dash, "gone", "gone1", "<i>Z")
+    _save_line(dash, Caller("caller_q1", '"Q" & co', "+15553456789"), reply="caller_q1")
+    _message(dash, "q", "caller_q1")
+    _message(dash, "gone", "caller_gone1", "<i>Z")
     dash.populate()
     for page in ("/", "/recordings", "/archive?kind=recordings"):
         t = client.get(page).text
         assert "&#34;Q&#34; &amp; co" in t and "<i>" not in t, page
         assert page == "/" or "&lt;i&gt;Z" in t
-        assert "5553456789" not in t and "q1" not in t and "gone1" not in t, page
+        assert "5553456789" not in t and "caller_q1" not in t and "caller_gone1" not in t, page
 
 
 def test_childs_message_names_who_hears_it(dash, client, items):
