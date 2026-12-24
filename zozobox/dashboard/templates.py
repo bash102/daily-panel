@@ -120,7 +120,7 @@ JS = r"""
   if(share)share.addEventListener("click",function(ev){
     var card=share.getAttribute("data-card").replace(/\r?\n/g,"\r\n");
     var files=[new File([card],"contact.vcf",{type:"text/vcard"})];
-    if(!navigator.canShare||!navigator.canShare({files:files}))return; // the link downloads it
+    if(!navigator.canShare||!navigator.canShare({files:files}))return;
     ev.preventDefault();
     navigator.share({files:files}).catch(function(e){
       if(e.name!=="AbortError")window.location.href=share.href;});
