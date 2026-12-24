@@ -224,11 +224,15 @@ def _fmt_phone(n: str) -> str:
     return "({}) {}-{}".format(*m.groups()) if m else n
 
 
-def _contact_card(number: str, name: str) -> str:
-    """The number to call as a contact file (vCard 3.0) under the child's name."""
-    name = re.sub(r"([\\,;])", r"\\\1", child_names(name)["Child"])
-    return "\r\n".join(["BEGIN:VCARD", "VERSION:3.0", f"N:;{name};;;", f"FN:{name}",
-                        f"TEL;TYPE=VOICE:{number}", "END:VCARD", ""])
+def _contact_card(number: str, name: str, last: str) -> str:
+    """The number to call as a contact file (vCard 3.0) under the child's name. iPhones
+    take the number's label from X-ABLabel, Android from the X- type."""
+    if name == DEFAULT_CHILD_NAME:
+        last = ""
+    first, last = (re.sub(r"([\\,;])", r"\\\1", n) for n in (child_names(name)["Child"], last))
+    return "\r\n".join(["BEGIN:VCARD", "VERSION:3.0", f"N:{last};{first};;;",
+                        f"FN:{first} {last}".rstrip(), f"item1.TEL;TYPE=X-Voicemail:{number}",
+                        "item1.X-ABLabel:Voicemail", "END:VCARD", ""])
 
 
 def _fmt_remaining(s: Any) -> str:
@@ -555,6 +559,7 @@ def create_app(
     @app.get("/")
     def home(request: Request, _s: Session = Depends(authed)):
         return render(request, "home.html", active="/", title="Home", h=Q.home(store),
+                      last_name=Q.safe(lambda: store.settings.child_last_name, "", "settings"),
                       sounds=Q.safe(lambda: Q.sounds(soundboard, phrases), None, "soundboard"))
 
     @app.get("/contact.vcf")
@@ -562,7 +567,8 @@ def create_app(
         number = Q.sync_info(store).phone_number
         if not number:
             raise _NotFound()
-        return Response(_contact_card(number, store.settings.child_name), media_type="text/vcard",
+        s = store.settings
+        return Response(_contact_card(number, s.child_name, s.child_last_name), media_type="text/vcard",
                         headers={"Content-Disposition": 'attachment; filename="contact.vcf"'})
 
     @app.post("/phone-card")
@@ -809,6 +815,7 @@ def create_app(
             "spend_cap_usd": f"{s.spend_cap_usd:g}",
             "review_delay_min": f"{s.review_delay_s / 60:g}",
             "child_name": "" if s.child_name == DEFAULT_CHILD_NAME else s.child_name,
+            "child_last_name": s.child_last_name,
             "caregivers": "\n".join(s.caregivers),
             "comfort_things": "\n".join(f"{t.name}: {t.what}" if t.what else t.name
                                         for t in s.comfort_things),
@@ -1043,7 +1050,7 @@ SETTINGS_LABELS = {
     "quiet_hours": "Quiet hours", "timezone": "Time zone", "day_start": "Day start",
     "location": "Weather location", "units": "Weather units", "rec_cap_s": "Recording cap", "volume": "Volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
-    "child_name": "Child's name",
+    "child_name": "Child's name", "child_last_name": "Child's last name",
     "holds": "Parental controls", "caregivers": "Caregivers", "comfort_things": "Comfort things", "places": "Places",
 }
 
@@ -1095,8 +1102,9 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
             raw["location"] = {"name": name, "lat": la, "lon": lo}
     # A page opened before these fields existed doesn't send them: keep what is saved.
     # Every line is passed on, so the store's "entry 3" is the third line.
-    if "units" in form:
-        raw["units"] = form["units"]
+    for key in ("units", "child_last_name"):
+        if key in form:
+            raw[key] = form[key]
     if "holds_shown" in form:
         raw["holds"] = [k for k in HOLD_KINDS if f"hold_{k}" in form]
     for key in ("caregivers", "places"):

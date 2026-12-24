@@ -182,7 +182,7 @@ Total about $8–12/month, under the $30 cap.
 - Accepted risk (pi-ops): the whole box, the dashboard included, runs as the pi-ops service user `bash102`, which has passwordless `sudo systemctl` for git-deploy, so it is effectively root, and pi-ops' unit has no sandboxing. A code-execution bug in the dashboard would be root on the Pi. Tailscale-only access, the password and the login limits (per parent, keyed on the Tailscale identity) are what keep it out of reach; the old dedicated, sandboxed `zozobox` user is not available under unmodified pi-ops.
 - Features:
   - See what the box prints and says today, before it happens.
-  - See the number people call, print a card with it and the child's name, and share it from a phone as a contact file. The card isn't archived and doesn't count as one of the day's prints.
+  - See the number people call, print a card with it and the child's name, and share it from a phone as a contact file, where the number is labeled "Voicemail". The card isn't archived and doesn't count as one of the day's prints.
   - Listen to every sound the soundboard button can play.
   - Reprint anything.
   - Browse and play the archive.
@@ -192,6 +192,7 @@ Total about $8–12/month, under the $30 cap.
   - Approve generated content of the kinds that wait.
 - Settings:
   - The child's name (up to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it. While it is empty, the dashboard says "your child" and everything else says "the child".
+  - The child's last name (optional). Only the contact file uses it. It stays on the box: it is never sent to the cloud or the AI services, or logged.
   - Phone line: who can call, and who hears the child's messages (7.2). It also shows recent unknown callers.
   - Parental controls: which kinds wait for a parent's approval (7.1).
   - Quiet hours.

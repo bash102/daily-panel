@@ -299,7 +299,7 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 <div class="card"><h2>Messages</h2>
 {% if h.sync and h.sync.phone_number %}<p>Number to call: <a href="tel:{{ h.sync.phone_number }}">{{ h.sync.phone_number|phone }}</a></p>
 <form method="post" action="/phone-card">""" + CSRF + r"""{% if h.quiet %}<label class="small"><input type="checkbox" name="force" value="1"> print anyway</label>{% endif %}<button>Print a card with the number</button></form>
-<p><a class="btn" id="share-contact" href="/contact.vcf" data-card="{{ h.sync.phone_number|contact_card(saved_name) }}">Share contact card</a></p>{% endif %}
+<p><a class="btn" id="share-contact" href="/contact.vcf" data-card="{{ h.sync.phone_number|contact_card(saved_name, last_name) }}">Share contact card</a></p>{% endif %}
 {% if h.withholds is none %}<p class="warn">Withhold status unavailable.</p>
 {% elif false in h.withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish until the cloud confirms.</p>{% endif %}
 {% if h.caller_messages is none %}<p class="warn">Messages unavailable.</p>
@@ -525,6 +525,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <h2>Box</h2>
 <label for="cn">Child's name (used in stories, on the phone line and here)</label><input id="cn" name="child_name" value="{{ f.child_name }}" maxlength="30" placeholder="First name or nickname">
 <p class="small muted">Stories that are already made keep the old name. New recordings can take up to a day.</p>
+<label for="cl">Child's last name (only for the contact card you share)</label><input id="cl" name="child_last_name" value="{{ f.child_last_name }}" maxlength="30">
 <label for="rc">Recording cap (seconds, 1–300)</label><input id="rc" type="number" name="rec_cap_s" min="1" max="300" step="1" value="{{ f.rec_cap_s }}" required>
 <label for="vol">Volume (0–1, always under the hearing-safe ceiling)</label><input id="vol" type="number" name="volume" min="0" max="1" step="0.05" value="{{ f.volume }}" required>
 <h2>Cloud</h2>

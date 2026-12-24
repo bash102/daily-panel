@@ -178,6 +178,10 @@ def _parse_child_name(v: Any) -> str:
     return name
 
 
+def _parse_child_last_name(v: Any) -> str:
+    return "" if isinstance(v, str) and not _clean(v) else _parse_child_name(v)
+
+
 def child_names(name: str, stand_in: str = DEFAULT_CHILD_NAME) -> dict[str, str]:
     """`child` for the middle of a sentence, `Child` for the start of one or of a
     title. Until a name is saved they are `stand_in`, capitalised in `Child`; a saved
@@ -302,6 +306,7 @@ SPECS: dict[str, _Spec] = {
     "review_delay_s": _Spec(3600, _parse_int_range(0, 7 * 86400, "review_delay_s"), _ident),
     "holds": _Spec(("story", "letter", "coloring", "phrase", "soundboard"), _parse_holds, list),
     "child_name": _Spec(DEFAULT_CHILD_NAME, _parse_child_name, _ident),
+    "child_last_name": _Spec("", _parse_child_last_name, _ident, private=True),
     "caregivers": _Spec(
         (), _parse_list(MAX_CAREGIVERS, _parse_caregiver, _ident), list, private=True
     ),
@@ -415,6 +420,9 @@ class Settings:
     )
     child_name: str = property(  # type: ignore[assignment]
         lambda self: self.get("child_name"), lambda self, v: self.set("child_name", v)
+    )
+    child_last_name: str = property(  # type: ignore[assignment]
+        lambda self: self.get("child_last_name"), lambda self, v: self.set("child_last_name", v)
     )
 
     caregivers: tuple[str, ...] = property(  # type: ignore[assignment]
