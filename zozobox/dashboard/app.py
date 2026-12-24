@@ -32,7 +32,6 @@ from urllib.parse import quote, urlencode, urlsplit
 from ..phone_line import (
     MAX_CALLERS, Caller, PhoneLine, dump_phone_line, effective, new_caller_id, parse_phone_line,
 )
-from ..printer.render import render_phone_card
 from ..store import RECORD_MESSAGE, RecStatus, Slot, Store, StoreError
 from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
 from ..sync.client import enqueue_withhold
@@ -542,6 +541,8 @@ def create_app(
 
     @app.post("/phone-card")
     def phone_card(_s: Session = Depends(authed_csrf), force: str = Form("")):
+        from ..printer.render import render_phone_card
+
         number = Q.sync_info(store).phone_number
         if not number:
             return redirect("/", "not_found")
