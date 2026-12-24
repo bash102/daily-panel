@@ -170,12 +170,10 @@ def test_longer_names_win_across_both_lists(store):
     assert image_subject("Nana Bear and Bear Junior", "", s) == "a friendly grown-up and a cub"
 
 
-def test_a_friend_named_in_a_place_or_description_is_not_drawn_by_name(store):
-    s = store.settings
-    s.friends = ["Mia"]
-    s.comfort_things = [ComfortThing("Quilt", "a quilt Mia made")]
-    assert image_subject("Mia\u2019s house", "", s) == "a friendly grown-up\u2019s house"
-    assert image_subject("a bed", "Quilt", s) == "a quilt a friendly grown-up made"
+def test_friends_named_like_ordinary_words_leave_drawings_alone(store):
+    store.settings.friends = ["Teddy", "rose"]
+    assert image_subject("Teddy bear with a red rose", "", store.settings) == (
+        "Teddy bear with a red rose")
 
 
 def test_replacement_text_is_not_a_template(store):

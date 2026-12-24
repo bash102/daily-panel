@@ -69,7 +69,7 @@ def _is_everyday_word(name: str, what: str) -> bool:
 
 
 def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
-    """`subject` with no saved caregiver, friend or comfort-thing name (see `_name_forms`) in it,
+    """`subject` with no saved caregiver or comfort-thing name (see `_name_forms`) in it,
     apart from comfort things named with an everyday word (see `_is_everyday_word`).
 
     If `comfort_thing` is a saved one, its description replaces the whole subject.
@@ -78,7 +78,7 @@ def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
     things = {_key(t.name): t.what or SOFT_TOY for t in settings.comfort_things}
     private_things = {_key(t.name) for t in settings.comfort_things
                       if not _is_everyday_word(_key(t.name), t.what)}
-    names = [*private_things, *map(_key, (*settings.caregivers, *settings.friends))]
+    names = [*private_things, *map(_key, settings.caregivers)]
     wanted = _key(comfort_thing).casefold()
     if not names:
         return next((w for key, w in things.items() if key.casefold() == wanted), subject)
