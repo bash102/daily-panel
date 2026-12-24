@@ -1964,7 +1964,7 @@ def test_contact_card(dash, client):
     assert "attachment" in r.headers["content-disposition"]
     assert r.text.split("\r\n") == [
         "BEGIN:VCARD", "VERSION:3.0", r"N:;Bud's\, Jr\; <b>;;;", r"FN:Bud's\, Jr\; <b>",
-        "TEL;TYPE=VOICE:+15555550123", "END:VCARD", ""]
+        "item1.TEL;TYPE=X-Voicemail:+15555550123", "item1.X-ABLabel:Voicemail", "END:VCARD", ""]
     page = client.get("/").text
     assert 'href="/contact.vcf"' in page and f'data-card="{escape(r.text)}"' in page
     # The browser would save the login page as contact.vcf once the session has ended.
@@ -2217,6 +2217,31 @@ def test_child_name_field_is_empty_until_one_is_saved(dash, client):
         assert client.post("/settings", _form(child_name=typed)).status_code == 303
         assert dash.store.settings.child_name == saved
         assert f'value="{shown}"' in field()
+
+
+def test_contact_card_has_the_last_name(dash, client):
+    set_phone_number(dash, "+15555550123")
+    dash.store.settings.child_last_name = "Love;lace"
+    card = client.get("/contact.vcf").text
+    assert "\r\nN:;The child;;;\r\nFN:The child\r\n" in card
+    assert f'data-card="{escape(card)}"' in client.get("/").text
+    dash.store.settings.child_name = "Ada"
+    card = client.get("/contact.vcf").text
+    assert "\r\nN:Love\\;lace;Ada;;;\r\nFN:Ada Love\\;lace\r\n" in card
+    assert f'data-card="{escape(card)}"' in client.get("/").text
+
+
+def test_last_name_saves_and_stays_out_of_the_log(dash, client):
+    assert client.post("/settings", _form(child_last_name=" Lovelace ")).status_code == 303
+    assert dash.store.settings.child_last_name == "Lovelace"
+    assert 'name="child_last_name" value="Lovelace"' in client.get("/settings").text
+    client.post("/settings", _form())
+    assert dash.store.settings.child_last_name == "Lovelace"
+    r = client.post("/settings", _form(child_last_name="x" * 31))
+    assert r.status_code == 400 and "Child&#39;s last name: must be 0..30" in r.text
+    client.post("/settings", _form(child_last_name=""))
+    assert dash.store.settings.child_last_name == ""
+    assert "Lovelace" not in str([e.payload for e in dash.store.events.query("settings_changed")])
 
 
 def test_contact_card_and_phone_card_without_a_name(dash, client, monkeypatch):
