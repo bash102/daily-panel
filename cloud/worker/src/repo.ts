@@ -21,6 +21,7 @@ export interface ChildRow {
   sms_sent_at: string | null;
   sms_attempts: number;
   updated_at: string;
+  approved: number; // 1: a parent approved it on the box, so there is no review delay
 }
 
 export interface CallerMessageRow {
@@ -88,6 +89,7 @@ export interface NewChildMessage {
   media_key: string;
   recorded_at: string;
   duration_s: number | null;
+  approved?: boolean;
 }
 
 export type RegisterResult = "registered" | "superseded" | "exists" | "withheld";
@@ -194,9 +196,9 @@ export class Repo {
     await this.db
       .prepare(
         "INSERT INTO child_messages(rec_id, media_key, recorded_at, duration_s, status, registered_at, " +
-          "superseded_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          "superseded_by, updated_at, approved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .bind(m.rec_id, m.media_key, m.recorded_at, m.duration_s, status, now, newer?.rec_id ?? null, now)
+      .bind(m.rec_id, m.media_key, m.recorded_at, m.duration_s, status, now, newer?.rec_id ?? null, now, m.approved ?? false)
       .run();
     if (!newer) {
       await this.db
@@ -381,6 +383,18 @@ export class Repo {
       .bind(maxAttempts)
       .all<IngestRow>();
     return r.results;
+  }
+
+  /** When this caller's messages since `since` were recorded; not empty, rejected or failed ones. */
+  async ingestTimesSince(callerId: string, since: string): Promise<string[]> {
+    const r = await this.db
+      .prepare(
+        "SELECT recorded_at FROM twilio_ingest WHERE caller_id = ? AND recorded_at >= ? " +
+          "AND duration_s > 0 AND status NOT IN ('rejected', 'failed')",
+      )
+      .bind(callerId, since)
+      .all<{ recorded_at: string }>();
+    return r.results.map((row) => row.recorded_at);
   }
 
   // -- PIN lockouts -----------------------------------------------------------

@@ -108,7 +108,7 @@ The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, wi
 | Key | Body | Effect |
 |---|---|---|
 | `control/config.json` | `{"quiet_hours": {"start": "HH:MM", "end": "HH:MM"}, "timezone": "<IANA>", "review_delay_s": <int 0..604800>, "child_name": "<name>", "phone_line": {"callers": [{"id", "name", "number", "hold", "per_day"}], "reply_contact": "<id>" or null}}` | Replaces the worker's config. `child_name` and `phone_line` are optional (see below). Defaults until the first push: 19:00–07:00, `America/New_York`, 3600, `Buddy`. |
-| `control/child_user/<rec_id>.json` | `{"action": "new", "rec_id", "media_key", "recorded_at", "duration_s", "approved"}` | Registers a pending message from the child. `approved` is optional: the box sends `true` for a message a parent approved on the box, and a worker that doesn't know the field ignores it. `rec_id` must match the key and be `[A-Za-z0-9_]{1,100}` (the store uses uuid hex). `media_key` must be under `recordings/child_user/`. `duration_s` is a number or null. |
+| `control/child_user/<rec_id>.json` | `{"action": "new", "rec_id", "media_key", "recorded_at", "duration_s", "approved"}` | Registers a pending message from the child. `approved` is optional: the box sends `true` for a message a parent approved on the box and omits it otherwise. Such a message has no review delay (see below). A worker that doesn't know the field ignores it. `rec_id` must match the key and be `[A-Za-z0-9_]{1,100}` (the store uses uuid hex). `media_key` must be under `recordings/child_user/`. `duration_s` is a number or null. |
 | `control/child_user/<rec_id>-withhold.json` | `{"action": "withhold", "rec_id"}` | Never publish it. If it is already published, unpublish it. Final. |
 | any other `control/...` | any JSON | Stored, not applied (`applied: false`). |
 
@@ -116,7 +116,7 @@ The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, wi
 
 `phone_line` is who may call and who hears the child's messages:
 - At most 20 `callers`. An `id` is `[A-Za-z0-9_]{1,64}` and never `default`. A `name` follows the rules of `child_name`. A `number` is E.164 (`+` and 7 to 15 digits) and not one of the numbers Twilio reports for hidden callers. Ids and numbers are unique.
-- The box also sends each caller's `hold` (a boolean: their messages wait for a parent's OK) and `per_day` (a whole number 1 to 20, or `null` for no limit). The worker keeps neither.
+- The box also sends each caller's `hold` (a boolean: their messages wait for a parent's OK) and `per_day` (a whole number 1 to 20, or `null` for no limit). The worker ignores `hold`. It keeps `per_day`, returns it on `GET /api/config`, and refuses a config with any other value with a 422; a caller without the field has no limit. At the limit the phone line records nothing from that caller until the next day in `timezone`.
 - `reply_contact` is a listed caller's id, or `null` for nobody.
 - Anything else, an explicit `"phone_line": null` included, refuses the whole config with a 422. The error never quotes a number.
 - When it is absent (a box from before the caller list) or the list is empty, the worker uses `REPLY_CONTACT_NUMBER` as the only caller and the reply contact, under the name Grandma-La.
@@ -132,6 +132,7 @@ The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, wi
   - A message recorded during quiet hours starts its clock when they end.
   - A window that runs out exactly at the start of quiet hours publishes when they end.
 - `publish_at` is recomputed on every run, so a config change applies to messages still pending.
+- A message registered with `"approved": true` has a review delay of 0: it is due at once, and still never publishes during quiet hours.
 - A message publishes when all of these hold:
   - `now >= publish_at`
   - it is not quiet hours now

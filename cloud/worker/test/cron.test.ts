@@ -49,6 +49,29 @@ describe("publishing", () => {
     expect(w.twilio.sms).toHaveLength(1);
   });
 
+  const approved = async (recordedAt: string) => {
+    await w.deps.repo.registerChildMessage(
+      { rec_id: "m1", media_key: MEDIA, recorded_at: recordedAt, duration_s: 5, approved: true },
+      recordedAt,
+    );
+    await w.r2.put(MEDIA, new Uint8Array([1]), { httpMetadata: { contentType: "audio/wav" } });
+  };
+
+  it("publishes an approved message on the next run", async () => {
+    await approved("2026-11-25T15:00:00.000Z");
+    expect((await runCron(w.deps)).published).toEqual(["m1"]);
+    expect((await w.deps.repo.getChildMessage("m1"))?.publish_at).toBe("2026-11-25T15:00:00.000Z");
+  });
+
+  it("holds an approved message until quiet hours end", async () => {
+    w.clock.set("2026-11-26T01:00:00.000Z"); // 20:00 New York
+    await approved("2026-11-26T01:00:00.000Z");
+    expect((await runCron(w.deps)).published).toEqual([]);
+    expect((await w.deps.repo.getChildMessage("m1"))?.publish_at).toBe("2026-11-26T12:00:00.000Z");
+    w.clock.set("2026-11-26T12:00:00.000Z"); // 07:00 New York
+    expect((await runCron(w.deps)).published).toEqual(["m1"]);
+  });
+
   it("follows the configured timezone and delay", async () => {
     await w.deps.repo.setConfig(
       { quiet_hours: { start: "19:00", end: "07:00" }, timezone: "Europe/Berlin", review_delay_s: 600, child_name: "Ada", phone_line: null },

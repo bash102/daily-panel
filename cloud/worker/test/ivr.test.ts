@@ -5,6 +5,7 @@ import { parseNumberList } from "../src/deps";
 import { MAX_INGEST_ATTEMPTS } from "../src/ivr";
 import { verifyMediaToken } from "../src/mediaToken";
 import type { Caller } from "../src/phoneLine";
+import type { IngestStatus } from "../src/repo";
 import { DEFAULT_CONFIG } from "../src/time";
 import { makeWorld, TEST_SETTINGS, type World } from "./fakes";
 import { CALL, SID, twilioPost } from "./helpers";
@@ -210,7 +211,7 @@ describe("the child's name", () => {
     `There's no message from ${name} yet. Please check back soon!`,
     `Here's ${name}!`,
     `After the beep, say your message for ${name}. Press the pound key when you're done.`,
-    `Thank you! ${name} will hear your message soon. Goodbye!`,
+    "Thank you! Your message is saved. Goodbye!",
   ];
 
   it("uses the default name until the box sends another one", async () => {
@@ -444,7 +445,7 @@ describe("who may call", () => {
     // Silence ends the call; there is no menu to go back to.
     expect(xml).not.toContain("<Redirect");
     expect(xml).toMatch(/<Hangup\/><\/Response>$/);
-    expect(await text("/twilio/recorded", { ...AVA_CALL, RecordingDuration: "12" })).toContain("Thank you! Buddy will hear");
+    expect(await text("/twilio/recorded", { ...AVA_CALL, RecordingDuration: "12" })).toContain("Thank you! Your message is saved. Goodbye!");
     const empty = await text("/twilio/recorded", { ...AVA_CALL, RecordingDuration: "0" });
     expect(empty).toContain("didn't hear anything");
     expect(empty).not.toContain("<Gather");
@@ -694,5 +695,134 @@ describe("recording ingest", () => {
     await send("/twilio/recording-status", status({ RecordingStatus: "in-progress" }));
     await send("/twilio/recording-status", status({ RecordingSid: "RE123" }));
     expect(w.twilio.fetched).toEqual([]);
+  });
+});
+
+describe("daily message limit", () => {
+  const LIMIT = "You've already left your messages for today. Please call again tomorrow!";
+  const AVA2: Caller = { ...AVA, per_day: 2 };
+  const GRANDMA1: Caller = { ...GRANDMA, per_day: 1 };
+  let n = 0;
+
+  /** A recording as the status callback queues it. The clock starts at 10:00 on Nov 25 in New York. */
+  async function left(caller_id: string, recorded_at: string, extra: { status?: IngestStatus; duration_s?: number } = {}) {
+    await w.deps.repo.insertIngest(
+      {
+        recording_sid: `RE${String(++n).padStart(32, "0")}`,
+        recording_url: "https://api.twilio.com/x",
+        call_sid: null,
+        duration_s: 5,
+        status: "done",
+        caller: null,
+        caller_name: null,
+        ...extra,
+        caller_id,
+        recorded_at,
+      },
+      recorded_at,
+    );
+  }
+  const call = () => text("/twilio/voice", AVA_CALL);
+
+  beforeEach(async () => {
+    await saveLine([GRANDMA1, AVA2]);
+  });
+
+  it("a caller at the limit hears so, and the call ends without recording", async () => {
+    await left("ava", "2026-11-25T13:00:00.000Z");
+    await left("ava", "2026-11-25T14:00:00.000Z");
+    const xml = await call();
+    expect(xml).toContain(`Hi Ava's mom! ${LIMIT}`);
+    expect(xml).toMatch(/<\/Say><Hangup\/><\/Response>$/);
+    expect(xml).not.toContain("<Record");
+    // Anything they press on a menu they never got changes nothing.
+    expect(await text("/twilio/menu", { ...AVA_CALL, Digits: "2" })).not.toContain("<Record");
+  });
+
+  it("can record with one message today, or two yesterday", async () => {
+    await left("ava", "2026-11-25T14:00:00.000Z");
+    await left("ava", "2026-11-24T14:00:00.000Z");
+    await left("ava", "2026-11-24T15:00:00.000Z");
+    expect(await call()).toContain("<Record");
+  });
+
+  it("counts what the status callback saves", async () => {
+    await saveLine([GRANDMA, { ...AVA, per_day: 1 }]);
+    expect(await call()).toContain("<Record");
+    await send("/twilio/recording-status", {
+      ...AVA_CALL,
+      RecordingSid: SID,
+      RecordingUrl: "https://api.twilio.com/2010-04-01/Recordings/" + SID,
+      RecordingStatus: "completed",
+      RecordingDuration: "4",
+    });
+    expect(await call()).toContain(LIMIT);
+  });
+
+  it("does not count others' messages, rejected or failed ones, or empty ones", async () => {
+    const at = "2026-11-25T14:00:00.000Z";
+    await left("ava", at);
+    await left("gran", at);
+    await left("ava", at, { status: "rejected" });
+    await left("ava", at, { status: "failed" });
+    await left("ava", at, { duration_s: 0 });
+    expect(await call()).toContain("<Record");
+    await left("ava", at, { status: "pending" });
+    expect(await call()).toContain(LIMIT);
+  });
+
+  it("the day changes at midnight in the box's time zone", async () => {
+    await left("ava", "2026-11-26T04:58:00.000Z"); // 23:58 on the 25th
+    await left("ava", "2026-11-26T04:58:30.000Z");
+    w.clock.set("2026-11-26T04:59:59.000Z");
+    expect(await call()).toContain(LIMIT);
+    w.clock.set("2026-11-26T05:00:00.000Z");
+    expect(await call()).toContain("<Record");
+  });
+
+  it("counts the whole 25-hour day when the clocks go back", async () => {
+    await left("ava", "2026-11-01T04:00:00.000Z"); // 00:00 EDT on Nov 1
+    await left("ava", "2026-11-01T04:00:30.000Z");
+    w.clock.set("2026-11-02T04:59:00.000Z"); // 23:59 EST on Nov 1
+    expect(await call()).toContain(LIMIT);
+  });
+
+  it("starts the next day on time when the clocks go forward", async () => {
+    await left("ava", "2027-03-15T03:58:00.000Z"); // 23:58 EDT on Mar 14
+    await left("ava", "2027-03-15T03:59:00.000Z");
+    w.clock.set("2027-03-15T04:00:00.000Z"); // 00:00 EDT on Mar 15
+    expect(await call()).toContain("<Record");
+  });
+
+  it("the reply contact keeps the menu and can still hear the child", async () => {
+    const now = "2026-11-25T14:00:00.000Z";
+    await w.deps.repo.registerChildMessage({ rec_id: "m", media_key: "recordings/child_user/2026/11/25/b.wav", recorded_at: now, duration_s: 3 }, now);
+    await w.deps.repo.markChildPublished("m", now);
+    await left("gran", now);
+    expect(await text("/twilio/voice", CALL)).toContain("press 1");
+    expect(await text("/twilio/menu", { ...CALL, Digits: "1" })).toContain("<Play>");
+    const xml = await text("/twilio/menu", { ...CALL, Digits: "2" });
+    expect(xml).toContain(`${LIMIT}</Say><Gather`);
+    expect(xml).toContain("press 1");
+    expect(xml).not.toContain("<Record");
+  });
+
+  it("applies after the PIN too", async () => {
+    w = makeWorld(undefined, { requirePin: true });
+    await saveLine([GRANDMA, AVA2]);
+    await left("ava", "2026-11-25T13:00:00.000Z");
+    await left("ava", "2026-11-25T14:00:00.000Z");
+    const xml = await login(AVA.number);
+    expect(xml).toContain(LIMIT);
+    expect(xml).not.toContain("<Record");
+  });
+
+  it("does not record when the count cannot be read", async () => {
+    w.deps.repo.ingestTimesSince = async () => {
+      throw new Error("D1 down");
+    };
+    const res = await send("/twilio/voice", AVA_CALL);
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain("<Record");
   });
 });

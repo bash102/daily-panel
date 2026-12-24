@@ -65,7 +65,7 @@ class Recording:
 
     @property
     def never_approved(self) -> bool:
-        """Held, and no parent has approved it, so the cloud was never told of it."""
+        """Held, and no parent has approved it, so it was never announced to the cloud."""
         return bool(self.meta.get("held")) and not self.meta.get("approved")
 
     @classmethod

@@ -3,7 +3,7 @@
 Cloudflare Worker for the button box (SPEC 7.0, 7.2, 7.3; PLAN M8):
 
 - **The caller line**: a Twilio voice webhook. Only callers on the parents' list get in; anyone else hears one sentence and the call ends. Listed callers record a message for the child (up to 120 s). The reply contact first gets a menu: press 1 to hear the child's latest published message, or press 2 to record.
-- **Review timer**: The child's replies publish `review_delay_s` (default 1 hour) after recording. The review clock pauses during quiet hours. A cron every 5 minutes publishes due messages and texts the reply contact once for each one.
+- **Review timer**: The child's replies publish `review_delay_s` (default 1 hour) after recording. The review clock pauses during quiet hours. A message a parent approved on the box has no delay. A cron every 5 minutes publishes due messages and texts the reply contact once for each one.
 - **Archive**: R2 bucket `ARCHIVE` is the primary copy. Callers' recordings are copied from Twilio into R2, then deleted from Twilio.
 - **Speech-to-text**: turns the child's mood answers into words with Whisper on Workers AI. The clips and the words are not stored or logged.
 - **Pi sync API**: the box uploads its outbox and downloads the callers' messages. The protocol is in [docs/SYNC.md](../../docs/SYNC.md).
@@ -89,6 +89,10 @@ For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.m
 
 `migrations/0004` and `0005` only add columns and a table, so the old worker keeps working on the migrated database. The new worker needs both: apply them first. Follow [docs/DEPLOY.md, "Changing over to the caller list"](../../docs/DEPLOY.md#changing-over-to-the-caller-list), which starts with a check that no recording is waiting.
 
+## Upgrading a worker from before the daily limit and approvals
+
+`migrations/0006` only adds a column with a default, so the old worker keeps working on the migrated database. Apply it first, then deploy. See [docs/DEPLOY.md, "Updating the phone line for parental controls"](../../docs/DEPLOY.md#updating-the-phone-line-for-parental-controls).
+
 ## Behavior notes
 
 **Who can call**
@@ -109,6 +113,9 @@ For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.m
 - Three wrong PINs from one caller within an hour hang up the call and lock that caller out for 1 hour. Every number in `PARENT_NUMBER` gets one text per lockout.
 - The line-wide limit locks the line for every number except `REPLY_CONTACT_NUMBER`, and also sends one text.
 
+**Daily limit**
+- A caller with `per_day` in the list can record that many messages between midnights in the configured timezone. Empty, rejected and failed recordings don't count. Two calls at the same moment can go one over.
+
 **Playback**
 - Only the reply contact can hear the child's messages: the newest published one that has not been withheld. Someone newly chosen as the reply contact hears it too.
 - `<Play>` uses `/media/<token>`. The token is HMAC-SHA256 signed and expires after 10 minutes, and only keys under `recordings/` can be played.
@@ -118,6 +125,7 @@ For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.m
 - A message recorded during quiet hours starts its clock when they end. A window that runs out exactly when quiet hours start waits until they end.
 - Nothing publishes while it is quiet.
 - A message whose audio has not reached R2 yet waits for it.
+- A message sent with `approved` has no review delay. Quiet hours still apply.
 - A newer reply from the child supersedes older pending ones, so only one is published (the single live slot, SPEC 2.2). A withhold is final.
 - The reply contact's text is retried up to 5 times. When nobody is the reply contact at publishing, nobody is texted, then or later.
 

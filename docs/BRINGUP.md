@@ -254,7 +254,7 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 
 The PIN code is deleted only after the owner has ticked everything here. Do it outside quiet hours, after the rollout in [DEPLOY.md](DEPLOY.md#changing-over-to-the-caller-list).
 
-You need **two phones** and seven short calls:
+You need **two phones** and nine short calls. The phone line must already be updated for parental controls ([DEPLOY.md](DEPLOY.md#updating-the-phone-line-for-parental-controls)).
 - **Phone A** belongs to the person chosen to hear the child's messages (Grandma-La). She has to be reachable twice.
 - **Phone B** is any phone that is **not** on the caller list yet, for example a parent's.
 
@@ -320,11 +320,20 @@ The second half restarts only this box. Don't pull the plug: other apps run on t
 - [ ] Wait two minutes: no invite plays and nothing is recorded.
 - [ ] Reload **Recordings**: it says that the box couldn't start the recording you asked for.
 
+**A held message and the daily limit**
+- [ ] Set Test phone's **Their messages** to **Wait for my OK** and save. Press red until every message has played: the red light is dim.
+- [ ] Call 7, phone B: say "Held message" and press `#`: the line says "Thank you! Your message is saved. Goodbye!"
+- [ ] After a minute, the red light is still dim and **Approvals** shows the message.
+- [ ] Approve it: the red button pulses. Press red: you hear "Held message".
+- [ ] Set Test phone's **Messages per day** to 1, save, and wait a minute.
+- [ ] Call 8, phone B: you hear "You've already left your messages for today. Please call again tomorrow!", and the call ends without a beep.
+- [ ] Set Test phone's two fields back to **Play right away** and no limit, and save.
+
 **Removed caller**
 - [ ] Clear Test phone's name and number and save: the list no longer has them.
 - [ ] Press red, letting each message end, until Grandma-La's has played twice: Test phone's never plays.
 - [ ] Only if nobody else has a message: press red to start Grandma-La's, and tap red while it plays: it stops, and doesn't start again.
-- [ ] Call 7, phone B: you hear the same sentence as in call 1.
+- [ ] Call 9, phone B: you hear the same sentence as in call 1.
 - [ ] After a minute, open **Recent unknown callers**: phone B's number is back.
 
 **Finish**

@@ -62,7 +62,7 @@ Each item is a multi-step audio sequence that ends in a print.
    - Red during the invite cancels. Red during the recording stops and saves. Another button cancels the invite, or saves the recording, and then does its own thing. Recording also stops at the dashboard-set cap (default 30s, max 5 min).
    - An empty or silent recording is discarded and the previous message is kept.
    - If the box is busy, the request waits, for at most 5 minutes. It is dropped in quiet hours, when nobody is chosen to hear the child's messages, when the box restarts, and when the parent buttons (red and yellow) are held.
-4. The child's new message replaces the old one in the single live slot. After a **1-hour** review window, measured from recording time, it is published to the phone line and the reply contact gets a text. A parent can delete it during the window. The cloud enforces the window.
+4. The child's new message replaces the old one in the single live slot. After a **1-hour** review window, measured from recording time, it is published to the phone line and the reply contact gets a text. A parent can delete it during the window. The cloud enforces the window. A message a parent approved on the box, when the child's messages wait for approval, has no window; quiet hours still apply.
 5. Callers' messages play without review. Parents can withhold them on the dashboard.
 
 ### 2.3 Soundboard
@@ -156,7 +156,8 @@ Total about $8–12/month, under the $30 cap.
 - **Only listed numbers can leave a message.** Parents keep the list on the dashboard: up to 20 callers, each with a name (1 to 30 characters) and a number. The number is checked before anything else.
 - Anyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." and the call ends. Nothing is recorded. The attempt shows on the dashboard.
 - Until a parent saves a list, and again when the list is emptied, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La.
-- Callers are greeted by name and leave a message of up to 120s.
+- Callers are greeted by name and leave a message of up to 120s, then hear "Thank you! Your message is saved. Goodbye!"
+- Parents can give a caller a daily limit of 1 to 20 messages, counted from midnight to midnight in the box's time zone. Hanging up without a message doesn't count. A caller at the limit hears "You've already left your messages for today. Please call again tomorrow!" The reply contact still gets the menu and can hear the child's message.
 - One listed caller, or nobody, is the **reply contact**. Only they get the menu (press 1 to hear the child's latest published message, press 2 to record a new one) and the text when a message is published. With nobody chosen, messages are still published but nobody is texted, then or later.
 - **No PIN by default.** With the worker's `REQUIRE_PIN` on, listed callers must also enter a 4-digit PIN; after 3 wrong tries the line hangs up, locks that number out and texts the parents. The PIN code stays until the owner signs off the testing cycle (docs/BRINGUP.md, step 9).
 - Accepted risk: caller ID can be faked. Parents see every message on the dashboard and can withhold it.

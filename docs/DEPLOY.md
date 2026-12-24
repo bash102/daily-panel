@@ -259,6 +259,8 @@ Weather, letter words and the fixed phrases never use the lists.
 - **Only listed numbers can call.** Up to 20 callers, each with a name and a number. A number without a country code is read as a US one. Everyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." Nothing is recorded. **Recent unknown callers** on the same page shows who was turned away, for the last 90 days and at most 20 numbers.
 - **While the list is empty**, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La, and she hears the child's messages. The first list you save replaces that, so include her. Emptying the list brings it back.
 - **One message is kept per caller.** A new one replaces only that caller's older one. The archive keeps them all.
+- **Their messages** can **Wait for my OK**: they play on the box only after you approve them in **Approvals**.
+- **Messages per day** (1 to 20, empty for no limit) stops the phone line from recording more from that caller until the next day, in the box's time zone. The person who hears the child's messages can still call in and listen.
 - **Hears the messages**: one caller, or Nobody. That person gets a text when a message from the child is published, and can listen by calling and pressing 1. **Choosing someone else also lets them hear the latest message already published**, because pressing 1 plays the newest one that is not withheld.
 - **Messages from before the first list** have no caller. Saving the first list gives them for good to the caller named Grandma-La or, if there is none, to whoever hears the child's messages. They are announced with that name, also when you choose someone else later. If you list no Grandma-La and choose Nobody, they stay Grandma-La's until you choose someone, and then count as from that person. So does a message from a call made just before the worker got the list.
 - **Caller ID can be faked.** Someone who fakes a listed number can leave a message, and someone who fakes the chosen contact's number could hear the child's latest message. `REQUIRE_PIN` (see "PIN" below) adds a second check.
@@ -571,6 +573,20 @@ It asks for the PIN again, lets in anyone who has it, ignores the caller list an
 The new worker can stay. The old box imports the messages left since the backup, but plays only the newest one, whoever left it, and doesn't say who it is from. The worker keeps using the saved caller list until you change the quiet hours, time zone, review delay or child's name on the old box. After that only `REPLY_CONTACT_NUMBER` can call.
 
 What parents did on the dashboard since the backup is undone, as described at the end of "Changing over to the generic names". If you move forward again later, start from step 1 and save the list again. Older messages have then lost their caller: saving the list gives them all to Grandma-La or, if she isn't listed by that name, to the person who hears the child's messages. Only the last one the old box held plays.
+
+## Updating the phone line for parental controls
+
+Do this **before** the box gets this version, that is, before it is merged to the branch the box deploys. The panel says an approved message from the child has no review delay, and only the new worker does that. The old box works with the new worker.
+
+From `cloud/worker` on the computer you deploy from, on this version:
+
+```bash
+npm ci
+npm run migrate:remote   # first: the new worker needs the column, the old one does not mind it
+npm run deploy
+```
+
+Daily limits work only after this. If the box gets the new version first, then while any caller has a limit it sends the caller list again every hour, because the old worker doesn't keep the limit. That is harmless.
 
 ## Changing over to the Azure voice
 
