@@ -647,7 +647,7 @@ def test_weather_units_switch_the_card(dash, client, items):
     assert client.get(url).content != celsius.content
     assert celsius.headers["cache-control"] == "private, no-cache"
     assert "max-age" in client.get(f"/card/{items['letter'].id}.png").headers["cache-control"]
-    client.post("/settings", _form())  # a page opened before the field existed
+    client.post("/settings", _form())
     assert dash.store.settings.units == "imperial"
 
 
