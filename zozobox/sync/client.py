@@ -8,9 +8,9 @@
 One pass:
 1. config: when quiet hours, timezone, review delay, child's name or caller
    list differ from what was last queued, queue control/config.json in the outbox.
-2. announce: each new live child reply (a held one only once approved) gets a control/child_user/<rec_id>.json
-   {action: "new"} command queued in the outbox (after its audio, which the
-   engine queued when it saved the take).
+2. announce: each new live child reply (a held one only once approved) gets a
+   control/child_user/<rec_id>.json {action: "new"} command queued in the outbox
+   (after its audio, which the engine queued when it saved the take).
 3. upload: first every pending withhold command (control/child_user/<id>-withhold.json),
    ignoring its backoff, so a withhold is never stuck behind other uploads;
    then drain the rest of the outbox. Files go up as raw bytes, JSON records
@@ -23,8 +23,9 @@ One pass:
    still waiting to upload, and at most once per CONFIG_RESEND_S.
 5. callers: fetch new caller messages, download, loudness-normalize, and put
    them in the store's allowed_callers slot (live; that caller's previous one is
-   superseded), or held for a parent's OK (Store.holds_caller). Each pass looks CALLER_OVERLAP further back than the newest
-   message it knows, because messages do not arrive in the order they started.
+   superseded), or held for a parent's OK (Store.holds_caller). Each pass looks
+   CALLER_OVERLAP further back than the newest message it knows, because
+   messages do not arrive in the order they started.
    Ids already imported are remembered (state + the store's event log), so a
    message the parent purged never comes back. A message that keeps failing
    for a reason retrying cannot fix (4xx, bad key, empty body) is skipped
@@ -315,7 +316,7 @@ class SyncClient:
                 "duration_s": rec.duration_s,
             }
             if rec.meta.get("held"):
-                record["approved"] = True  # a parent listened: no review delay
+                record["approved"] = True
             self.store.outbox.enqueue(child_new_key(rec.id), record=record,
                                       content_type="application/json")
             self.state.add_announced(rec.id)

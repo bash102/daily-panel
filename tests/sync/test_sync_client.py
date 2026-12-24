@@ -1033,6 +1033,22 @@ def test_held_child_message_is_announced_only_once_approved(client, cloud, store
     assert client.run_once().announced == []
 
 
+def test_approving_a_held_child_message_cancels_the_older_pending_one(client, cloud, store, clock):
+    old = save_child_take(store, "old")
+    client.run_once()
+    assert cloud.child[old.id].status == "pending"
+    clock.advance(minutes=5)
+    new = save_held_take(store)
+    client.run_once()
+    store.recordings.approve(new.id)
+    assert client.run_once().announced == [new.id]
+    assert cloud.json_object(f"control/child_user/{new.id}.json")["approved"] is True
+    client.run_once()
+    cloud.publish(old.id, clock().isoformat())
+    assert cloud.child[old.id].status == "withheld"
+    assert cloud.child[new.id].status == "pending"
+
+
 def test_unheld_child_message_carries_no_approved_key(client, cloud, store):
     rec = save_child_take(store)
     client.run_once()

@@ -38,7 +38,7 @@ class Slot(str, Enum):
 
 class RecStatus(str, Enum):
     LIVE = "live"
-    HELD = "held"  # waits for a parent's OK
+    HELD = "held"
     SUPERSEDED = "superseded"
     WITHHELD = "withheld"
 

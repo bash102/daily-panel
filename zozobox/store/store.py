@@ -170,11 +170,14 @@ class Store:
 
     def holds_caller(self, caller_id: str | None) -> bool:
         """Whether a new message from this caller waits for a parent's OK. No
-        caller and the fallback caller count as the reply contact."""
+        caller and the fallback caller count as the reply contact; with a list
+        and no reply contact they could be anyone on it, so any hold applies."""
         if "callers" in self.settings.holds:
             return True
         line = effective(self.settings.phone_line)
         if caller_id in (None, DEFAULT_ID):
+            if line.reply_contact is None:
+                return any(c.hold for c in line.callers)
             caller_id = line.reply_contact
         caller = line.caller(caller_id)
         return caller is not None and caller.hold
