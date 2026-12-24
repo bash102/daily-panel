@@ -249,21 +249,6 @@ def _parse_holds(v: Any) -> tuple[str, ...]:
     return tuple(k for k in HOLD_KINDS if k in v)
 
 
-def _parse_date(v: Any) -> date | None:
-    if v is None:
-        return None
-    if isinstance(v, datetime):
-        raise SettingsError("expected a date, not a datetime")
-    if isinstance(v, date):
-        return v
-    if isinstance(v, str):
-        try:
-            return date.fromisoformat(v)
-        except ValueError as e:
-            raise SettingsError(f"expected YYYY-MM-DD, got {v!r}") from e
-    raise SettingsError(f"expected a date, got {v!r}")
-
-
 def _parse_int_range(lo: int, hi: int, name: str) -> Callable[[Any], int]:
     def parse(v: Any) -> int:
         f = _range(lo, hi, name)(v)
@@ -476,10 +461,9 @@ class Settings:
             )
             if row is not None:
                 try:
-                    until = _parse_date(json.loads(row["value"]))
-                except (SettingsError, ValueError):
-                    log.warning("settings: bad stored approval date %r", row["value"])
-                else:
-                    if until is None or until <= self.box_day():
+                    until = json.loads(row["value"])
+                    if until is None or date.fromisoformat(until) <= self.box_day():
                         holds = ()
+                except (TypeError, ValueError):
+                    log.warning("settings: bad stored approval date %r", row["value"])
             self.set("holds", holds)
