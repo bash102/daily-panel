@@ -26,6 +26,7 @@ const TEXT = {
     silent: "That recording is silent. Check that nothing covers the microphone, then press Record.",
     blocked: "The microphone is blocked. Allow it when asked, or open this link in Safari or Chrome.",
     unsupported: "This browser can't record. Open this link in Safari or Chrome.",
+    unusable: "That recording can't be sent. Please record it again.",
     failed: "That didn't work. Please try again.",
   },
   it: {
@@ -40,8 +41,8 @@ const TEXT = {
     latest: (child) => `L'ultimo messaggio di ${child}`,
     none: "Ancora nessun messaggio.",
     loading: "Un momento...",
-    ready: (child) => `Premi Registra e parla con ${child}, fino a 2 minuti. Il messaggio parte solo quando premi Invia.`,
-    recording: "Sto registrando. Premi Ferma quando hai finito.",
+    ready: (child) => `Premi Registra e lascia un messaggio per ${child}, fino a 2 minuti. Il messaggio parte solo quando premi Invia.`,
+    recording: "Registrazione in corso. Premi Ferma quando hai finito.",
     review: "Ascolta il tuo messaggio, poi premi Invia.",
     sending: "Invio in corso. Tieni aperta questa pagina.",
     sent: (child) => `Inviato! ${child} lo ascolterà sulla sua scatola dei messaggi.`,
@@ -50,9 +51,10 @@ const TEXT = {
     offline: "Il messaggio non è partito. Controlla la connessione e premi di nuovo Invia.",
     notSent: "Il messaggio non è partito. Aspetta un momento e premi di nuovo Invia.",
     notLoaded: "Caricamento non riuscito. Aspetta un momento e premi Riprova.",
-    silent: "La registrazione è muta. Controlla che niente copra il microfono, poi premi Registra.",
+    silent: "Nella registrazione non si sente nulla. Controlla che niente copra il microfono, poi premi Registra.",
     blocked: "Il microfono è bloccato. Consentilo quando richiesto, oppure apri il link in Safari o Chrome.",
     unsupported: "Questo browser non può registrare. Apri il link in Safari o Chrome.",
+    unusable: "Questa registrazione non può essere inviata. Registra di nuovo.",
     failed: "Non ha funzionato. Riprova.",
   },
 };
@@ -62,10 +64,11 @@ const secret = location.hash.slice(1);
 const canRecord = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder && window.OfflineAudioContext);
 
 let lang = savedLanguage() ?? (navigator.language.startsWith("it") ? "it" : "en");
-let me = null; // the answer of /family/me
+let me = null;
 let dead = false;
 let statusKey = "loading";
-let childStatusKey = null;
+let childStatusKey = "loading";
+let childAt = null;
 let recorder = null;
 let unsent = null;
 let busy = 0;
@@ -97,15 +100,16 @@ function render() {
   $("speak").hidden = !open || !canRecord || !(me.can_send || recorder || unsent);
   $("timer").hidden = !recorder;
   $("review").hidden = !unsent || recorder !== null;
-  $("mine").setAttribute("aria-label", t.mine);
+  setText("mine-title", t.mine);
   setText("send", t.send);
   setText("record", recorder ? t.stop : unsent ? t.again : t.record);
+  $("record").hidden = !recorder && !me?.can_send;
   $("record").className = recorder ? "stop" : unsent ? "quiet" : "";
   for (const id of ["reload", "send", "record", "child-reload"]) $(id).setAttribute("aria-disabled", String(busy > 0));
 
   $("listen").hidden = !open || !me.can_listen;
   if (open) {
-    const at = me.child_message_at;
+    const at = me.child_message_at && childAt;
     setText("latest", t.latest(me.child));
     setText("when", at ? new Intl.DateTimeFormat(lang, { dateStyle: "long", timeStyle: "short" }).format(new Date(at)) : t.none);
     setText("child-status", at && childStatusKey ? t[childStatusKey] : "");
@@ -134,7 +138,7 @@ function onPress(id, act) {
   $(id).addEventListener("click", async () => {
     if (busy) return;
     await step(act);
-    if (!$(id).offsetParent) $("record").focus();
+    if (!$(id).offsetParent) $($("record").offsetParent ? "record" : "title").focus();
   });
 }
 
@@ -160,21 +164,49 @@ function pauseAll() {
   for (const audio of document.querySelectorAll("audio")) audio.pause();
 }
 
-async function load() {
-  show("loading");
-  const { status, content } = await call("/family/me", (r) => r.json());
-  if (status !== 200) return show("notLoaded");
-  me = content;
-  show(!me.can_send ? "limit" : canRecord ? "ready" : "unsupported");
-  if (me.child_message_at) loadChildMessage();
+/** Asks the phone to keep its screen on. The answer is a function that ends it. */
+function stayAwake() {
+  const lock = navigator.wakeLock?.request("screen").catch(() => null);
+  return () => lock?.then((l) => l?.release());
 }
 
-async function loadChildMessage() {
-  childStatusKey = "loading";
+const idle = () => !dead && !busy && !recorder && !unsent;
+
+async function load() {
+  show("loading");
+  await refresh();
+  if (!me) show("notLoaded");
+}
+
+/** Asks who this is and what is new. An open page that is in use, or no answer, stays as it was. */
+async function refresh() {
+  const { content } = await call("/family/me", (r) => r.json());
+  if (!content || (me && !idle())) return;
+  const could = me?.can_send;
+  me = content;
+  if (me.can_send !== could) statusKey = !me.can_send ? "limit" : canRecord ? "ready" : "unsupported";
   render();
+  if (me.child_message_at && me.child_message_at !== childAt) loadChildMessage();
+}
+
+/** Loads the child's latest message. One that can already be played stays until the new one is here. */
+async function loadChildMessage() {
+  const at = me.child_message_at;
+  const player = $("child");
+  if (childStatusKey) {
+    childAt = at;
+    childStatusKey = "loading";
+    render();
+  }
   const { status, content } = await call("/family/child-message", (r) => r.blob());
-  if (status === 200) $("child").src = URL.createObjectURL(content);
-  childStatusKey = status === 200 ? null : "notLoaded";
+  if (status === 200 && player.paused) {
+    URL.revokeObjectURL(player.src);
+    player.src = URL.createObjectURL(content);
+    childAt = at;
+    childStatusKey = null;
+  } else if (childStatusKey) {
+    childStatusKey = "notLoaded";
+  }
   render();
 }
 
@@ -192,6 +224,7 @@ async function start() {
   pauseAll();
   let stream;
   let timer;
+  let sleep;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const chunks = [];
@@ -199,11 +232,13 @@ async function start() {
     r.ondataavailable = (e) => chunks.push(e.data);
     r.onstop = () => {
       clearInterval(timer);
+      sleep();
       stream.getTracks().forEach((track) => track.stop());
       recorder = null;
       step(() => finish(new Blob(chunks, { type: r.mimeType })));
     };
     r.start();
+    sleep = stayAwake();
     recorder = r;
     keep(null);
     const began = Date.now();
@@ -243,14 +278,26 @@ async function finish(recorded) {
 async function send() {
   pauseAll();
   show("sending");
-  const { status } = await call(`/family/messages/${unsent.id}`, () => null, { method: "PUT", body: unsent.bytes });
+  const sleep = stayAwake();
+  const { status } = await call(`/family/messages/${unsent.id}`, () => null, {
+    method: "PUT",
+    body: unsent.bytes,
+    signal: AbortSignal.timeout?.(300_000),
+  });
+  sleep();
   if (status === 200 || status === 201) {
     keep(null);
     show("sent");
     const now = await call("/family/me", (r) => r.json());
     if (now.content) me.can_send = now.content.can_send;
+  } else if (status === 429) {
+    me.can_send = false;
+    show("limit");
+  } else if (status === 400 || status === 413) {
+    keep(null);
+    show("unusable");
   } else {
-    show(status === 429 ? "limit" : status === 0 ? "offline" : "notSent");
+    show(status === 0 ? "offline" : "notSent");
   }
 }
 
@@ -271,6 +318,9 @@ $("it").addEventListener("click", () => useLanguage("it"));
 
 addEventListener("hashchange", () => location.reload());
 addEventListener("pagehide", stop);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && idle()) refresh();
+});
 addEventListener("beforeunload", (e) => {
   if (dead || !(recorder || unsent)) return;
   e.preventDefault();

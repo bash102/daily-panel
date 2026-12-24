@@ -11,8 +11,10 @@ button { width: 100%; min-height: 6rem; margin: 0 0 1rem; padding: .75rem 1rem; 
 button.stop { background: var(--stop); }
 button.quiet { min-height: 4rem; border-color: var(--muted); background: transparent; color: var(--fg); font-size: 1.25rem; }
 button[aria-disabled=true] { opacity: .6; cursor: default; }
-button:focus-visible, audio:focus-visible { outline: 4px solid var(--fg); outline-offset: 4px; }
+h1:focus-visible, button:focus-visible, audio:focus-visible { outline: 4px solid var(--fg); outline-offset: 4px; }
 audio { display: block; width: 100%; margin: 0 0 1rem; }
+/* Keeps Send clear of where Stop was: a second tap on Stop must not send. */
+#mine { margin-bottom: 2.5rem; }
 #timer { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 #listen { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--muted); }
 #when { color: var(--muted); }
