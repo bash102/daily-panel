@@ -35,6 +35,7 @@ from ..store import (
     Slot,
     Store,
 )
+from ..store.settings import child_names
 from ..sync.client import CONTROL_PREFIX
 from ..today import (card_content, letter_words, media_file, next_card, sound_keys,
                      story_content)
@@ -48,6 +49,7 @@ SPEND_EVENT = "spend"
 SPEND_CAP_EVENT = "spend_cap_reached"
 SAFETY_FAILED_EVENT = "safety_failed"
 WITHHOLD_EVENT = "dashboard_withhold"
+PANEL_CHILD = "your child"  # the panel's wording until a name is saved
 
 AUDIO_EXTS = {".wav": "audio/wav", ".opus": "audio/ogg", ".ogg": "audio/ogg",
               ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4"}
@@ -273,7 +275,7 @@ def held_messages(store: Store) -> list[tuple[Recording, str]]:
     for the child's own, to)."""
     recs = store.recordings.held()
     callers = describe_messages(store, recs)
-    child, to = store.settings.child_name, reply_name(store)
+    child, to = child_names(store.settings.child_name, PANEL_CHILD)["child"], reply_name(store)
     own = f"{child} to {to}" if to else child
     return [(r, callers[r.id].name if r.id in callers else own) for r in recs]
 

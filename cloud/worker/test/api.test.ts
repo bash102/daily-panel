@@ -138,10 +138,10 @@ describe("control commands", () => {
     expect(await g.json()).toEqual({ ...cfg, phone_number: TEST_SETTINGS.fromNumber });
   });
 
-  it("config from an older box has no child_name: Buddy", async () => {
+  it("config from an older box has no child_name: the child", async () => {
     const old = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800 };
     expect((await putJson("control/config.json", old)).status).toBe(200);
-    expect((await w.deps.repo.getConfig()).child_name).toBe("Buddy");
+    expect((await w.deps.repo.getConfig()).child_name).toBe("the child");
   });
 
   it("child_name is limited like on the box: 1 to 30 characters, trimmed, no control characters", async () => {
@@ -158,7 +158,7 @@ describe("control commands", () => {
   });
 
   describe("phone_line", () => {
-    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800, child_name: "Buddy" };
+    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800, child_name: "the child" };
     const caller = (i: number, extra: object = {}) => ({ id: `c_${i}`, name: `Caller ${i}`, number: `+1555123${1000 + i}`, ...extra });
     const callers = (n: number) => Array.from({ length: n }, (_, i) => caller(i));
     const put = (phone_line: unknown) => putJson("control/config.json", { ...cfg, phone_line });

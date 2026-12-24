@@ -44,7 +44,7 @@ def test_first_pass_pushes_config(client, cloud):
         "quiet_hours": {"start": "19:00", "end": "07:00"},
         "timezone": "America/New_York",
         "review_delay_s": 3600,
-        "child_name": "Buddy",
+        "child_name": "the child",
         "phone_line": {"callers": [], "reply_contact": None},
     }
     assert cloud.puts() == [CONFIG_KEY]
@@ -112,7 +112,7 @@ def test_config_the_worker_lost_is_pushed_again(client, cloud, store, clock, fie
 def test_config_the_worker_spells_differently_is_not_pushed_again(client, cloud, store, clock):
     client.run_once()
     cloud.config["phone_line"] = None  # what an empty list means to the worker
-    cloud.config["child_name"] = " Buddy "
+    cloud.config["child_name"] = " the child "
     clock.advance(hours=1)
     rep = client.run_once()
     assert rep.ok and not rep.config_queued
@@ -993,7 +993,7 @@ def test_queued_new_command_is_dropped_once_withheld(client, cloud, store):
 def test_import_holds_messages_by_the_rule(client, cloud, store):
     store.settings.phone_line = dump_phone_line(PhoneLine((
         Caller("c1", "Aunt Jo", "+15551234567", hold=True),
-        Caller("c2", "Buddy", "+15551234568")), None))
+        Caller("c2", "Ben", "+15551234568")), None))
     cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z", caller_id="c1")
     cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z", caller_id="c2")
     client.run_once()

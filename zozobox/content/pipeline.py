@@ -54,6 +54,7 @@ from typing import Any, Callable, Iterator
 
 from ..config import LETTER_CARD_WORDS
 from ..phone_line import caller_phrases, effective
+from ..store.settings import child_names
 from . import evergreen as eg
 from . import prompts as P
 from .claude import AnthropicClaude, ClaudeAPI, ClaudeError, DEFAULT_CLAUDE_MODEL, image_block
@@ -538,7 +539,7 @@ class Pipeline:
         chunks = rechunk([str(c) for c in raw])
         if not chunks:
             raise GenerationError("story: empty")
-        story = Story(_clean(data.get("title"), 80) or f"{child}'s Story",
+        story = Story(_clean(data.get("title"), 80) or f"{child_names(child)['Child']}'s Story",
                       _clean(data.get("theme"), 120), _clean(data.get("value"), 60), chunks)
         lo, hi = self.config.story_words
         n = _words(story.text)

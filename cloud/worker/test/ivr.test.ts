@@ -25,7 +25,7 @@ const AVA_CALL = { ...CALL, From: AVA.number };
 const HANGUP = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
 
 /** What the box sends when a parent saves the caller list. */
-async function saveLine(callers: Caller[], reply_contact: string | null = "gran", child_name = "Buddy") {
+async function saveLine(callers: Caller[], reply_contact: string | null = "gran", child_name = "the child") {
   await w.deps.repo.setConfig(
     { ...DEFAULT_CONFIG, child_name, phone_line: { callers, reply_contact } },
     "2026-11-25T00:00:00.000Z",
@@ -110,7 +110,7 @@ describe("call flow with the PIN on", () => {
   it("press 1 with no published message says so", async () => {
     await login();
     const xml = await text("/twilio/menu", { ...CALL, Digits: "1" });
-    expect(xml).toContain("no message from Buddy yet");
+    expect(xml).toContain("no message from the child yet");
     expect(xml).not.toContain("<Play>");
   });
 
@@ -215,14 +215,14 @@ describe("the child's name", () => {
   ];
 
   it("uses the default name until the box sends another one", async () => {
-    expect(await spoken()).toEqual(expect.arrayContaining(lines("Buddy")));
+    expect(await spoken()).toEqual(expect.arrayContaining(lines("the child")));
   });
 
   it("comes from the config and is escaped", async () => {
     await w.deps.repo.setConfig({ ...DEFAULT_CONFIG, child_name: "Ada <&>" }, "2026-11-25T00:00:00.000Z");
     const said = await spoken();
     expect(said).toEqual(expect.arrayContaining(lines("Ada &lt;&amp;&gt;")));
-    expect(said.join()).not.toContain("Buddy");
+    expect(said.join()).not.toContain("the child");
   });
 });
 
@@ -438,7 +438,7 @@ describe("who may call", () => {
   it("a listed caller is greeted by name and goes straight to recording", async () => {
     await saveLine([GRANDMA, AVA]);
     const xml = await text("/twilio/voice", AVA_CALL);
-    expect(xml).toContain("Hi Ava's mom! After the beep, say your message for Buddy. Press the pound key when you're done.");
+    expect(xml).toContain("Hi Ava's mom! After the beep, say your message for the child. Press the pound key when you're done.");
     expect(xml).toContain('<Record maxLength="120"');
     expect(xml).not.toContain("<Gather");
     expect(xml).not.toContain("press 1");
@@ -469,7 +469,7 @@ describe("who may call", () => {
     await saveLine([GRANDMA, AVA]);
     const xml = await text("/twilio/voice", CALL);
     expect(xml).toContain("Hi Grandma-La! Welcome.");
-    expect(xml).toContain("To hear Buddy's message, press 1. To record a message for Buddy, press 2.");
+    expect(xml).toContain("To hear the child's message, press 1. To record a message for the child, press 2.");
     expect(xml).not.toContain("four digit code");
     expect(await text("/twilio/menu", { ...CALL, Digits: "1" })).toContain("<Play>");
     await saveLine([GRANDMA, AVA], "ava");

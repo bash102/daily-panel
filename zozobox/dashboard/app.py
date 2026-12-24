@@ -34,7 +34,7 @@ from ..phone_line import (
     parse_phone_line,
 )
 from ..store import RECORD_MESSAGE, Kind, RecStatus, Slot, Store, StoreError
-from ..store.settings import DEFAULT_CHILD_NAME, HOLD_KINDS, SPECS, SettingsError
+from ..store.settings import DEFAULT_CHILD_NAME, HOLD_KINDS, SPECS, SettingsError, child_names
 from ..sync.client import enqueue_withhold
 from ..today import card_image
 from . import queries as Q
@@ -73,20 +73,20 @@ NAV = [
 ]
 
 HOLD_LABELS = dict(zip(HOLD_KINDS, (
-    "{child}'s outgoing messages", "Stories", "Letter cards",
+    "{Child}'s outgoing messages", "Stories", "Letter cards",
     "Coloring pages", "Weather cards", "Spoken phrases and names",
     "Soundboard clips made by the computer voice",
 ), strict=True))
 
 # Flash messages are chosen by code so nothing user-supplied is reflected.
-# "{child}" stands for the child's name.
+# "{child}" and "{Child}" stand for the child's name (child_names).
 FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
     "rejected": ("Rejected. It won't be served.", False),
     "approved_message": ("Approved.", False),
     "rejected_message": ("Rejected. It won't be played.", False),
     "withheld_child": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
-    "withheld_caller": ("Withheld. {child} won't hear this message.", False),
+    "withheld_caller": ("Withheld. {Child} won't hear this message.", False),
     "withheld": ("Withheld.", False),
     "purged": ("Purged permanently from the box.", False),
     "purge_confirm": (f"Not purged: type {CONFIRM_WORD} to confirm.", True),
@@ -225,7 +225,7 @@ def _fmt_phone(n: str) -> str:
 
 def _contact_card(number: str, name: str) -> str:
     """The number to call as a contact file (vCard 3.0) under the child's name."""
-    name = re.sub(r"([\\,;])", r"\\\1", name)
+    name = re.sub(r"([\\,;])", r"\\\1", child_names(name)["Child"])
     return "\r\n".join(["BEGIN:VCARD", "VERSION:3.0", f"N:;{name};;;", f"FN:{name}",
                         f"TEL;TYPE=VOICE:{number}", "END:VCARD", ""])
 
@@ -384,17 +384,19 @@ def create_app(
     def render(request: Request, name: str, status: int = 200, **ctx: Any) -> HTMLResponse:
         s = load_session(request)
         code = request.query_params.get("msg")
-        child_name = Q.safe(lambda: store.settings.child_name, DEFAULT_CHILD_NAME, "settings")
+        saved_name = Q.safe(lambda: store.settings.child_name, DEFAULT_CHILD_NAME, "settings")
+        names = child_names(saved_name, Q.PANEL_CHILD)
         if "flash" not in ctx and code in FLASH:
             text, ctx["flash_bad"] = FLASH[code]
-            ctx["flash"] = text.format(child=child_name)
+            ctx["flash"] = text.format(**names)
         nav_pending = 0
         if s.auth:
             nav_pending = Q.safe(lambda: Q.waiting_count(store), 0, "approvals")
         html = env.get_template(name).render(
             csrf=s.csrf, authed=s.auth, nav=NAV, active=ctx.pop("active", None),
-            nav_pending=nav_pending, child_name=child_name,
-            hold_labels={k: v.format(child=child_name) for k, v in HOLD_LABELS.items()}, **ctx,
+            nav_pending=nav_pending, saved_name=saved_name,
+            child_name=names["child"], Child_name=names["Child"],
+            hold_labels={k: v.format(**names) for k, v in HOLD_LABELS.items()}, **ctx,
         )
         return HTMLResponse(html, status_code=status)
 
@@ -571,7 +573,7 @@ def create_app(
             return redirect("/", "not_found")
         if not force and store.is_quiet():
             return redirect("/", "print_quiet")
-        img = render_phone_card(store.settings.child_name, _fmt_phone(number))
+        img = render_phone_card(child_names(store.settings.child_name)["Child"], _fmt_phone(number))
         return redirect("/", "reprinted" if print_or_log(store, printer, img, "phone_card_failed",
                                                          lock=print_lock) else "print_failed")
 
@@ -804,7 +806,7 @@ def create_app(
             "rec_cap_s": f"{s.rec_cap_s:g}", "volume": f"{s.volume:g}",
             "spend_cap_usd": f"{s.spend_cap_usd:g}",
             "review_delay_min": f"{s.review_delay_s / 60:g}",
-            "child_name": s.child_name,
+            "child_name": "" if s.child_name == DEFAULT_CHILD_NAME else s.child_name,
             "caregivers": "\n".join(s.caregivers),
             "comfort_things": "\n".join(f"{t.name}: {t.what}" if t.what else t.name
                                         for t in s.comfort_things),
@@ -876,7 +878,8 @@ def create_app(
         rows = list(zip(*columns))
         with store.db.tx():
             saved = store.settings.phone_line
-            line, errors = parse_phone_form(rows, reply, saved, store.settings.child_name)
+            line, errors = parse_phone_form(rows, reply, saved,
+                                        child_names(store.settings.child_name, Q.PANEL_CHILD)["child"])
             if line == saved:  # also the same form sent twice, however old its page is
                 return redirect("/settings", "saved")
             outdated = seen != phone_line_fingerprint(saved)
@@ -1069,7 +1072,7 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         "quiet_hours": {"start": g("quiet_start"), "end": g("quiet_end")},
         "timezone": g("timezone"),
         "day_start": g("day_start"),
-        "child_name": g("child_name"),
+        "child_name": g("child_name") or DEFAULT_CHILD_NAME,
     }
     for key, field, label in (("rec_cap_s", "rec_cap_s", "Recording cap"),
                               ("volume", "volume", "Volume"),

@@ -18,7 +18,7 @@
 - `per_day` is null (no limit) or a whole number 1 to 20. `hold` is a boolean, default false.
 - Both caller fields are optional when read, on the box and in the worker: a list saved before this change must still load. If it didn't, every caller would be locked out.
 - Exact spoken copy: "You've already left your messages for today. Please call again tomorrow!" and "Thank you! Your message is saved. Goodbye!"
-- The public repo gets no real names, numbers or places: samples use "Buddy" and 555 numbers. Logs never show a phone number or the phone line's contents.
+- The public repo gets no real names, numbers or places: samples use the default or "Ada", and 555 numbers. Logs never show a phone number or the phone line's contents.
 - Comments only for warnings, follow-ups or tools. Docstrings must be true. No em dashes in copy or docs.
 - Box tests: `~/Git/Personal/daily-panel/.venv/bin/python -m pytest -q -p no:cacheprovider <paths>` from the worktree root. Worker, in `cloud/worker`: `npm test` and `npm run typecheck`.
 

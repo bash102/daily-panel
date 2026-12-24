@@ -30,12 +30,12 @@ def spoken(req) -> tuple[str, str, str]:
 
 def test_speaks_in_the_chosen_voice_and_style(azure):
     requests, _ = azure
-    res = CloudMedia().tts("Hello Buddy")
+    res = CloudMedia().tts("Hello there")
     assert res.data.startswith(b"RIFF") and res.ext == "wav"
     req = requests[0]
     assert req.full_url == "https://eastus.tts.speech.microsoft.com/cognitiveservices/v1"
     assert req.get_header("Ocp-apim-subscription-key") == "k3y"
-    assert spoken(req) == ("en-US-Tiana:DragonHDLatestNeural", "happy", "Hello Buddy")
+    assert spoken(req) == ("en-US-Tiana:DragonHDLatestNeural", "happy", "Hello there")
     CloudMedia().tts("Night-night", style="quiet")
     assert spoken(requests[1])[1] == "quiet"
 

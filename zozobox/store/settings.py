@@ -30,7 +30,7 @@ REC_CAP_MAX_S = 300.0  # SPEC 2.2 / 8: max 5 min
 HOLD_KINDS: tuple[str, ...] = (
     "child", "story", "letter", "coloring", "weather", "phrase", "soundboard"
 )
-DEFAULT_CHILD_NAME = "Buddy"
+DEFAULT_CHILD_NAME = "the child"
 CHILD_NAME_MAX = 30  # characters; the cloud worker has the same rules (control.ts)
 # Personalization lists (SPEC 7.1): most entries, and most characters in each.
 MAX_CAREGIVERS = 6
@@ -176,6 +176,14 @@ def _parse_child_name(v: Any) -> str:
     if _has_control_chars(name):
         raise SettingsError("must not contain control characters or line breaks")
     return name
+
+
+def child_names(name: str, stand_in: str = DEFAULT_CHILD_NAME) -> dict[str, str]:
+    """`child` for the middle of a sentence, `Child` for the start of one or of a
+    title. Until a name is saved both are `stand_in`; a saved name stays as typed."""
+    if name != DEFAULT_CHILD_NAME:
+        return {"child": name, "Child": name}
+    return {"child": stand_in, "Child": stand_in[0].upper() + stand_in[1:]}
 
 
 def _parse_phrase(v: Any, name: str, lo: int, hi: int) -> str:

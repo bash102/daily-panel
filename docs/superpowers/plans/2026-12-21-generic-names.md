@@ -1,6 +1,6 @@
 # Generic Names Implementation Plan
 
-> **Done.** `<child>` stands for the child's real name, which was also the default when this was built. The default is now "Buddy", every name has a suffix in its media path, and the child's old names are no longer accepted.
+> **Done.** `<child>` stands for the child's real name, which was also the default when this was built. The default is now "the child", every name has a suffix in its media path, and the child's old names are no longer accepted.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

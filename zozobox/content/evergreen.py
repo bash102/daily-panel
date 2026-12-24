@@ -12,6 +12,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from ..store.settings import DEFAULT_CHILD_NAME, child_names
+
+
 # -- fixed phrases (zozobox.engine.sources.PHRASES) ---------------------------
 
 PHRASE_TEXTS: dict[str, str] = {
@@ -73,49 +76,49 @@ class EvergreenStory:
         return " ".join(self.chunks)
 
 
-# "{child}" stands for the child's name: use stories(child).
+# "{child}" and "{Child}" (starting a sentence) stand for the child's name: use stories(child).
 STORIES: tuple[EvergreenStory, ...] = (
     EvergreenStory(
-        "garden-helper", "{child} the Garden Helper", "helping",
+        "garden-helper", "{Child} the Garden Helper", "helping",
         (
             "One sunny morning, {child} put on little green boots. Today was garden day! "
             "Grandpa had a watering can, and {child} had a tiny one too.",
-            "Splish, splash! {child} watered the yellow flowers. Splish, splash! {child} watered "
+            "Splish, splash! {Child} watered the yellow flowers. Splish, splash! {Child} watered "
             "the round red tomatoes. A little ladybug said hello from a leaf.",
             "Then {child} helped carry the basket. It was a bit heavy, so {child} tried again, "
             "with two hands this time. Up it went! Grandpa clapped. You are a great helper!",
-            "The flowers stood tall and happy. {child} gave them a little wave. Thank you, "
+            "The flowers stood tall and happy. {Child} gave them a little wave. Thank you, "
             "garden, said {child}. And the sun smiled down on everyone.",
         ),
     ),
     EvergreenStory(
-        "rainy-day-tower", "{child} Builds a Tower", "trying again",
+        "rainy-day-tower", "{Child} Builds a Tower", "trying again",
         (
-            "Pitter, patter went the rain on the window. {child} was cozy inside with a big "
+            "Pitter, patter went the rain on the window. {Child} was cozy inside with a big "
             "box of blocks. Today, {child} wanted to build a tall, tall tower.",
             "One block, two blocks, three blocks. Wobble, wobble, tumble! The blocks fell "
             "down. Oh! said {child}. Then {child} took a big breath and smiled.",
             "Let's try again! This time {child} put the big blocks at the bottom and the little "
             "blocks on top. One, two, three, four, five! The tower stood up tall.",
-            "Mommy came to see. Wow, {child}, you kept trying! {child} felt proud and happy. "
+            "Mommy came to see. Wow, {child}, you kept trying! {Child} felt proud and happy. "
             "Outside, the rain stopped, and a rainbow said hello.",
         ),
     ),
     EvergreenStory(
-        "duck-pond", "{child} Shares at the Pond", "sharing",
+        "duck-pond", "{Child} Shares at the Pond", "sharing",
         (
-            "{child} and Daddy walked to the pond. {child} had a little bag of duck food. Quack, "
+            "{Child} and Daddy walked to the pond. {Child} had a little bag of duck food. Quack, "
             "quack! Three ducks came paddling over to say hello.",
             "The big duck got some food. The middle duck got some food. But the tiny duck "
-            "was all the way at the back. {child} saw the tiny duck.",
-            "Here you go, little duck! {child} gently tossed some food right to the tiny duck. "
+            "was all the way at the back. {Child} saw the tiny duck.",
+            "Here you go, little duck! {Child} gently tossed some food right to the tiny duck. "
             "Quack! said the tiny duck, as if to say thank you.",
-            "Now every duck had a snack. Sharing makes everyone happy, said Daddy. {child} "
+            "Now every duck had a snack. Sharing makes everyone happy, said Daddy. {Child} "
             "waved bye-bye to the ducks, and they all said quack, quack, quack.",
         ),
     ),
     EvergreenStory(
-        "thank-you-day", "{child}'s Thank You Day", "gratitude",
+        "thank-you-day", "{Child}'s Thank You Day", "gratitude",
         (
             "When {child} woke up, the sun was peeking in. Good morning, sun! Thank you for "
             "the light, said {child} with a big stretch and a yawn.",
@@ -132,8 +135,15 @@ STORIES: tuple[EvergreenStory, ...] = (
 
 def stories(child: str) -> tuple[EvergreenStory, ...]:
     """STORIES with the child's name filled in."""
-    return tuple(replace(s, title=s.title.format(child=child),
-                         chunks=tuple(c.format(child=child) for c in s.chunks))
+    names = child_names(child)
+    unnamed = child == DEFAULT_CHILD_NAME
+
+    def fill(text: str) -> str:
+        if unnamed:  # "the child the Garden Helper" and "Wow, the child, you" don't read.
+            text = text.replace("{Child} the ", "The ").replace(", {child},", ",")
+        return text.format(**names)
+
+    return tuple(replace(s, title=fill(s.title), chunks=tuple(map(fill, s.chunks)))
                  for s in STORIES)
 
 

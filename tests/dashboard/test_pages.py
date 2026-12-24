@@ -68,7 +68,7 @@ def test_home_previews_approved_story_and_coloring(dash, client, items):
         s.content.approve(items[k].id)
     s.write_media(items["coloring"].media["art"], png_bytes((400, 400)))
     rows = today_rows(client)
-    assert "Once upon a time Buddy shared." in rows["story"] and "heard today" in rows["story"]
+    assert "Once upon a time a bear shared." in rows["story"] and "heard today" in rows["story"]
     assert items["story"].media["chunk_0"] in rows["story"]
     assert "A happy whale" in rows["coloring"] and "not printed yet" in rows["coloring"]
     for k in ("story", "letter", "weather", "coloring"):
@@ -203,7 +203,7 @@ def test_phone_card_prints_the_name_and_number(dash, client, items, monkeypatch)
     assert 'action="/phone-card"' not in client.get("/").text
     assert "not_found" in client.post("/phone-card").headers["location"]
     set_phone_number(dash, "+15555550123")
-    dash.store.settings.child_name = "Buddy"
+    dash.store.settings.child_name = "Ada"
     assert 'action="/phone-card"' in client.get("/").text
     drawn = []
     real = printer.render_phone_card
@@ -211,7 +211,7 @@ def test_phone_card_prints_the_name_and_number(dash, client, items, monkeypatch)
     before = dash.store.daily.snapshot(), len(dash.store.events.query("print"))
     r = client.post("/phone-card")
     assert r.status_code == 303 and "msg=reprinted" in r.headers["location"]
-    assert drawn == [("Buddy", "(555) 555-0123")] and dash.printer.count == 1
+    assert drawn == [("Ada", "(555) 555-0123")] and dash.printer.count == 1
     assert (dash.store.daily.snapshot(), len(dash.store.events.query("print"))) == before
 
 
@@ -260,8 +260,8 @@ def test_empty_store_pages_render(client):
 
 def test_approvals_page_lists_pending(client, items):
     t = client.get("/approvals").text
-    assert "Buddy and the Kind Cloud" in t
-    assert "Once upon a time Buddy shared." in t
+    assert "The Kind Cloud" in t
+    assert "Once upon a time a bear shared." in t
     assert '<audio controls' in t and items["story"].media["chunk_0"] in t
     assert '<img class="preview"' in t
     assert f"/approvals/{items['story'].id}/approve" in t
@@ -276,7 +276,7 @@ def test_approve_and_reject(dash, client, items):
     assert r.status_code == 303
     assert dash.store.content.get(items["coloring"].id).approval.value == "rejected"
     t = client.get("/approvals").text
-    assert "Buddy and the Kind Cloud" not in t and "A happy whale" not in t
+    assert "The Kind Cloud" not in t and "A happy whale" not in t
     types = [e.type for e in dash.store.events.query(["dashboard_approve", "dashboard_reject"])]
     assert types == ["dashboard_approve", "dashboard_reject"]
 
@@ -355,9 +355,9 @@ def test_archive_tabs(client, items, kind):
 
 def test_archive_content_by_day(client, items):
     t = client.get("/archive?kind=story&day=2026-03-10").text
-    assert "Buddy and the Kind Cloud" in t
+    assert "The Kind Cloud" in t
     t = client.get("/archive?kind=story&day=2026-03-01").text
-    assert "Buddy and the Kind Cloud" not in t and "Nothing here" in t
+    assert "The Kind Cloud" not in t and "Nothing here" in t
     assert client.get("/archive?kind=story&day=garbage").status_code == 200
     assert client.get("/archive?kind=bogus").status_code == 200
 
@@ -449,7 +449,7 @@ def test_withhold_child_enqueues_control_record(dash, client, items):
     assert dash.store.events.query("dashboard_withhold")[0].payload == {
         "rec_id": rid, "slot": "child_user"}
     t = client.get("/recordings").text
-    assert "No live message from Buddy" in t and "withheld" in t
+    assert "No live message from your child" in t and "withheld" in t
 
 
 def test_withhold_after_review_window_still_sends_control(dash, client, items):
@@ -718,7 +718,6 @@ def test_refused_settings_keep_the_switches_as_typed(dash, client):
     ({"location_lat": ""}, "Latitude"),
     ({"location_name": ""}, "Weather location"),
     ({"review_delay_min": "-5"}, "Review delay"),
-    ({"child_name": " "}, "Child&#39;s name"),
     ({"child_name": "x" * 31}, "Child&#39;s name"),
 ])
 def test_settings_validation_rejects(dash, client, over, needle):
@@ -1031,7 +1030,7 @@ def test_flash_codes_are_not_reflected(client):
     assert "<b>hi</b>" not in t and "&lt;b&gt;" not in t
 
 
-# -- regression: purge of Buddy's message must reach the cloud ---------------------------
+# -- regression: purge of the child's message must reach the cloud ---------------------------
 
 
 def _ctl_keys(dash):
@@ -1281,10 +1280,10 @@ def _name_pages(client):
 
 def test_pages_show_the_childs_name(dash, client, items):
     for page, t in _name_pages(client).items():
-        assert "Buddy" in t, page
+        assert "our child" in t, page
     dash.store.settings.child_name = "Ada"
     for page, t in _name_pages(client).items():
-        assert "Ada" in t and "Buddy" not in t, page
+        assert "Ada" in t and "our child" not in t, page
     assert "Withheld. Ada won&#39;t hear this message." in t
 
 
@@ -1307,7 +1306,7 @@ LA = Caller("la1", "Grandma-La", "+15552345678")
 EMPTY = ("", "", "")
 EMPTY_LIST_WARNING = "Once you save a list, only these numbers can call. Include Grandma-La."
 FALLBACK = ("Until then, Grandma-La can call from the number set up with the phone line, and she "
-            "hears Buddy's messages.")
+            "hears your child's messages.")
 
 
 def _row(c):
@@ -1536,7 +1535,7 @@ def test_phone_line_errors_name_the_row_and_keep_input(dash, client, caplog, row
 def test_phone_line_chosen_row_must_be_filled(dash, client, last):
     _save_line(dash, AVA, LA, reply="la1")
     t = _phone_error(client, dash, _phone(_row(AVA), last, reply="2"),
-                     "Caller 2 is chosen for Buddy's messages, but that row is empty. "
+                     "Caller 2 is chosen for your child's messages, but that row is empty. "
                      "Choose someone else, or Nobody.")
     assert _phone_rows(t) == ([_row(AVA), last], "2")
 
@@ -1559,7 +1558,7 @@ def test_phone_line_needs_a_choice_of_who_hears_the_messages(dash, client, reply
     assert chosen is None
     rows.append(("", "Ben", "5553456789"))
     t = _phone_error(client, dash, _phone(*rows, reply=reply),
-                     "choose who hears Buddy's messages, or Nobody")
+                     "choose who hears your child's messages, or Nobody")
     assert _phone_rows(t) == (rows, None)
 
 
@@ -1665,7 +1664,7 @@ def test_phone_line_card_explains_itself(dash, client):
             "messages stop playing but stay in the archive.") in t
     assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
             "phone service. They are used to recognize callers, greet them by name and text "
-            "whoever hears Buddy's messages. Names also go to Microsoft, which makes the box's "
+            "whoever hears your child's messages. Names also go to Microsoft, which makes the box's "
             "voice. Nothing from "
             "this list goes to Claude.") in t
     _save_line(dash, AVA)
@@ -1779,7 +1778,7 @@ def test_messages_show_who_left_them_and_which_ones_play(dash, client):
         ("Ava's mom", PLAYS), ("Ben", "withheld"), ("Cleo", REMOVED),
         ("Someone not on the list", REMOVED), ("Ava's mom", REPLACED)]
     t = client.get("/recordings").text
-    section = t[t.index("<h2>Messages for Buddy"):t.index("<h2>History")]
+    section = t[t.index("<h2>Messages for your child"):t.index("<h2>History")]
     assert "Ava&#39;s mom" in section and "Cleo" not in section
     assert "/recordings/ava_new/withhold" in section and "ava_old" not in section
 
@@ -1797,7 +1796,7 @@ def test_old_messages_belong_to_the_reply_contact_or_grandma_la(dash, client):
 
 
 def test_home_covers_every_callers_message(dash, client):
-    assert "No messages for Buddy." in _home_messages(client)
+    assert "No messages for your child." in _home_messages(client)
     _save_line(dash, AVA, BEN)
     _message(dash, "ava", "ava1", hours=2)
     _message(dash, "ben", "ben1", hours=1)
@@ -1904,18 +1903,18 @@ def test_record_button_needs_someone_to_hear_it(dash, client):
     _save_line(dash, AVA)
     t = _recordings(client)
     assert BUTTON not in t and "Record a message for" not in t
-    assert "Nobody is chosen to hear Buddy's messages." in t
+    assert "Nobody is chosen to hear your child's messages." in t
     assert '<a href="/settings">Choose someone in Settings</a>' in t
 
 
 @pytest.mark.parametrize("status,shown", [
-    (RequestStatus.STARTED, "The box started at 10:01. If Buddy left a message, it's on this page."),
+    (RequestStatus.STARTED, "The box started at 10:01. If your child left a message, it's on this page."),
     (RequestStatus.DROPPED_STALE, "The box couldn't start the recording you asked for at 10:00. "
                                   "It may have been busy or restarted, or the parent buttons were held. "
                                   "You can ask again."),
     (RequestStatus.DROPPED_QUIET, "The request from 10:00 was dropped because of quiet hours."),
     (RequestStatus.DROPPED_NO_CONTACT, "The request from 10:00 was dropped because nobody was "
-                                       "chosen to hear Buddy's messages."),
+                                       "chosen to hear your child's messages."),
 ])
 def test_record_request_outcome(dash, client, status, shown):
     req = dash.store.requests.add(RECORD_MESSAGE)
@@ -2001,10 +2000,10 @@ def test_approvals_lists_held_messages_first(dash, client, items):
     _held(dash, "cleo_msg", "cleo1", "Cleo", hours=2)
     _held(dash, "own_msg", slot=Slot.CHILD_USER, hours=1)
     t = html.unescape(client.get("/approvals").text)
-    order = ["From Ava's mom", "From Cleo", "From Buddy to Ava's mom", "Buddy and the Kind Cloud"]
+    order = ["From Ava's mom", "From Cleo", "From your child to Ava's mom", "The Kind Cloud"]
     assert [t.index(s) for s in order] == sorted(t.index(s) for s in order)
     for rec_id, who, at in (("ava_msg", "Ava's mom", "07:00"), ("cleo_msg", "Cleo", "08:00"),
-                            ("own_msg", "Buddy to Ava's mom", "09:00")):
+                            ("own_msg", "your child to Ava's mom", "09:00")):
         card = t[t.index(f'id="message-{rec_id}"'):]
         card = card[:card.index("</div></div>")]
         label = re.search(r'aria-label="Play the (message from [^"]+)"', card).group(1)
@@ -2019,7 +2018,7 @@ def test_approvals_lists_held_messages_first(dash, client, items):
 def test_held_child_message_with_nobody_to_hear_it(dash, client):
     _save_line(dash, AVA)
     _held(dash, "own_msg", slot=Slot.CHILD_USER)
-    assert "From Buddy <span" in client.get("/approvals").text
+    assert "From your child <span" in client.get("/approvals").text
 
 
 def test_held_messages_are_counted_as_waiting(dash, client, items):
@@ -2045,7 +2044,7 @@ def test_approvals_says_when_only_some_callers_wait(dash, client):
     assert "Nothing waits for approval right now." not in t
     assert "wait for approval. The ones below" not in t
     dash.store.settings.holds = ["child", "story", "letter"]
-    assert ("These wait for your OK: messages from some callers, Buddy&#39;s outgoing "
+    assert ("These wait for your OK: messages from some callers, your child&#39;s outgoing "
             "messages, stories, letter cards." in client.get("/approvals").text)
 
 
@@ -2176,3 +2175,67 @@ def test_unreadable_holds_are_reported_once(dash, client, monkeypatch, caplog):
     assert client.get("/approvals").status_code == 200
     assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == [
         "dashboard: could not load settings"]
+
+
+NO_NAME_PAGES = ("/", "/approvals", "/recordings", "/settings", "/mood", "/stats", "/reprint",
+                 *(f"/archive?kind={k}" for k in ("story", "recordings", "soundboard")),
+                 "/?msg=withheld_caller")
+
+
+def _assert_reads_without_a_name(t: str, page: str) -> None:
+    for word in ("the child", "The child"):
+        assert word not in t, (page, word)
+    # "your child" must not start an element, an attribute or a sentence
+    assert not re.findall(r'(?:>|="|[.!?] )\s*your child.{0,40}', t), page
+
+
+def test_every_page_without_a_name(dash, client):
+    pages = {f"{p} when empty": html.unescape(client.get(p).text) for p in NO_NAME_PAGES}
+    dash.populate()
+    pages.update({p: html.unescape(client.get(p).text) for p in NO_NAME_PAGES})
+    _save_line(dash, AVA, reply="ava1")
+    _held(dash, "own_msg", slot=Slot.CHILD_USER)
+    dash.store.settings.holds = ["child", "story"]
+    pages.update({f"{p} with a line": html.unescape(client.get(p).text) for p in NO_NAME_PAGES})
+    r = _post_phone(client, _phone(("", "Ben", "5553456789"), reply=[]))
+    pages["phone line error"] = html.unescape(r.text)
+    _save_line(dash, AVA)
+    pages["nobody hears"] = html.unescape(client.get("/recordings").text)
+    for page, t in pages.items():
+        _assert_reads_without_a_name(t, page)
+    everything = "".join(pages.values())
+    for sentence in ("What your child gets today", "Your child's outgoing messages",
+                     "Messages for your child", "No messages for your child.",
+                     "<h2>Your child's message", "<h2>Your child's world",
+                     "Nobody is chosen to hear your child's messages.",
+                     "Nobody hears your child's messages", "From your child to Ava's mom",
+                     "Withheld. Your child won't hear this message.",
+                     "your child's outgoing messages, stories",
+                     "choose who hears your child's messages, or Nobody"):
+        assert sentence in everything, sentence
+
+
+def test_child_name_field_is_empty_until_one_is_saved(dash, client):
+    def field():
+        return re.search(r'<input id="cn"[^>]*>', client.get("/settings").text).group(0)
+
+    assert 'value=""' in field() and 'placeholder="First name or nickname"' in field()
+    assert "required" not in field()
+    for typed, saved, shown in (("", "the child", ""), ("Ada", "Ada", "Ada"),
+                                ("   ", "the child", "")):
+        assert client.post("/settings", _form(child_name=typed)).status_code == 303
+        assert dash.store.settings.child_name == saved
+        assert f'value="{shown}"' in field()
+
+
+def test_contact_card_and_phone_card_without_a_name(dash, client, monkeypatch):
+    from zozobox import printer
+
+    set_phone_number(dash, "+15555550123")
+    assert "FN:The child" in client.get("/contact.vcf").text
+    drawn = []
+    real = printer.render_phone_card
+    monkeypatch.setattr(printer, "render_phone_card",
+                        lambda *a: drawn.append(a[0]) or real(*a))
+    client.post("/phone-card", page="/")
+    assert drawn == ["The child"]
