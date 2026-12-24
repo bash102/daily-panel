@@ -506,6 +506,9 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <div class="row"><div><label for="lat">Latitude</label><input id="lat" name="location_lat" value="{{ f.location_lat }}" inputmode="decimal"></div>
 <div><label for="lon">Longitude</label><input id="lon" name="location_lon" value="{{ f.location_lon }}" inputmode="decimal"></div></div>
 <p><button type="button" id="use-location">Use my location</button> <span id="use-location-msg" role="status" class="small muted"></span></p>
+<fieldset><legend>Temperatures on the weather card</legend>
+{% for value, name in (('imperial', 'Imperial (°F)'), ('metric', 'Metric (°C)')) %}<label class="small"><input type="radio" name="units" value="{{ value }}"{{ ' checked' if f.units == value }}> {{ name }}</label>
+{% endfor %}</fieldset>
 <h2>{{ child_name }}'s world</h2>
 <p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to Microsoft (the voice and, through OpenRouter, the drawings), and kept in your cloud archive.</p>
 <label for="care">Caregivers (one name per line)</label><textarea id="care" name="caregivers" rows="4">

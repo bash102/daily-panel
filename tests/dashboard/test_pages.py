@@ -638,6 +638,22 @@ def test_settings_save(dash, client):
     assert "rec_cap_s" in ev.payload["keys"]
 
 
+def test_weather_units_switch_the_card(dash, client, items):
+    url = f"/card/{items['weather'].id}.png"
+    assert 'value="metric" checked' in client.get("/settings").text
+    celsius = client.get(url)
+    assert "saved" in client.post("/settings", _form(units="imperial")).headers["location"]
+    assert dash.store.settings.units == "imperial"
+    assert 'value="imperial" checked' in client.get("/settings").text
+    assert client.get(url).content != celsius.content
+    assert celsius.headers["cache-control"] == "private, no-cache"
+    assert "max-age" in client.get(f"/card/{items['letter'].id}.png").headers["cache-control"]
+    client.post("/settings", _form())
+    assert dash.store.settings.units == "imperial"
+    client.post("/settings", _form(units="metric"))
+    assert client.get(url).content == celsius.content
+
+
 def test_settings_clear_location_and_approval(dash, client):
     client.post("/settings", _form())
     r = client.post("/settings", _form(location_name="", location_lat="", location_lon="",
@@ -648,6 +664,7 @@ def test_settings_clear_location_and_approval(dash, client):
 
 
 @pytest.mark.parametrize("over,needle", [
+    ({"units": "kelvin"}, "Weather units"),
     ({"rec_cap_s": "301"}, "Recording cap"),
     ({"rec_cap_s": "0"}, "Recording cap"),
     ({"rec_cap_s": "abc"}, "Recording cap"),

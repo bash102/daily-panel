@@ -86,6 +86,8 @@ def test_persisted_across_reopen(tmp_path, clock):
         ("location", {"name": "x", "lat": 91, "lon": 0}),
         ("location", {"name": "x", "lat": 0, "lon": 181}),
         ("approval_required_until", "next month"),
+        ("units", "kelvin"),
+        ("units", None),
         ("nope", 1),
     ],
 )

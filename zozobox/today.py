@@ -110,7 +110,7 @@ def card_image(store: "Store", c: "ContentItem") -> "Image.Image":
     if c.kind is Kind.WEATHER:
         return printer.render_weather_card(
             str(m.get("summary") or ""), str(m.get("icon") or "cloudy"),
-            _num(m.get("hi_c")), _num(m.get("lo_c")))
+            _num(m.get("hi_c")), _num(m.get("lo_c")), store.settings.units)
     if c.kind is Kind.COLORING:
         path = media_file(store, c, "art")
         art = _open_image(path)

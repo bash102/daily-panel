@@ -131,6 +131,12 @@ def _parse_tz(v: Any) -> str:
     return v
 
 
+def _parse_units(v: Any) -> str:
+    if v not in ("metric", "imperial"):
+        raise SettingsError(f"units: expected metric or imperial, got {v!r}")
+    return v
+
+
 def _parse_location(v: Any) -> Location | None:
     if v is None:
         return None
@@ -272,6 +278,7 @@ SPECS: dict[str, _Spec] = {
         _parse_location,
         lambda l: None if l is None else {"name": l.name, "lat": l.lat, "lon": l.lon},
     ),
+    "units": _Spec("metric", _parse_units, _ident),
     "rec_cap_s": _Spec(30.0, _range(REC_CAP_MIN_S, REC_CAP_MAX_S, "rec_cap_s"), _ident),
     "volume": _Spec(0.7, _range(0.0, 1.0, "volume"), _ident),
     "spend_cap_usd": _Spec(30.0, _range(0.0, 10_000.0, "spend_cap_usd"), _ident),
@@ -372,6 +379,9 @@ class Settings:
     )
     location: Location | None = property(  # type: ignore[assignment]
         lambda self: self.get("location"), lambda self, v: self.set("location", v)
+    )
+    units: str = property(  # type: ignore[assignment]
+        lambda self: self.get("units"), lambda self, v: self.set("units", v)
     )
     rec_cap_s: float = property(  # type: ignore[assignment]
         lambda self: self.get("rec_cap_s"), lambda self, v: self.set("rec_cap_s", v)

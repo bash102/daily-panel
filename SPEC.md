@@ -194,6 +194,7 @@ Total about $8–12/month, under the $30 cap.
   - Phone line: who can call, and who hears the child's messages (7.2). It also shows recent unknown callers.
   - Quiet hours.
   - Weather location.
+  - Imperial or metric temperatures on the weather card (default metric).
   - Recording cap (max 5 min).
   - Volume (below the ceiling).
   - Spend cap.
