@@ -124,6 +124,13 @@ JS = r"""
     navigator.share({files:files}).catch(function(e){
       if(e.name!=="AbortError")window.location.href=share.href;});
   });
+  if(share)document.addEventListener("visibilitychange",function(){
+    if(document.visibilityState!=="visible")return;
+    fetch(share.href).then(function(r){
+      // Once the session has ended, this is the login page.
+      if(r.ok&&!r.redirected)return r.text().then(function(t){share.setAttribute("data-card",t);});
+    }).catch(function(){});
+  });
   var add=document.getElementById("add-caller");
   if(add)add.addEventListener("click",function(){
     var row=document.getElementById("caller-row");
