@@ -2267,6 +2267,33 @@ def test_approving_an_already_replaced_message_says_so(dash, client):
     assert "Approved, but a newer message has already replaced it." in t
 
 
+def test_approving_a_message_from_nobody_known_says_when_a_newer_one_plays_instead(dash, client):
+    mom, ana = Caller("m1", "Mom", "+15555550101"), Caller("a1", "Ana", "+15555550102", hold=True)
+    dash.store.settings.phone_line = PhoneLine((mom, ana), "m1")
+    now = dash.store.now()
+    for rec_id, hours in (("old", 3), ("new", 1)):
+        dash.store.recordings.put(Slot.ALLOWED_CALLERS, f"{rec_id}.wav", rec_id=rec_id, held=True,
+                                  created_at=now - timedelta(hours=hours), caller_id="default")
+    dash.store.recordings.put(Slot.ALLOWED_CALLERS, "mom.wav", rec_id="mom", caller_id="m1",
+                              created_at=now - timedelta(hours=2))
+    r = client.post("/recordings/old/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=replaced_message"
+    r = client.post("/recordings/new/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=approved_message"
+
+
+def test_approving_a_replaced_weather_card_says_so(dash, client):
+    dash.store.settings.holds = ["weather"]
+    old = dash.store.content.add("weather", safety="passed")
+    page = client.get("/approvals").text
+    assert old.id in page
+    dash.store.settings.holds = []
+    dash.store.content.add("weather", safety="passed")
+    r = client.post(f"/approvals/{old.id}/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=replaced"
+    assert "Approved, but a newer one has already replaced it." in client.get(r.headers["location"]).text
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_approval_colors_are_readable(theme):
     """WCAG AA: Approve, the "waiting for approval" link and the placeholders."""
