@@ -946,8 +946,8 @@ def print_or_log(store: Store, printer: Any, img: Any, error_kind: str, *,
         with lock or contextlib.nullcontext():
             printer.print_image(img)
         return True
-    except Exception as e:  # PrinterError or anything else from the backend
-        log.warning("dashboard: %s: %s", error_kind, e)
+    except Exception as e:
+        log.warning("dashboard: %s %s: %s", error_kind, payload, e)
         try:
             store.events.append("error", {"kind": error_kind, **payload,
                                           "error": f"{type(e).__name__}: {e}"[:300]})
