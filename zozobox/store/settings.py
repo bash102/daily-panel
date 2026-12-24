@@ -180,7 +180,8 @@ def _parse_child_name(v: Any) -> str:
 
 def child_names(name: str, stand_in: str = DEFAULT_CHILD_NAME) -> dict[str, str]:
     """`child` for the middle of a sentence, `Child` for the start of one or of a
-    title. Until a name is saved both are `stand_in`; a saved name stays as typed."""
+    title. Until a name is saved they are `stand_in`, capitalised in `Child`; a saved
+    name stays as typed."""
     if name != DEFAULT_CHILD_NAME:
         return {"child": name, "Child": name}
     return {"child": stand_in, "Child": stand_in[0].upper() + stand_in[1:]}

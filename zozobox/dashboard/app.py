@@ -85,6 +85,7 @@ FLASH: dict[str, tuple[str, bool]] = {
     "rejected": ("Rejected. It won't be served.", False),
     "approved_message": ("Approved.", False),
     "rejected_message": ("Rejected. It won't be played.", False),
+    "replaced_message": ("Approved, but a newer message has already replaced it.", False),
     "withheld_child": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
     "withheld_caller": ("Withheld. {Child} won't hear this message.", False),
     "withheld": ("Withheld.", False),
@@ -736,7 +737,8 @@ def create_app(
         except StoreError:
             return redirect("/approvals", "not_found")
         _log_event("dashboard_approve", {"rec_id": rec_id, "slot": rec.slot.value})
-        return redirect("/approvals", "approved_message")
+        return redirect("/approvals", "replaced_message" if rec.status is RecStatus.SUPERSEDED
+                        else "approved_message")
 
     @app.post("/recordings/{rec_id}/reject")
     def reject_message(rec_id: str, _s: Session = Depends(authed_csrf)):
@@ -878,8 +880,8 @@ def create_app(
         rows = list(zip(*columns))
         with store.db.tx():
             saved = store.settings.phone_line
-            line, errors = parse_phone_form(rows, reply, saved,
-                                        child_names(store.settings.child_name, Q.PANEL_CHILD)["child"])
+            child = child_names(store.settings.child_name, Q.PANEL_CHILD)["child"]
+            line, errors = parse_phone_form(rows, reply, saved, child)
             if line == saved:  # also the same form sent twice, however old its page is
                 return redirect("/settings", "saved")
             outdated = seen != phone_line_fingerprint(saved)
@@ -1072,7 +1074,7 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         "quiet_hours": {"start": g("quiet_start"), "end": g("quiet_end")},
         "timezone": g("timezone"),
         "day_start": g("day_start"),
-        "child_name": g("child_name") or DEFAULT_CHILD_NAME,
+        "child_name": g("child_name") or (DEFAULT_CHILD_NAME if "child_name" in form else ""),
     }
     for key, field, label in (("rec_cap_s", "rec_cap_s", "Recording cap"),
                               ("volume", "volume", "Volume"),

@@ -351,6 +351,7 @@ APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block
 {% elif holds is not none %}{% if items or held %}<p>New items don't wait for approval. The ones below still need your OK.</p>
 {% elif held is not none %}<p>Nothing waits for approval right now. You can change that in <a href="/settings">Settings</a>.</p>{% endif %}{% endif %}
 {% if held is none %}<p class="warn">Messages unavailable.</p>{% endif %}
+{% if held and held|length > 1 %}<p class="muted">Only the newest approved message from each person plays.</p>{% endif %}
 {% for rec, who in held or [] %}{% set what = 'message from ' ~ who ~ ', ' ~ rec.created_at|local %}<div class="card" id="message-{{ rec.id }}">
 <h2>From {{ who }} <span class="small muted">{{ rec.created_at|local }}</span></h2>
 {{ m.media(rec.media, 'Play the ' ~ what) }}

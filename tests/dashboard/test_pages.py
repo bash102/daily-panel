@@ -2239,3 +2239,38 @@ def test_contact_card_and_phone_card_without_a_name(dash, client, monkeypatch):
                         lambda *a: drawn.append(a[0]) or real(*a))
     client.post("/phone-card", page="/")
     assert drawn == ["The child"]
+
+
+def test_a_form_without_the_name_field_keeps_the_saved_name(dash, client):
+    dash.store.settings.child_name = "Ada"
+    form = _form()
+    del form["child_name"]
+    r = client.post("/settings", page="/settings", data=form)
+    assert r.status_code == 400 and dash.store.settings.child_name == "Ada"
+
+
+def test_an_emptied_name_field_goes_back_to_no_name(dash, client):
+    dash.store.settings.child_name = "Ada"
+    r = client.post("/settings", page="/settings", data=_form(child_name=""))
+    assert r.status_code == 303 and dash.store.settings.child_name == "the child"
+
+
+ONLY_NEWEST = '<p class="muted">Only the newest approved message from each person plays.</p>'
+
+
+def test_approvals_says_only_the_newest_plays(dash, client):
+    _held(dash, "one", hours=2)
+    assert ONLY_NEWEST not in client.get("/approvals").text
+    _held(dash, "two", hours=1)
+    t = client.get("/approvals").text
+    assert t.index(ONLY_NEWEST) < t.index('id="message-one"')
+
+
+def test_approving_an_already_replaced_message_says_so(dash, client):
+    _held(dash, "old", hours=2)
+    _held(dash, "new", hours=1)
+    client.post("/recordings/new/approve", page="/approvals")
+    r = client.post("/recordings/old/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=replaced_message"
+    t = client.get(r.headers["location"]).text
+    assert "Approved, but a newer message has already replaced it." in t

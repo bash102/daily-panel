@@ -19,7 +19,7 @@ def content_rules(child: str, world: str = "") -> str:
     real_people = "real people"
     Child = child_names(child)["Child"]
     unnamed = child == DEFAULT_CHILD_NAME
-    no_name = f'no name or nickname for them: call them "{child}".'
+    no_name = f'no name or nickname for the child; say "{child}".'
     personal = (f"{no_name} " if unnamed else f'only the first name "{child}". ')
     personal += "No surnames, places or addresses."
     if world:

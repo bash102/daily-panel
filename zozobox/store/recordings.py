@@ -126,7 +126,8 @@ class RecordingSlots:
     ) -> Recording:
         """Make a new recording live in `slot`; the old live one from the same
         caller becomes superseded. A recording older than that live one (e.g. a
-        late sync) is archived as superseded instead of replacing it. No caller
+        late sync), or than one already superseded, is archived as superseded
+        instead. No caller
         and the fallback caller count as the same person. A `held` recording
         only waits for `approve`, and remembers in `meta` that it was held."""
         slot = Slot(slot)
@@ -157,7 +158,7 @@ class RecordingSlots:
 
     def approve(self, rec_id: str) -> Recording:
         """The parent's OK for a held recording: it goes live as in `put`, or is
-        superseded if the same person has a newer live one."""
+        superseded if a newer one from the same person is live or was replaced."""
         with self._db.tx() as c:
             rec = self.get(rec_id)
             if rec.status is not RecStatus.HELD:
@@ -176,18 +177,27 @@ class RecordingSlots:
         return [Recording.from_row(r) for r in rows]
 
     def _go_live(self, c, rec_id: str) -> None:
-        """Inside a transaction: of `rec_id` and the same person's live recording,
-        the newer is live and supersedes the other."""
+        """Inside a transaction: make `rec_id` live in place of the same person's
+        live recording, unless a newer one of theirs is live or superseded."""
         rec = self.get(rec_id)
+        same = "slot=? AND COALESCE(caller_id, ?)=?"
+        person = (rec.slot.value, DEFAULT_ID, rec.caller_id or DEFAULT_ID)
         cur = c.execute(
-            "SELECT id, created_at FROM recordings WHERE slot=? AND status='live' "
-            "AND COALESCE(caller_id, ?)=?",
-            (rec.slot.value, DEFAULT_ID, rec.caller_id or DEFAULT_ID),
+            f"SELECT id, created_at FROM recordings WHERE {same} AND status='live'", person
         ).fetchone()
-        new, old = rec_id, cur["id"] if cur else None
         if cur is not None and ts_str(rec.created_at) < cur["created_at"]:
-            new, old = old, new
-        c.execute("UPDATE recordings SET status='live' WHERE id=?", (new,))
+            newer = cur
+        else:
+            newer = c.execute(
+                f"SELECT id FROM recordings WHERE {same} AND superseded_at IS NOT NULL "
+                "AND created_at>? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (*person, ts_str(rec.created_at)),
+            ).fetchone()
+        if newer is not None:
+            new, old = newer["id"], rec_id
+        else:
+            new, old = rec_id, cur["id"] if cur else None
+            c.execute("UPDATE recordings SET status='live' WHERE id=?", (new,))
         if old is not None:
             c.execute(
                 "UPDATE recordings SET status='superseded', superseded_at=?, superseded_by=? "

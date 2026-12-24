@@ -391,7 +391,7 @@ zbox zozobox.content bootstrap        # phrases, evergreen, soundboard pack
 
 **Updating** is merging to `main`. Never `git pull`, edit or `git reset` inside `~/apps/daily-panel`: a local change blocks deploys with "worktree has local changes", and pi-ops' README explains how to recover. Changes to `deploy/host-setup.sh` need a manual re-run (`sudo ~/apps/daily-panel/deploy/host-setup.sh`); git-deploy does not run it.
 
-**Going back to an older version.** Approve or reject every held voice message on **Approvals** first: older versions can't read them.
+**Going back to an older version.** Approve or reject every held voice message on **Approvals** first: older versions can't read them. While one is still held there, the archive's recordings show empty, and if it is the child's, no message from the child is announced, until you update again. Older versions also hold no voice messages: callers' messages play right away and the child's are published after the review delay. Generated content follows the old approval date again, and daily limits stop. Saving the caller list there removes each caller's hold and limit, so set them again after you update.
 
 ## Changing over to the generic names
 

@@ -398,3 +398,45 @@ def test_holds_caller(store):
     assert store.holds_caller(None) and store.holds_caller("default")
     store.settings.phone_line = dump_phone_line(PhoneLine((GRANDMA, ANA), None))
     assert not store.holds_caller(None) and not store.holds_caller("default")
+
+
+@pytest.mark.parametrize("slot, caller", [(Slot.ALLOWED_CALLERS, "a1"), (Slot.CHILD_USER, None)])
+def test_a_message_replaced_before_it_was_approved_stays_replaced(store, clock, slot, caller):
+    recs = []
+    for name in "abc":
+        recs.append(store.recordings.put(slot, f"{name}.wav", caller_id=caller, held=True))
+        clock.advance(minutes=1)
+    a, b, c = recs
+    store.recordings.approve(b.id)
+    store.recordings.approve(c.id)
+    store.recordings.withhold(c.id)
+    approved = store.recordings.approve(a.id)
+    assert approved.status is RecStatus.SUPERSEDED and approved.superseded_by == b.id
+    assert store.recordings.live(slot) is None
+
+
+def test_a_newer_rejected_message_does_not_replace_an_older_one(store, clock):
+    old = store.recordings.put(Slot.ALLOWED_CALLERS, "a.wav", caller_id="a1", held=True)
+    clock.advance(minutes=1)
+    new = store.recordings.put(Slot.ALLOWED_CALLERS, "b.wav", caller_id="a1", held=True)
+    store.recordings.withhold(new.id)
+    assert store.recordings.approve(old.id).live
+
+
+def test_one_callers_replaced_message_does_not_affect_another(store, clock):
+    mine = store.recordings.put(Slot.ALLOWED_CALLERS, "a.wav", caller_id="a1", held=True)
+    clock.advance(minutes=1)
+    store.recordings.put(Slot.ALLOWED_CALLERS, "b.wav", caller_id="g1")
+    store.recordings.put(Slot.ALLOWED_CALLERS, "c.wav", caller_id="g1")
+    assert store.recordings.approve(mine.id).live
+
+
+def test_a_late_message_older_than_a_replaced_one_does_not_go_live(store, clock):
+    start = clock()
+    b = store.recordings.put(Slot.ALLOWED_CALLERS, "b.wav", caller_id="a1")
+    clock.advance(minutes=1)
+    c = store.recordings.put(Slot.ALLOWED_CALLERS, "c.wav", caller_id="a1")
+    store.recordings.withhold(c.id)
+    late = store.recordings.put(Slot.ALLOWED_CALLERS, "a.wav", caller_id="a1",
+                                created_at=start - timedelta(minutes=1))
+    assert late.status is RecStatus.SUPERSEDED and late.superseded_by == b.id
