@@ -304,7 +304,7 @@ class SyncInfo:
     stale: bool          # no successful pass for SYNC_STALE_S (or never)
     never: bool          # the sync client has never reported
     phone_number: str | None
-    message_page: str | None  # what a private link's secret goes after
+    message_page: str | None
 
 
 def _parse_iso(v: Any) -> datetime | None:

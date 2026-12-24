@@ -57,7 +57,7 @@ export async function publishDue(d: Deps, report: CronReport): Promise<void> {
 export async function sendReplyContactTexts(d: Deps, report: CronReport): Promise<void> {
   const cfg = await d.repo.getConfig({ strictLine: true });
   const contact = replyContact(effectiveLine(cfg, d.settings.replyContactNumber));
-  if (!contact?.number) return; // a valid choice
+  if (!contact?.number) return;
   for (const m of await d.repo.childMessagesNeedingSms(MAX_SMS_ATTEMPTS)) {
     try {
       await d.twilio.sendSms(contact.number, replyContactSmsBody(d.settings.fromNumber, cfg.child_name));

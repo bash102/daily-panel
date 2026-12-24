@@ -168,7 +168,7 @@ def test_message_page_is_kept_until_the_worker_sends_none(client, cloud, store):
         cloud.config["message_page"] = sent
         client.run_once()
         assert load_status(store.data_dir).message_page == kept
-    del cloud.config["message_page"]  # an older worker, which has no such page
+    del cloud.config["message_page"]
     client.run_once()
     assert load_status(store.data_dir).message_page is None
 

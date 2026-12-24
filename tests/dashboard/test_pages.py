@@ -1616,25 +1616,24 @@ POP = Caller("pop1", "Pop", "", link="b" * 64)
 @pytest.mark.parametrize("rows,kept", [
     ([_row(AVA), _row(NANA), _row(POP)], ["ava1", "nana1", "pop1"]),
     ([_row(POP), _row(NANA), _row(AVA)], ["pop1", "nana1", "ava1"]),
-    ([("ava1", "Ava's dad", AVA.number)], ["ava1"]),                # name only
-    ([("ava1", AVA.name, "5553456789")], ["ava1"]),                 # number only
-    ([("ava1", AVA.name, "")], ["ava1"]),                           # number removed
-    ([("", "Ava", AVA.number)], ["ava1"]),                          # retyped, same number
-    ([_row(NANA), ("pop1", "Grandpa", "")], ["nana1", "pop1"]),     # one is renamed
-    ([("nana1", "Nana", "5553456789")], ["nana1"]),                 # got a number
-    ([("ava1", "Ben", "5553456789")], [None]),                      # someone else
+    pytest.param([("ava1", "Ava's dad", AVA.number)], ["ava1"], id="name only"),
+    pytest.param([("ava1", AVA.name, "5553456789")], ["ava1"], id="number only"),
+    pytest.param([("ava1", AVA.name, "")], ["ava1"], id="number removed"),
+    pytest.param([("", "Ava", AVA.number)], ["ava1"], id="retyped, same number"),
+    pytest.param([_row(NANA), ("pop1", "Grandpa", "")], ["nana1", "pop1"], id="one is renamed"),
+    pytest.param([("nana1", "Nana", "5553456789")], ["nana1"], id="got a number"),
+    pytest.param([("ava1", "Ben", "5553456789")], [None], id="someone else"),
     ([("ava1", "Ben", "")], [None]),
     ([("nana1", "Ben", "5553456789")], [None]),
-    ([("nana1", "", ""), ("", "Ben", "")], [None]),                 # new, also without a number
+    pytest.param([("nana1", "", ""), ("", "Ben", "")], [None], id="new, also without a number"),
     ([("", "Nana", "")], [None]),
-    ([("nana1", "Pop", ""), ("pop1", "", "")], ["pop1"]),           # another saved caller's name
+    pytest.param([("nana1", "Pop", ""), ("pop1", "", "")], ["pop1"], id="another saved caller's name"),
     ([("nana1", "Pop", ""), ("pop1", "Nana", "")], ["pop1", "nana1"]),
     ([("ava1", "Nana", ""), ("nana1", AVA.name, AVA.number)], ["nana1", "ava1"]),
 ])
 def test_phone_line_links_follow_the_person(dash, client, rows, kept):
     ava = replace(AVA, link="c" * 64)
     saved = {c.id: c.link for c in (ava, NANA, POP)}
-    # Someone else in the list, so that saving the same rows is still a change.
     _save_line(dash, ava, NANA, POP, LA)
     assert _post_phone(client, _phone(*rows)).status_code == 303
     got = [(c.id, c.link) for c in dash.store.settings.phone_line.callers]
@@ -1741,8 +1740,6 @@ def test_phone_line_text_is_escaped(dash, client):
     assert "&#34;Q&#34; &amp; co" in client.get("/settings").text
 
 
-# -- private links ---------------------------------------------------------------------------
-
 PAGE = "https://box.example.test/messages/"
 LINK_ON = replace(AVA, link="c" * 64)
 NOT_YET = ("Private links need an updated phone line. If you just updated it, wait a minute and "
@@ -1825,7 +1822,6 @@ def test_private_links_need_a_phone_line_that_has_them(dash, client, page):
     before = dash.store.settings.phone_line
     section = _links(client.get("/settings").text)
     assert NOT_YET in section and "<button" not in section
-    # From a tab opened earlier: there is no address to show, so the old link stays.
     r = _post_link(client, "ava1")
     assert r.status_code == 303 and r.headers["location"] == "/settings#private-links"
     assert dash.store.settings.phone_line == before
@@ -1901,7 +1897,6 @@ def test_private_link_is_created_and_shown_once(dash, client, caplog, caller):
             "only now. You can send it again from the chat, or create a new one.") in r.text
     assert (OLD_LINK in r.text) == bool(caller.link)
     assert "<h1>Settings</h1>" in r.text and 'action="/settings/phone-line"' in r.text
-    # The page is up to date, so its phone line form can be saved.
     assert f'name="phone_line_seen" value="{_seen(client)}"' in r.text
     events = dash.store.events.query("settings_changed")
     assert [e.payload for e in events] == [{"keys": ["phone_line"]}]
@@ -1924,7 +1919,7 @@ def test_private_link_buttons_say_whose_it_is(dash, client):
 def test_private_link_is_turned_off(dash, client):
     set_message_page(dash, PAGE)
     _save_line(dash, LINK_ON, NANA, reply="ava1")
-    for _ in range(2):  # the second press changes nothing
+    for _ in range(2):
         r = _post_link(client, "ava1", "off")
         assert r.status_code == 303 and r.headers["location"] == "/settings?msg=link_off"
         assert dash.store.settings.phone_line == PhoneLine((AVA, NANA), "ava1")

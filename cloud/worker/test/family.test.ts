@@ -26,8 +26,8 @@ function wav(audioBytes = 32000): Buffer {
   b.writeUInt32LE(36 + audioBytes, 4);
   b.write("WAVEfmt ", 8);
   b.writeUInt32LE(16, 16);
-  b.writeUInt16LE(1, 20); // PCM
-  b.writeUInt16LE(1, 22); // channels
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
   b.writeUInt32LE(16000, 24);
   b.writeUInt32LE(32000, 28);
   b.writeUInt16LE(2, 32);
@@ -52,7 +52,7 @@ async function publishChildMessage() {
 }
 
 beforeEach(async () => {
-  w = makeWorld(); // 10:00 on Nov 25 in New York
+  w = makeWorld();
   await saveLine([NANA, BO]);
 });
 
@@ -75,7 +75,7 @@ describe("the link", () => {
   it("is needed on every route", async () => {
     await expectRefused(null);
     await expectRefused("x".repeat(43));
-    await expectRefused(NANA.link!); // the stored hash is not the secret
+    await expectRefused(NANA.link!);
   });
 
   it("stops working when the caller is removed or the link is turned off", async () => {
@@ -133,7 +133,7 @@ describe("GET /family/me", () => {
 
 describe("PUT /family/messages/<id>", () => {
   it("stores the audio and who left it", async () => {
-    w.clock.set("2026-11-26T03:00:00.000Z"); // still Nov 25 in New York
+    w.clock.set("2026-11-26T03:00:00.000Z");
     const id = newId();
     const body = wav(48000);
     const r = await put(id, body);
@@ -195,7 +195,6 @@ describe("PUT /family/messages/<id>", () => {
   it("refuses anything but a whole WAV of the right kind", async () => {
     const ok = wav();
     expect(isMessageWav(new Uint8Array(ok).buffer)).toBe(true);
-    // One changed byte in each header field.
     const bad: Uint8Array[] = [0, 4, 8, 12, 16, 20, 22, 24, 28, 32, 34, 36, 40].map((at) => {
       const b = Buffer.from(ok);
       b[at]! ^= 1;
@@ -256,7 +255,7 @@ describe("PUT /family/messages/<id>", () => {
     expect(r.status).toBe(429);
     expect(await r.json()).toEqual({ error: "limit" });
     expect(await rows()).toHaveLength(3);
-    expect((await put(newId())).status).toBe(201); // someone else's messages don't count
+    expect((await put(newId())).status).toBe(201);
   });
 
   it("checks again once an upload has arrived", async () => {
@@ -311,7 +310,7 @@ describe("GET /family/child-message", () => {
 
   it("is 404 when there is none", async () => {
     expect((await get("/family/child-message")).status).toBe(404);
-    await publishChildMessage(); // its audio is missing
+    await publishChildMessage();
     expect((await get("/family/child-message")).status).toBe(404);
   });
 });
