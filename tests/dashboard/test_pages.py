@@ -1804,6 +1804,13 @@ def test_private_links_lists_the_saved_callers(dash, client):
     assert "a" * 64 not in t and "c" * 64 not in t
 
 
+def test_settings_say_who_has_neither_a_number_nor_a_link(dash, client):
+    _save_line(dash, Caller("b", "Ben", ""), Caller("l", "Lia", "", link="c" * 64),
+               Caller("p", "Pat", "+15553456789"))
+    t = html.unescape(client.get("/settings").text)
+    assert re.findall(r"(\w+) has no phone number and no private link, so they can't leave", t) == ["Ben"]
+
+
 def test_private_links_without_saved_callers(dash, client):
     set_message_page(dash, PAGE)
     t = client.get("/settings").text

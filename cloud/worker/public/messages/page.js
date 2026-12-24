@@ -109,10 +109,9 @@ function render() {
   setText("record", recorder ? t.stop : unsent ? t.again : t.record);
   $("record").hidden = !recorder && !me?.can_send;
   $("record").className = recorder ? "stop" : unsent ? "quiet" : "";
-  for (const id of ["reload", "send", "record", "child-reload"]) $(id).setAttribute("aria-disabled", String(busy > 0));
+  for (const id of ["reload", "send", "record"]) $(id).setAttribute("aria-disabled", String(busy > 0));
 
   $("listen").hidden = !me?.can_listen;
-  if ($("listen").hidden) $("child").pause();
   if (open) {
     const at = me.child_message_at && childAt;
     setText("latest", t.latest(me.child));
@@ -123,6 +122,8 @@ function render() {
     setText("child-reload", t.reload);
   }
   for (const id of ["en", "it"]) $(id).setAttribute("aria-pressed", String(id === lang));
+  // A hidden player would go on playing, with nothing to stop it.
+  for (const audio of document.querySelectorAll("audio")) if (!audio.offsetParent) audio.pause();
 }
 
 function show(key) {
@@ -143,9 +144,11 @@ function onPress(id, act) {
   $(id).addEventListener("click", async () => {
     if (busy) return;
     await step(act);
-    if (!$(id).offsetParent) $($("record").offsetParent ? "record" : "title").focus();
+    if (!$(id).offsetParent) focusMain();
   });
 }
+
+const focusMain = () => $($("record").offsetParent ? "record" : "title").focus();
 
 /** The answer's status, and its content or the worker's own error. Status 0 is no connection. */
 async function call(path, read, init = {}) {
@@ -212,6 +215,7 @@ async function loadChildMessage() {
   }
   const { status, content, error } = await call("/family/child-message", (r) => r.blob());
   if (error === "forbidden" && me) me.can_listen = false;
+  if (status === 404 && me) me.child_message_at = null;
   if (status === 200 && player.paused) {
     URL.revokeObjectURL(player.src);
     player.src = URL.createObjectURL(content);
@@ -326,9 +330,13 @@ function useLanguage(next) {
 }
 
 onPress("reload", load);
-onPress("child-reload", loadChildMessage);
 onPress("send", send);
 onPress("record", async () => (recorder ? stop() : start()));
+// Not onPress: Stop must work while this loads.
+$("child-reload").addEventListener("click", () => {
+  loadChildMessage();
+  focusMain();
+});
 $("en").addEventListener("click", () => useLanguage("en"));
 $("it").addEventListener("click", () => useLanguage("it"));
 

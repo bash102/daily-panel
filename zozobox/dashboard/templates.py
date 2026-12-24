@@ -595,7 +595,8 @@ SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block 
 <p>Until then, Grandma-La can call from the number set up with the phone line, and she hears {{ child_name }}'s messages.</p>
 {% else %}<p>Only these numbers can call.</p>{% endif %}
 <p>Someone who only uses a <a href="#private-links">private link</a> doesn't need a phone number.</p>
-<p class="small muted">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
+{% for c in saved_callers if not c.number and not c.link %}<p class="warn">{{ link_names[c.id] }} has no phone number and no private link, so they can't leave a message.</p>
+{% endfor %}<p class="small muted">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
 <p class="small muted">Clearing only the number keeps the person and their link. To replace someone, turn off their link first. Then clear their row and add the new person in a new row. If you only type a new name over the old one, the old link keeps working.</p>
 <p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to Microsoft, which makes the box's voice. Nothing from this list goes to Claude. Messages left with a private link go to the Cloudflare account, not to Twilio.</p>
 <p class="small muted">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
