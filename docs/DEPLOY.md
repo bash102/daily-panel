@@ -257,27 +257,29 @@ Weather, letter words and the fixed phrases never use the lists.
 
 **Settings → Phone line** decides who can leave messages and who hears the child's.
 
-- **Only listed numbers can call.** Up to 20 callers, each with a name and a number. A number without a country code is read as a US one. Everyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." Nothing is recorded. **Recent unknown callers** on the same page shows who was turned away, for the last 90 days and at most 20 numbers.
+- **Only listed numbers can call.** Up to 20 callers, each with a name and a number. Someone who only uses a private link needs no number, and can't call. A number without a country code is read as a US one. Everyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." Nothing is recorded. **Recent unknown callers** on the same page shows who was turned away, for the last 90 days and at most 20 numbers.
 - **While the list is empty**, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La, and she hears the child's messages. The first list you save replaces that, so include her. Emptying the list brings it back.
 - **One message is kept per caller.** A new one replaces only that caller's older one. The archive keeps them all.
 - **Their messages** can **Wait for my OK**: they play on the box only after you approve them in **Approvals**.
-- **Messages per day** (1 to 20, empty for no limit) stops the phone line from recording more from that caller until the next day, in the box's time zone. The person who hears the child's messages can still call in and listen.
-- **Hears the messages**: one caller, or Nobody. That person gets a text when a message from the child is published, and can listen by calling and pressing 1. **Choosing someone else also lets them hear the latest message already published**, because pressing 1 plays the newest one that is not withheld.
+- **Messages per day** (1 to 20, empty for no limit) stops the phone line and the private link from taking more from that caller until the next day, in the box's time zone. Calls and link messages both count. Without a number here, calls have no limit and a link stops at 20 a day, calls counted. The person who hears the child's messages can still call in and listen.
+- **Hears the messages**: one caller, or Nobody. If they have a number, that person gets a text when a message from the child is published, and can listen by calling and pressing 1. With a private link they can also listen on its page. **Choosing someone else also lets them hear the latest message already published**, because both play the newest one that is not withheld.
 - **Messages from before the first list** have no caller. Saving the first list gives them for good to the caller named Grandma-La or, if there is none, to whoever hears the child's messages. They are announced with that name, also when you choose someone else later. If you list no Grandma-La and choose Nobody, they stay Grandma-La's until you choose someone, and then count as from that person. So does a message from a call made just before the worker got the list.
 - **Caller ID can be faked.** Someone who fakes a listed number can leave a message, and someone who fakes the chosen contact's number could hear the child's latest message. `REQUIRE_PIN` (see "PIN" below) adds a second check.
+- **Private links** let a saved caller leave a message from their phone's browser ([SPEC 7.2](../SPEC.md#72-phone-line-twilio-fully-in-the-cloud)). Under **Settings → Private links**, press **Create link**, then **Share link** or **Copy**. The link is shown only once. Send it only to that person: anyone who has it can leave a message as them. **Replace link** ends the old one, and **Turn off link** ends it without a new one. Each change takes effect at the box's next sync, within about a minute. To check one from a phone, see [BRINGUP.md](BRINGUP.md), step 15.
 
 | Change | What happens to that person's messages |
 |---|---|
-| Change the name, or the number, but not both | They stay. A new name needs a new clip. |
-| Change the name and the number in one save | It counts as someone else: the old message stops playing. To correct both for the same person, save twice. |
-| Remove (clear both fields) | They stop playing, on the box and for the light. They stay in the archive and in the history. |
+| Change the name, or the number, but not both | They stay, and so does the private link. A new name needs a new clip. Clearing only the number is such a change. |
+| Type a new name over a caller who has no number | It counts as a new name for the same person: the messages and the link stay. To replace them, clear their row and add the new person in a new row. |
+| Change the name and the number of a caller who has a number, in one save | It counts as someone else: the old message stops playing and the link stops working. To correct both for the same person, save twice. |
+| Remove (clear both fields) | They stop playing, on the box and for the light. They stay in the archive and in the history. The link stops working. |
 | Add a removed person again | They start fresh: their old message stays silent until they leave a new one. |
 
 **New names are voiced** ("A message from <name>!") usually within a day. If spoken phrases wait for your approval, they then wait in **Approvals**. Until then the message plays without the announcement. To voice them now, run `zbox zozobox.content bootstrap` (see "Run content by hand").
 
 **Record a message** on the **Recordings** page makes the box invite the child to talk. This is the only way the box records for the phone line. It waits up to 5 minutes while the box is busy. The request is dropped in quiet hours, when nobody is chosen, after a restart or power cut, and when the parent buttons are held; the page says what happened, and you can ask again.
 
-**PIN.** Callers are not asked for one. To ask listed callers for `CALLER_PIN` as well, uncomment `REQUIRE_PIN = "true"` in `cloud/worker/wrangler.toml` and run `npm run deploy` in `cloud/worker`. The PIN code stays until the owner signs off the testing cycle ([BRINGUP.md](BRINGUP.md), step 9).
+**PIN.** Callers are not asked for one. To ask listed callers for `CALLER_PIN` as well, uncomment `REQUIRE_PIN = "true"` in `cloud/worker/wrangler.toml` and run `npm run deploy` in `cloud/worker`. A private link never asks for it. The PIN code stays until the owner signs off the testing cycle ([BRINGUP.md](BRINGUP.md), step 9).
 
 **Where names and numbers are stored**
 
@@ -286,7 +288,7 @@ Weather, letter words and the fixed phrases never use the lists.
 | Box: `zozobox.db` | The list (settings, and in the upload queue only until it is sent), the caller of each message, rejected calls (event log, at most 200 a day), the text of each voiced name | Not deleted automatically |
 | Box: `media/phrases/` | The voiced names, no numbers | Kept, also after a caller is removed |
 | Box: `sync_state.json` (mode `600`) | The list last queued for the cloud | Until the next change |
-| Cloudflare D1 | The list, the caller of each message, calls let in, rejected calls | List: until the next change. Messages: kept. Calls let in: about a day. Rejected calls: 90 days. Wrong-PIN counts (only with `REQUIRE_PIN` on): kept |
+| Cloudflare D1 | The list, with a hash of each private link, the caller of each message, calls let in, rejected calls | List: until the next change. Messages: kept. Calls let in: about a day. Rejected calls: 90 days. Wrong-PIN counts (only with `REQUIRE_PIN` on): kept |
 | Cloudflare R2: `control/config.json` | The list | Until the next change |
 | Cloudflare R2: `phrases/`, `content/index/` | The voiced names, no numbers | Kept |
 
@@ -392,7 +394,7 @@ zbox zozobox.content bootstrap        # phrases, evergreen, soundboard pack
 
 **Updating** is merging to `main`. Never `git pull`, edit or `git reset` inside `~/apps/daily-panel`: a local change blocks deploys with "worktree has local changes", and pi-ops' README explains how to recover. Changes to `deploy/host-setup.sh` need a manual re-run (`sudo ~/apps/daily-panel/deploy/host-setup.sh`); git-deploy does not run it.
 
-**Going back to an older version.** First switch off **Wait for my OK** for the child's outgoing messages and set every caller to **Play right away**, so that no new message is held. Then approve or reject every held voice message on **Approvals**: older versions can't read them. While one is still held there, the archive's recordings show empty, and if it is the child's, no message from the child is sent to the phone line, until you update again. Older versions also hold no voice messages: callers' messages play right away and the child's are published after the review delay. Generated content follows the old approval date again, and daily limits stop. Saving the caller list there removes each caller's hold and limit, so set them again after you update.
+**Going back to an older version.** First switch off **Wait for my OK** for the child's outgoing messages and set every caller to **Play right away**, so that no new message is held. Then approve or reject every held voice message on **Approvals**: older versions can't read them. While one is still held there, the archive's recordings show empty, and if it is the child's, no message from the child is sent to the phone line, until you update again. Older versions also hold no voice messages: callers' messages play right away and the child's are published after the review delay. Generated content follows the old approval date again, and daily limits stop. Saving the caller list there removes each caller's hold and limit, so set them again after you update. With private links, first read ["Going back from private links"](#going-back-from-private-links).
 
 ## Changing over to the generic names
 
@@ -588,6 +590,26 @@ npm run deploy
 ```
 
 Daily limits work only after this. If the box gets the new version first, then while any caller has a limit it sends the caller list again every hour, because the old worker doesn't keep the limit. That is harmless.
+
+## Updating the phone line for private links
+
+Update the worker **before** the box gets this version, that is, before it is merged to the branch the box deploys. The old worker has no message page, and it refuses a caller list that has a caller without a number, together with every other setting sent with it. The old box works with the new worker. There is no migration.
+
+From `cloud/worker` on the computer you deploy from, on this version:
+
+```bash
+npm ci
+npm run deploy
+```
+
+Then merge. The box updates within about ten minutes, and after its next sync **Settings → Private links** offers **Create link**. Until the worker is updated, that section says to update the phone line.
+
+### Going back from private links
+
+Before going back to an older box version, or to an older worker, give every caller a phone number or remove them, save, and wait for a sync (about a minute).
+
+- **An older box** can't read a list with a caller who has no number. It acts as if no list were saved: only `REPLY_CONTACT_NUMBER` can call, and holds and daily limits are gone. With or without numbers, it sends the list without the links, so every link stops working. The links work again after you update, unless the phone line was saved on the older version.
+- **An older worker** has no message page, so every link stops working. If its stored list has a caller without a number, nobody can call, and nothing is published or texted, until the box sends a list it accepts. If that happened, give every caller a number or remove them, and save.
 
 ## Changing over to the Azure voice
 
