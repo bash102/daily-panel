@@ -440,3 +440,14 @@ def test_a_late_message_older_than_a_replaced_one_does_not_go_live(store, clock)
     late = store.recordings.put(Slot.ALLOWED_CALLERS, "a.wav", caller_id="a1",
                                 created_at=start - timedelta(minutes=1))
     assert late.status is RecStatus.SUPERSEDED and late.superseded_by == b.id
+
+
+def test_an_approved_message_plays_when_every_newer_one_was_withheld(store, clock):
+    a, b, c = (store.recordings.put(Slot.ALLOWED_CALLERS, f"{name}.wav", caller_id="a1", held=True,
+                                    created_at=clock() + timedelta(minutes=i))
+               for i, name in enumerate("abc"))
+    for newer in (b, c):
+        store.recordings.approve(newer.id)
+    for newer in (b, c):
+        store.recordings.withhold(newer.id)
+    assert store.recordings.approve(a.id).live

@@ -189,7 +189,7 @@ class RecordingSlots:
             newer = cur
         else:
             newer = c.execute(
-                f"SELECT id FROM recordings WHERE {same} AND superseded_at IS NOT NULL "
+                f"SELECT id FROM recordings WHERE {same} AND status='superseded' "
                 "AND created_at>? ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (*person, ts_str(rec.created_at)),
             ).fetchone()
