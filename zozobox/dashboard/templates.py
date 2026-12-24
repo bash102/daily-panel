@@ -539,7 +539,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <input type="hidden" name="caller_id" value="{{ id }}">
 <div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"></div>
 <div><label for="pp{{ n }}">Phone number</label><input id="pp{{ n }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
-<div class="row"><div><label for="ph{{ n }}">Their messages</label><select id="ph{{ n }}" name="caller_hold"><option value="">Play right away</option><option value="1"{{ ' selected' if hold == '1' }}>Wait for my OK</option></select></div>
+<div class="row"><div><label for="ph{{ n }}">Their messages</label><select id="ph{{ n }}" name="caller_hold"><option value=""{{ ' selected' if hold != '1' }}>Play right away</option><option value="1"{{ ' selected' if hold == '1' }}>Wait for my OK</option></select></div>
 <div><label for="pd{{ n }}">Messages per day</label><input id="pd{{ n }}" type="number" name="caller_per_day" value="{{ per_day }}" min="1" max="20" placeholder="No limit"></div></div>
 <label class="small"><input type="radio" name="reply_contact" value="{{ n }}"{{ ' checked' if phone.reply == n|string }}> Hears {{ child_name }}'s messages</label></fieldset>
 {% endmacro %}

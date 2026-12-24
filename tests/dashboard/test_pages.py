@@ -1340,8 +1340,8 @@ def _phone_settings(t):
     t = re.sub(r"<(template|noscript)\b.*?</\1>", "", t, flags=re.S)
     holds = []
     for options in re.findall(r'<select[^>]*name="caller_hold"[^>]*>(.*?)</select>', t, re.S):
-        picked = re.findall(r'<option value="([^"]*)" selected>', options)
-        holds.append(picked[0] if picked else "")
+        (picked,) = re.findall(r'<option value="([^"]*)" selected>', options)
+        holds.append(picked)
     per_day = [html.unescape(re.search(r'value="([^"]*)"', tag)[1])
                for tag in re.findall(r'<input[^>]*name="caller_per_day"[^>]*>', t)]
     return list(zip(holds, per_day, strict=True))
@@ -1429,6 +1429,16 @@ def test_phone_line_rows_offer_hold_and_messages_per_day(client):
     assert re.search(r'<label for="pd1">Messages per day</label><input id="pd1" type="number" '
                      r'name="caller_per_day" value="" min="1" max="20" placeholder="No limit"', t)
     assert ">Play right away</option>" in t and ">Wait for my OK</option>" in t
+
+
+@pytest.mark.parametrize("hold", [False, True])
+def test_phone_line_every_hold_choice_marks_one_option(dash, client, hold):
+    """With none marked, the script takes an untouched select for an unsaved change."""
+    _save_line(dash, replace(AVA, hold=hold))
+    selects = re.findall(r'<select[^>]*name="caller_hold"[^>]*>(.*?)</select>',
+                         client.get("/settings").text, re.S)
+    assert len(selects) == 3  # the saved row, the script's and the no-JavaScript one
+    assert [s.count(" selected") for s in selects] == [1, 1, 1]
 
 
 @pytest.mark.parametrize("typed", ["0", "21", "abc", "2.5", "9" * 5000])
