@@ -269,10 +269,13 @@ describe("control commands", () => {
     }
     expect((await putJson("control/child_user/r1.json", { ...NEW, recorded_at: "2026-11-25T15:15:00" })).status).toBe(422);
     expect((await putJson("control/child_user/r1-withhold.json", { ...NEW })).status).toBe(422);
+    for (const approved of ["true", 1, null]) {
+      expect((await putJson("control/child_user/r1.json", { ...NEW, approved })).status, JSON.stringify(approved)).toBe(422);
+    }
   });
 
   it("remembers a parent's approval, also when repeated, and a withhold still wins", async () => {
-    const approved = async (id: string) => (await w.deps.repo.getChildMessage(id)) as unknown as { approved: number; status: string };
+    const approved = async (id: string) => await w.deps.repo.getChildMessage(id);
     for (const result of ["registered", "exists"]) {
       const res = await putJson("control/child_user/r1.json", { ...NEW, approved: true });
       expect(await res.json()).toMatchObject({ result });
@@ -282,7 +285,12 @@ describe("control commands", () => {
     await putJson("control/child_user/r2-withhold.json", { action: "withhold", rec_id: "r2" });
     const late = await putJson("control/child_user/r2.json", { ...NEW, rec_id: "r2", approved: true });
     expect(await late.json()).toMatchObject({ result: "withheld" });
-    expect((await approved("r2")).status).toBe("withheld");
+    expect((await approved("r2"))?.status).toBe("withheld");
+
+    await putJson("control/child_user/r3.json", { ...NEW, rec_id: "r3" });
+    const again = await putJson("control/child_user/r3.json", { ...NEW, rec_id: "r3", approved: true });
+    expect(await again.json()).toMatchObject({ result: "exists" });
+    expect(await approved("r3")).toMatchObject({ approved: 0, status: "pending" });
   });
 
   it("withhold works before or after new", async () => {

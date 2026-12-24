@@ -105,6 +105,7 @@ export function validateControl(key: string, body: unknown): void {
   if (o.duration_s !== undefined && o.duration_s !== null && typeof o.duration_s !== "number") {
     throw new ControlError("duration_s must be a number");
   }
+  if (o.approved !== undefined && typeof o.approved !== "boolean") throw new ControlError("approved must be a boolean");
 }
 
 /** Apply a validated control object. Idempotent. */

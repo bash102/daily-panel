@@ -35,7 +35,7 @@ The switches replace the "Automatic approval starts on" date. A kind stays held 
 
 **Settings, Phone line.** Each caller gets two more fields:
 
-- "Hold this caller's messages for review" (off).
+- "Their messages": "Play right away" (default) or "Wait for my OK".
 - "Messages per day" (empty means no limit; 1 to 20).
 
 **Approvals.** Held messages appear with who they are from or to, the time, a player, and Approve and Reject. They count in the number next to "Approvals". Rejecting works like withholding does now: the message never plays, and the archive keeps it.

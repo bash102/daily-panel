@@ -608,7 +608,8 @@ def create_app(
         holds = Q.safe(lambda: store.settings.holds, None, "settings")
         held = Q.safe(lambda: Q.held_messages(store), None, "held messages")
         some_callers = Q.safe(
-            lambda: holds is not None and any(c.hold for c in effective(store.settings.phone_line).callers), False, "callers")
+            lambda: holds is not None and any(c.hold for c in effective(store.settings.phone_line).callers),
+            False, "callers")
         return render(request, "approvals.html", active="/approvals", title="Approvals",
                       items=items, holds=holds, held=held, some_callers=some_callers)
 
