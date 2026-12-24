@@ -403,32 +403,37 @@ Step 5 must pass before use. Recheck the measurements after any audio change. Re
 
 Do this after [DEPLOY.md, "Updating the phone line for private links"](DEPLOY.md#updating-the-phone-line-for-private-links), outside quiet hours. You need the dashboard and a phone with WhatsApp, iPhone or Android, ideally the kind the relative uses. A list must already be saved (DEPLOY.md, "Phone line"): with no list yet, saving a test caller alone would stop everyone else from calling.
 
+Start only when **Recordings** shows no message from the child in review or waiting to be published, and none waits in **Approvals**: the test would replace it.
+
 The test caller has no number, so no text is sent while they hear the child's messages. A message from the child that is published during this check is texted to nobody.
 
 **Create and share the link**
-1. [ ] In **Settings → Phone line**, note who hears the child's messages: ____. Note the **Review delay** too: ____, and set it to 1 minute. Press **Save settings**.
+1. [ ] In **Settings → Phone line**, note who hears the child's messages: ____. Under **Parental controls**, note the **Review delay**: ____, set it to 1 minute and press **Save settings**.
 2. [ ] Add a caller `Nana` with no number, choose Nana to hear the child's messages, and press **Save phone line**. Under **Private links**, Nana shows **No link**.
 3. [ ] Press **Create link** for Nana. A card **Private link for Nana** shows an address ending in `/messages/#` and a long code, with **Copy** and, on most phones, **Share link**.
 4. [ ] Share it, or copy it, into a WhatsApp chat with the test phone. Wait a minute.
 
 **Send a message**
-5. [ ] On the phone, tap the link in the chat. It usually opens in WhatsApp's own browser. You see "Hello, Nana!" and a line asking you to press **Record** and talk to the child. **Italiano** switches the language; switch back with **English**.
+5. [ ] On the phone, tap the link in the chat. It opens in the phone's browser or in WhatsApp's own. If it says the link doesn't work any more, wait a minute and open it again. You see "Hello, Nana!" and a line asking you to press **Record** and talk to the child. **Italiano** switches the language; switch back with **English**.
 6. [ ] Press **Record** and allow the microphone. A timer counts toward 2:00. Say a short sentence and press **Stop**.
 7. [ ] If the page says the microphone is blocked or the browser can't record, copy the link from the chat, open it in Safari (iPhone) or Chrome (Android), and go on there. Which one worked: ____
 8. [ ] Play **Your message**: you hear your sentence. Press **Send**: you see "Sent!" and that the child will hear it on the box.
 9. [ ] Wait a minute. The red button pulses gently. Press it: you hear your sentence, after "A message from Nana!" once that name is voiced. If Nana is set to **Wait for my OK**, approve it in **Approvals** first.
 
 **Hear the child's message**
-10. [ ] On **Recordings**, press **Record a message for Nana**. The box beeps, after inviting the child to talk once that sentence is voiced. Say a test sentence into the handset. If the child's messages wait for your OK, approve it.
+10. [ ] On **Recordings**, press **Record a message for Nana**. The box beeps, after inviting the child to talk once that sentence is voiced. Say a test sentence into the handset. Press red to stop. If the child's messages wait for your OK, approve it.
 11. [ ] Wait about seven minutes, then reload the page on the phone. Under the child's latest message there is the date and a player. Play it: you hear the test sentence.
+12. [ ] Even if step 11 failed, press **Withhold** for the test message on **Recordings**. Wait until it shows **Cloud confirmed withholding**. Don't go on before that: the person you noted must never be able to hear the test message.
+
+**An ordinary caller**
+13. [ ] In **Settings → Phone line**, choose the noted person to hear the child's messages again and press **Save phone line**. Wait a minute and reload the page on the phone: the child's message is gone, and **Record** is still there.
 
 **Turn the link off**
-12. [ ] In **Settings → Private links**, press **Turn off link** for Nana. The dashboard says "The link is off." Wait a minute.
-13. [ ] Reload the page on the phone: it says "This link doesn't work any more. Please ask for a new one."
+14. [ ] In **Settings → Private links**, press **Turn off link** for Nana and confirm. The dashboard says "The link is off." Wait a minute.
+15. [ ] Reload the page on the phone: it says "This link doesn't work any more. Please ask for a new one."
 
 **Finish**
-14. [ ] Set the review delay back and press **Save settings**. Choose the noted person to hear the child's messages again, clear Nana's name, and press **Save phone line**. Nana is gone from **Private links**.
-15. [ ] Withhold the test message from the child on **Recordings**, so that it no longer plays on the line or on a link.
+16. [ ] Under **Parental controls**, set the review delay back and press **Save settings**. In **Settings → Phone line**, clear Nana's name and press **Save phone line**. Nana is gone from **Private links**.
 
 ## Bring-up log: raspberryfly, 2026-11-28
 

@@ -4,7 +4,7 @@ Cloudflare Worker for the button box (SPEC 7.0, 7.2, 7.3; PLAN M8):
 
 - **The caller line**: a Twilio voice webhook. Only callers on the parents' list get in; anyone else hears one sentence and the call ends. Listed callers record a message for the child (up to 120 s). The reply contact first gets a menu: press 1 to hear the child's latest published message, or press 2 to record.
 - **The message page**: a listed caller with a private link records a message in their phone's browser, without calling. The reply contact also hears the child's latest published message there.
-- **Review timer**: The child's replies publish `review_delay_s` (default 1 hour) after recording. The review clock pauses during quiet hours. A message a parent approved on the box has no delay. A cron every 5 minutes publishes due messages and texts the reply contact once for each one.
+- **Review timer**: The child's replies publish `review_delay_s` (default 1 hour) after recording. The review clock pauses during quiet hours. A message a parent approved on the box has no delay. A cron every 5 minutes publishes due messages and texts the reply contact, if they have a number, once for each one.
 - **Archive**: R2 bucket `ARCHIVE` is the primary copy. Callers' recordings are copied from Twilio into R2, then deleted from Twilio.
 - **Speech-to-text**: turns the child's mood answers into words with Whisper on Workers AI. The clips and the words are not stored or logged.
 - **Pi sync API**: the box uploads its outbox and downloads the callers' messages. The protocol is in [docs/SYNC.md](../../docs/SYNC.md).
@@ -125,7 +125,7 @@ No migration: deploy it, before the box gets the new version. See [docs/DEPLOY.m
 
 **Message page**
 - Each `/family/*` request needs the secret from a private link. It is checked against the hashes in the list, read at that moment. Turning a link off takes effect when the box's config arrives. The routes are in [docs/SYNC.md, "The message page"](../../docs/SYNC.md#the-message-page).
-- Uploads go straight to R2 and D1. Twilio is not involved. Logs show the message id only.
+- Uploads go straight to R2 and D1. Logs show the message id only.
 
 **Playback**
 - Only the reply contact can hear the child's messages, by phone or on their message page: the newest published one that has not been withheld. Someone newly chosen as the reply contact hears it too.
@@ -138,7 +138,7 @@ No migration: deploy it, before the box gets the new version. See [docs/DEPLOY.m
 - A message whose audio has not reached R2 yet waits for it.
 - A message sent with `approved` has no review delay. Quiet hours still apply.
 - A newer reply from the child supersedes older pending ones, so only one is published (the single live slot, SPEC 2.2). A withhold is final.
-- The reply contact's text is retried up to 5 times. When nobody is the reply contact at publishing, nobody is texted, then or later.
+- The reply contact's text is retried up to 5 times. When nobody is the reply contact at publishing, or one without a number, nobody is texted, then or later.
 
 **Ingest**
 - On `recordingStatusCallback`, the recording is downloaded as WAV with Basic auth. Downloads are only made from `api.twilio.com`, so the credentials never go anywhere else.
