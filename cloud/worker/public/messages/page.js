@@ -201,9 +201,17 @@ async function refresh() {
   const could = me?.can_send;
   me = content;
   refused = false;
+  forgetWithheld();
   if (me.can_send !== could) statusKey = !me.can_send ? "limit" : unsent ? "review" : canRecord ? "ready" : "unsupported";
   render();
   if (me.child_message_at && me.child_message_at !== childAt) loadChildMessage();
+}
+
+/** Forgets the loaded message when it was withheld: the latest one is older, or there is none. */
+function forgetWithheld() {
+  if (!childAt || me.child_message_at >= childAt) return;
+  childAt = null;
+  childStatusKey = "loading";
 }
 
 /** Loads the child's latest message. One that can already be played stays until the new one is here. */
@@ -215,9 +223,12 @@ async function loadChildMessage() {
     childStatusKey = "loading";
     render();
   }
-  const { status, content, error } = await call("/family/child-message", (r) => r.blob());
+  const { status, content, error } = await call("/family/child-message", (r) => r.blob(), { signal: AbortSignal.timeout?.(600_000) });
   if (error === "forbidden" && me) me.can_listen = false;
-  if (status === 404 && me) me.child_message_at = null;
+  if (status === 404 && me) {
+    me.child_message_at = null;
+    forgetWithheld();
+  }
   if (status === 200 && player.paused) {
     URL.revokeObjectURL(player.src);
     player.src = URL.createObjectURL(content);
