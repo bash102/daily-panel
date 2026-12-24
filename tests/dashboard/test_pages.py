@@ -1833,3 +1833,18 @@ def test_quiet_hours_are_mentioned_by_the_button(dash, client):
     dash.clock.set_local(2026, 3, 10, 19, 30)
     t = _recordings(client)
     assert QUIET_NOTE in t and BUTTON in t
+
+
+def test_contact_card(dash, client):
+    assert "/contact.vcf" not in client.get("/").text
+    assert client.get("/contact.vcf").status_code == 404
+    set_phone_number(dash, "+15555550123")
+    dash.store.settings.child_name = "Bud, Jr; <b>"
+    r = client.get("/contact.vcf")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/vcard")
+    assert "attachment" in r.headers["content-disposition"]
+    assert r.text.split("\r\n") == [
+        "BEGIN:VCARD", "VERSION:3.0", r"N:;Bud\, Jr\; <b>;;;", r"FN:Bud\, Jr\; <b>",
+        "TEL;TYPE=VOICE:+15555550123", "END:VCARD", ""]
+    page = client.get("/").text
+    assert 'href="/contact.vcf"' in page and html.escape(r.text) in page.replace("&#39;", "&#x27;")

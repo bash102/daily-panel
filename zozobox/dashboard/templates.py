@@ -116,6 +116,15 @@ JS = r"""
         "Location filled in. Press Save to keep it.":"Now type the town's name.");
     },fail,{timeout:10000});
   });
+  var share=document.getElementById("share-contact");
+  if(share)share.addEventListener("click",function(ev){
+    var card=share.getAttribute("data-card").replace(/\r?\n/g,"\r\n");
+    var files=[new File([card],"contact.vcf",{type:"text/vcard"})];
+    if(!navigator.canShare||!navigator.canShare({files:files}))return; // the link downloads it
+    ev.preventDefault();
+    navigator.share({files:files}).catch(function(e){
+      if(e.name!=="AbortError")window.location.href=share.href;});
+  });
   var add=document.getElementById("add-caller");
   if(add)add.addEventListener("click",function(){
     var row=document.getElementById("caller-row");
@@ -294,7 +303,8 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 </div>
 <div class="card"><h2>Messages</h2>
 {% if h.sync and h.sync.phone_number %}<p>Number to call: <a href="tel:{{ h.sync.phone_number }}">{{ h.sync.phone_number|phone }}</a></p>
-<form method="post" action="/phone-card">""" + CSRF + r"""{% if h.quiet %}<label class="small"><input type="checkbox" name="force" value="1"> print anyway</label>{% endif %}<button>Print a card with the number</button></form>{% endif %}
+<form method="post" action="/phone-card">""" + CSRF + r"""{% if h.quiet %}<label class="small"><input type="checkbox" name="force" value="1"> print anyway</label>{% endif %}<button>Print a card with the number</button></form>
+<p><a class="btn" id="share-contact" href="/contact.vcf" download="contact.vcf" data-card="{{ h.sync.phone_number|contact_card(child_name) }}">Share contact card</a></p>{% endif %}
 {% if h.withholds is none %}<p class="warn">Withhold status unavailable.</p>
 {% elif false in h.withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish until the cloud confirms.</p>{% endif %}
 {% if h.caller_messages is none %}<p class="warn">Messages unavailable.</p>
