@@ -32,7 +32,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from ..phone_line import (
     MAX_CALLERS, Caller, PhoneLine, dump_phone_line, effective, new_caller_id, parse_phone_line,
 )
-from ..store import RECORD_MESSAGE, RecStatus, Slot, Store, StoreError
+from ..store import RECORD_MESSAGE, Kind, RecStatus, Slot, Store, StoreError
 from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
 from ..sync.client import enqueue_withhold
 from ..today import card_image
