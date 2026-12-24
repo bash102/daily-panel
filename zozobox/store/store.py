@@ -20,6 +20,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from ..phone_line import DEFAULT_ID, effective
 from .content import ContentItem, ContentRepo, check_rel_path
 from .daily import DailyState
 from .db import Database, StoreError, to_utc
@@ -166,6 +167,17 @@ class Store:
             return self.media_path(rec.media).is_file()
         except Exception:
             return False
+
+    def holds_caller(self, caller_id: str | None) -> bool:
+        """Whether a new message from this caller waits for a parent's OK. No
+        caller and the fallback caller count as the reply contact."""
+        if "callers" in self.settings.holds:
+            return True
+        line = effective(self.settings.phone_line)
+        if caller_id in (None, DEFAULT_ID):
+            caller_id = line.reply_contact
+        caller = line.caller(caller_id)
+        return caller is not None and caller.hold
 
     def rel_media(self, path: str | Path) -> str:
         """Media-relative form of an absolute path inside the media dir."""

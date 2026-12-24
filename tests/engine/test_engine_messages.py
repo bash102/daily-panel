@@ -873,3 +873,30 @@ def test_chord_works_when_the_request_cannot_be_dropped(box):
     box.chord()
     box.poll_state()
     assert len(box.chords) == 1 and not box.eng.busy
+
+
+# ---------------------------------------------------- held for a parent's OK ---
+
+def test_held_reply_is_saved_and_still_archived(make_box):
+    box = make_box(takes=[FakeTake(duration_s=4.0)])
+    box.store.settings.holds = ("child",)
+    box.record_reply()
+    box.step_through()
+    held, = box.store.recordings.held()
+    assert held.slot is Slot.CHILD_USER and box.store.recordings.live(Slot.CHILD_USER) is None
+    assert any(i.remote_key == held.media for i in box.store.outbox.pending())
+    ev = box.events("recording")[-1]
+    assert ev.payload["saved"] is True and ev.media == held.media
+
+
+def test_red_does_not_pulse_for_a_held_message(box):
+    rel = box.media("grandma/g1.wav")
+    box.store.recordings.put(Slot.ALLOWED_CALLERS, rel, duration_s=3.0, rec_id="g1", held=True)
+    box.refresh()
+    assert box.led(Role.MESSAGES) is LedState.DIM
+    box.press(Role.MESSAGES)
+    box.step_through()
+    assert box.store.recordings.get("g1").heard_at is None
+    box.store.recordings.approve("g1")
+    box.refresh()
+    assert box.led(Role.MESSAGES) is LedState.PULSE_NEW

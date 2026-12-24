@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 
-from zozobox.phone_line import Caller, PhoneLine, effective
+from zozobox.phone_line import Caller, PhoneLine, dump_phone_line, effective
 from zozobox.store import RecStatus, Slot, Store, StoreError
 from zozobox.store.recordings import next_message
 
@@ -313,3 +313,90 @@ def test_next_message_with_one_or_none(store):
     assert next_message([], None) is None and next_message([], "x") is None
     leave(store, "only")
     assert pick(store.recordings.caller_messages(PhoneLine((), None)), "only") == "only"
+
+
+# -- held for a parent's OK -----------------------------------------------------
+
+def held_put(store, media, **kw):
+    return store.recordings.put(Slot.ALLOWED_CALLERS, media, held=True, **kw)
+
+
+def test_held_message_changes_nothing_for_the_child(store, clock):
+    live = store.recordings.put(Slot.ALLOWED_CALLERS, "a.wav")
+    clock.advance(minutes=1)
+    held = held_put(store, "b.wav", meta={"k": 1})
+    assert held.status is RecStatus.HELD and not held.live
+    assert held.meta == {"k": 1, "held": True}
+    live = store.recordings.get(live.id)
+    assert live.live and live.heard_at is None
+    messages = store.recordings.caller_messages(effective(store.settings.phone_line))
+    assert [r.id for r, _ in messages] == [live.id]
+    assert next_message(messages, live.id)[0].id == live.id
+    assert [r.id for r in store.recordings.held()] == [held.id]
+
+
+def test_approve_makes_it_live_and_supersedes_the_older_one(store, clock):
+    old = store.recordings.put(Slot.ALLOWED_CALLERS, "a.wav")
+    clock.advance(minutes=1)
+    held = held_put(store, "b.wav")
+    assert store.recordings.approve(held.id).live
+    old = store.recordings.get(old.id)
+    assert old.status is RecStatus.SUPERSEDED and old.superseded_by == held.id
+    assert store.recordings.held() == []
+
+
+def test_approve_does_not_replace_a_newer_live_one(store, clock):
+    held = held_put(store, "a.wav")
+    clock.advance(minutes=1)
+    newer = store.recordings.put(Slot.ALLOWED_CALLERS, "b.wav")
+    got = store.recordings.approve(held.id)
+    assert got.status is RecStatus.SUPERSEDED and got.superseded_by == newer.id
+    assert store.recordings.get(newer.id).live
+
+
+def test_approving_newest_first_ends_with_the_newest_live(store, clock):
+    first = held_put(store, "a.wav")
+    clock.advance(minutes=1)
+    second = held_put(store, "b.wav")
+    assert [r.id for r in store.recordings.held()] == [first.id, second.id]
+    store.recordings.approve(second.id)
+    store.recordings.approve(first.id)
+    assert store.recordings.get(second.id).live
+    assert store.recordings.get(first.id).superseded_by == second.id
+
+
+def test_approve_treats_no_caller_and_default_as_one_person(store, clock):
+    old = store.recordings.put(Slot.ALLOWED_CALLERS, "a.wav")
+    clock.advance(minutes=1)
+    held = held_put(store, "b.wav", caller_id="default")
+    other = store.recordings.put(Slot.ALLOWED_CALLERS, "c.wav", caller_id="a1")
+    store.recordings.approve(held.id)
+    assert store.recordings.get(old.id).superseded_by == held.id
+    assert store.recordings.get(other.id).live
+
+
+def test_approve_needs_a_held_message(store):
+    live = store.recordings.put(Slot.ALLOWED_CALLERS, "a.wav")
+    gone = held_put(store, "b.wav")
+    assert store.recordings.withhold(gone.id).status is RecStatus.WITHHELD
+    for rec_id in (live.id, gone.id, "nope"):
+        with pytest.raises(StoreError):
+            store.recordings.approve(rec_id)
+    assert store.recordings.get(live.id).live
+    assert store.recordings.get(gone.id).status is RecStatus.WITHHELD
+
+
+def test_holds_caller(store):
+    holds = store.settings.holds
+    assert "callers" not in holds
+    # an empty list: only the fallback caller, whose messages are not held
+    assert not store.holds_caller(None) and not store.holds_caller("default")
+    store.settings.phone_line = dump_phone_line(
+        PhoneLine((replace(GRANDMA, hold=True), ANA), "g1"))
+    assert store.holds_caller("g1") and not store.holds_caller("a1")
+    assert store.holds_caller(None) and store.holds_caller("default")
+    assert not store.holds_caller("stranger")
+    store.settings.phone_line = dump_phone_line(PhoneLine((replace(GRANDMA, hold=True), ANA), None))
+    assert not store.holds_caller(None)
+    store.settings.holds = (*holds, "callers")
+    assert all(store.holds_caller(c) for c in ("g1", "a1", "stranger", "default", None))

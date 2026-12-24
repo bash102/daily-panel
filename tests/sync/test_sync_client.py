@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from zozobox.phone_line import Caller, PhoneLine
+from zozobox.phone_line import Caller, PhoneLine, dump_phone_line
 from zozobox.store import RecStatus, Slot
 from zozobox.sync import (
     CONFIG_KEY,
@@ -986,3 +986,62 @@ def test_queued_new_command_is_dropped_once_withheld(client, cloud, store):
     assert key not in cloud.puts()
     assert key in rep.dropped_withheld
     assert store.outbox.stats().pending == 0
+
+
+# -- held for a parent's OK -----------------------------------------------------------------
+
+def test_import_holds_messages_by_the_rule(client, cloud, store):
+    store.settings.phone_line = dump_phone_line(PhoneLine((
+        Caller("c1", "Aunt Jo", "+15551234567", hold=True),
+        Caller("c2", "Buddy", "+15551234568")), None))
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z", caller_id="c1")
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z", caller_id="c2")
+    client.run_once()
+    assert store.recordings.get("RE1").status is RecStatus.HELD
+    assert store.recordings.get("RE2").live
+    assert store.events.query(types=["recording"])[0].payload["live"] is False
+    store.recordings.approve("RE1")
+    assert client.run_once().imported == []
+    assert store.recordings.get("RE1").live
+    assert len(store.recordings.history()) == 2
+    assert len(store.events.query(types=["recording"])) == 2
+
+
+def save_held_take(store, name="held", created_at=None):
+    rel = f"recordings/child_user/2026/11/25/{name}.wav"
+    path = store.write_media(rel, b"RIFFheld")
+    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at,
+                               held=True)
+    store.outbox.enqueue(rel, path=path, content_type="audio/wav")
+    return rec
+
+
+def test_held_child_message_is_announced_only_once_approved(client, cloud, store, clock):
+    rec = save_held_take(store)
+    for i in range(25):
+        clock.advance(minutes=1)
+        save_held_take(store, f"later{i}")
+    assert client.run_once().announced == []
+    assert cloud.puts("control/") == [CONFIG_KEY]
+    assert rec.media in cloud.puts()  # the archive still gets the audio
+    assert not load_state(store.data_dir / STATE_FILE).is_announced(rec.id)
+
+    store.recordings.approve(rec.id)
+    assert client.run_once().announced == [rec.id]
+    cmd = cloud.json_object(f"control/child_user/{rec.id}.json")
+    assert cmd["action"] == "new" and cmd["approved"] is True
+    assert client.run_once().announced == []
+
+
+def test_unheld_child_message_carries_no_approved_key(client, cloud, store):
+    rec = save_child_take(store)
+    client.run_once()
+    assert "approved" not in cloud.json_object(f"control/child_user/{rec.id}.json")
+
+
+def test_held_child_message_that_was_withheld_is_never_announced(client, cloud, store):
+    rec = save_held_take(store)
+    client.run_once()
+    store.recordings.withhold(rec.id)
+    assert client.run_once().announced == []
+    assert f"control/child_user/{rec.id}.json" not in cloud.puts()

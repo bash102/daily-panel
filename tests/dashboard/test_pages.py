@@ -1964,3 +1964,12 @@ def test_contact_card(dash, client):
     assert 'href="/contact.vcf"' in page and f'data-card="{escape(r.text)}"' in page
     # The browser would save the login page as contact.vcf once the session has ended.
     assert 'download="contact.vcf"' not in page
+
+
+@pytest.mark.parametrize("slot", [Slot.ALLOWED_CALLERS, Slot.CHILD_USER])
+def test_pages_render_with_a_held_message(dash, client, items, slot):
+    rec = dash.store.recordings.put(slot, "recordings/held.wav", held=True)
+    for p in ("/", "/approvals", "/recordings", "/archive?kind=recordings", "/mood", "/stats",
+              "/reprint", "/settings"):
+        assert client.get(p).status_code == 200, p
+    assert rec.media in client.get("/recordings").text

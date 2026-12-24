@@ -8,7 +8,7 @@
 One pass:
 1. config: when quiet hours, timezone, review delay, child's name or caller
    list differ from what was last queued, queue control/config.json in the outbox.
-2. announce: each new live child reply gets a control/child_user/<rec_id>.json
+2. announce: each new live child reply (a held one only once approved) gets a control/child_user/<rec_id>.json
    {action: "new"} command queued in the outbox (after its audio, which the
    engine queued when it saved the take).
 3. upload: first every pending withhold command (control/child_user/<id>-withhold.json),
@@ -23,7 +23,7 @@ One pass:
    still waiting to upload, and at most once per CONFIG_RESEND_S.
 5. callers: fetch new caller messages, download, loudness-normalize, and put
    them in the store's allowed_callers slot (live; that caller's previous one is
-   superseded). Each pass looks CALLER_OVERLAP further back than the newest
+   superseded), or held for a parent's OK (Store.holds_caller). Each pass looks CALLER_OVERLAP further back than the newest
    message it knows, because messages do not arrive in the order they started.
    Ids already imported are remembered (state + the store's event log), so a
    message the parent purged never comes back. A message that keeps failing
@@ -288,8 +288,13 @@ class SyncClient:
     # -- 2. announce child replies -------------------------------------------------
     def _announce_child(self, rep: SyncReport) -> None:
         changed = False
-        for rec in reversed(self.store.recordings.history(Slot.CHILD_USER, limit=20)):
-            if self.state.is_announced(rec.id):
+        recs = self.store.recordings.history(Slot.CHILD_USER, limit=20)
+        # One approved late can be older than all of those.
+        live = self.store.recordings.live(Slot.CHILD_USER)
+        if live is not None and all(r.id != live.id for r in recs):
+            recs.append(live)
+        for rec in reversed(recs):
+            if self.state.is_announced(rec.id) or rec.status is RecStatus.HELD:
                 continue
             if rec.status is not RecStatus.LIVE:
                 # Withheld (the dashboard queues its own withhold) or already
@@ -309,6 +314,8 @@ class SyncClient:
                 "recorded_at": iso_utc(rec.created_at),
                 "duration_s": rec.duration_s,
             }
+            if rec.meta.get("held"):
+                record["approved"] = True  # a parent listened: no review delay
             self.store.outbox.enqueue(child_new_key(rec.id), record=record,
                                       content_type="application/json")
             self.state.add_announced(rec.id)
@@ -550,12 +557,13 @@ class SyncClient:
             raise CallerImportError(f"caller message {m.id}: empty download")
         data = self._normalized(data, m.id)
         self.store.write_media(rel, data)
-        rec = self.store.recordings.put(
-            Slot.ALLOWED_CALLERS, rel, duration_s=m.duration_s, created_at=m.recorded_at, rec_id=m.id,
-            caller_id=m.caller_id,
-            meta={"source": "cloud", "key": m.key, "caller_id": m.caller_id,
-                  "caller": m.caller, "caller_name": m.caller_name},
-        )
+        with self.store.db.tx():
+            rec = self.store.recordings.put(
+                Slot.ALLOWED_CALLERS, rel, duration_s=m.duration_s, created_at=m.recorded_at,
+                rec_id=m.id, caller_id=m.caller_id, held=self.store.holds_caller(m.caller_id),
+                meta={"source": "cloud", "key": m.key, "caller_id": m.caller_id,
+                      "caller": m.caller, "caller_name": m.caller_name},
+            )
         try:
             self.store.events.append("recording", {
                 "slot": Slot.ALLOWED_CALLERS.value, "saved": True, "rec_id": rec.id,
@@ -563,7 +571,7 @@ class SyncClient:
             }, media=rel)
         except Exception:
             log.exception("sync: could not log caller message event")
-        log.info("sync: imported caller message %s (%s)", m.id, "live" if rec.live else "older")
+        log.info("sync: imported caller message %s (%s)", m.id, rec.status.value)
 
     def _normalized(self, data: bytes, rec_id: str) -> bytes:
         if self.normalizer is None:
