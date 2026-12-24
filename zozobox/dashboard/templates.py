@@ -293,7 +293,8 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% else %}<p class="warn">No recent supervisor report. Engine and sync status unknown.</p>{% endif %}
 </div>
 <div class="card"><h2>Messages</h2>
-{% if h.sync and h.sync.phone_number %}<p>Number to call: <a href="tel:{{ h.sync.phone_number }}">{{ h.sync.phone_number|phone }}</a></p>{% endif %}
+{% if h.sync and h.sync.phone_number %}<p>Number to call: <a href="tel:{{ h.sync.phone_number }}">{{ h.sync.phone_number|phone }}</a></p>
+<form method="post" action="/phone-card">""" + CSRF + r"""{% if quiet %}<label class="small"><input type="checkbox" name="force" value="1"> print anyway</label>{% endif %}<button>Print a card with the number</button></form>{% endif %}
 {% if h.withholds is none %}<p class="warn">Withhold status unavailable.</p>
 {% elif false in h.withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish until the cloud confirms.</p>{% endif %}
 {% if h.caller_messages is none %}<p class="warn">Messages unavailable.</p>

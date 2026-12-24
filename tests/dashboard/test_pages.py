@@ -176,18 +176,59 @@ def test_sound_refuses_what_the_button_does_not_play(dash, client):
     assert dash.client().get(f"/sound/{cow}").status_code == 303
 
 
-@pytest.mark.parametrize("number, shown", [
-    ("+15555550123", "(555) 555-0123"), ("+442079460000", "+442079460000")])
-def test_number_to_call_on_home_and_settings(dash, client, number, shown):
+def set_phone_number(dash, number):
     from zozobox.sync.state import SyncState, save_state, state_path
 
-    for page in ("/", "/settings"):
-        assert "Number to call" not in client.get(page).text
     state = SyncState()
     state.status.phone_number = number
     save_state(state_path(dash.store.data_dir), state)
+
+
+@pytest.mark.parametrize("number, shown", [
+    ("+15555550123", "(555) 555-0123"), ("+442079460000", "+442079460000")])
+def test_number_to_call_on_home_and_settings(dash, client, number, shown):
+    for page in ("/", "/settings"):
+        assert "Number to call" not in client.get(page).text
+    set_phone_number(dash, number)
     for page in ("/", "/settings"):
         assert f'<a href="tel:{number}">{shown}</a>' in client.get(page).text
+
+
+def test_phone_card_prints_the_name_and_number(dash, client, items, monkeypatch):
+    from zozobox.dashboard import app
+    from zozobox.printer.render import render_phone_card
+
+    assert 'action="/phone-card"' not in client.get("/").text
+    assert "not_found" in client.post("/phone-card").headers["location"]
+    set_phone_number(dash, "+15555550123")
+    dash.store.settings.child_name = "Buddy"
+    assert 'action="/phone-card"' in client.get("/").text
+    drawn = []
+    monkeypatch.setattr(app, "render_phone_card",
+                        lambda *a: drawn.append(a) or render_phone_card(*a))
+    before = dash.store.daily.snapshot(), len(dash.store.events.query("print"))
+    r = client.post("/phone-card")
+    assert r.status_code == 303 and "msg=reprinted" in r.headers["location"]
+    assert drawn == [("Buddy", "(555) 555-0123")] and dash.printer.count == 1
+    assert (dash.store.daily.snapshot(), len(dash.store.events.query("print"))) == before
+
+
+def test_phone_card_in_quiet_hours_and_with_a_broken_printer(dash, client, monkeypatch):
+    set_phone_number(dash, "+15555550123")
+    assert "print anyway" not in client.get("/").text
+    dash.clock.set_local(2026, 3, 10, 21, 0)
+    assert "print anyway" in client.get("/").text
+    assert "print_quiet" in client.post("/phone-card").headers["location"]
+    assert dash.printer.count == 0
+    assert "reprinted" in client.post("/phone-card", {"force": "1"}).headers["location"]
+
+    def boom(img):
+        raise OSError("usb gone")
+
+    monkeypatch.setattr(dash.printer, "print_image", boom)
+    assert "print_failed" in client.post("/phone-card", {"force": "1"}).headers["location"]
+    [err] = dash.store.events.query("error")
+    assert err.payload["kind"] == "phone_card_failed"
 
 
 def test_home_spend_cap_alert(dash, client, items):

@@ -330,3 +330,11 @@ def test_a_clear_color_prints_white(mode, clear):
     art = Image.open(buf)
     assert "transparency" in art.info
     assert render.flatten(art).getextrema() == (255, 255)
+
+
+@pytest.mark.parametrize("name", ["Buddy", "Bartholomew-Maximilian Featherstonehaugh", "Zoë"])
+def test_phone_card(name):
+    img = render.render_phone_card(name, "(555) 555-0123")
+    check_card(img)
+    assert img.tobytes() != render.render_phone_card("Someone", "(555) 555-0123").tobytes()
+    assert img.tobytes() != render.render_phone_card(name, "(555) 555-0124").tobytes()

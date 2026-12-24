@@ -250,6 +250,12 @@ def render_weather_card(summary: str, icon: str, hi_c: float, lo_c: float) -> Im
     return stack(blocks)
 
 
+def render_phone_card(name: str, number: str) -> Image.Image:
+    """Who a message is for and the number to call, to hand to family and friends."""
+    return stack([text_block(t, fit_size(t, size)) for t, size in (
+        ("Leave a message for", 60), (name, 150), (number, 90))], gap=2 * GAP)
+
+
 def render_mood_card(mood: str | None) -> Image.Image:
     """One big face with its name, or all four faces in a labelled 2x2 grid.
 
@@ -300,5 +306,6 @@ __all__ = [
     "render_letter_card",
     "render_weather_card",
     "render_mood_card",
+    "render_phone_card",
     "render_coloring_page",
 ]
