@@ -27,8 +27,6 @@ PRINT_ROTATION: tuple[str, ...] = ("letter", "weather", "mood", "coloring")
 
 REC_CAP_MIN_S = 1.0
 REC_CAP_MAX_S = 300.0  # SPEC 2.2 / 8: max 5 min
-# What a parent can hold for approval (SPEC 7.1): the content kinds, plus the
-# two sides' voice messages.
 HOLD_KINDS: tuple[str, ...] = (
     "callers", "child", "story", "letter", "coloring", "weather", "phrase", "soundboard"
 )

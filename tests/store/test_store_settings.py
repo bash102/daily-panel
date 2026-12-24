@@ -41,6 +41,7 @@ def test_new_store_holds_the_default_kinds(store):
     ("2026-03-10", ()),
     ("2026-03-09", ()),
     (None, ()),
+    ("soon", DEFAULT_HOLDS),  # unreadable
 ])
 def test_old_approval_date_becomes_holds_once(tmp_path, clock, until, holds):
     with Store(tmp_path, clock=clock) as s:

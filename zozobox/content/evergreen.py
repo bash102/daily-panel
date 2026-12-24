@@ -3,8 +3,9 @@
 Texts here are written by hand and reviewed by people, so they skip the model
 text review. `bootstrap` turns them into audio and images once (images still
 go through the image safety check), stored under `media/evergreen/`. Served
-copies still follow the store's parent-approval gate (SPEC 7.1). When generation fails twice, or the safety gate rejects
-both attempts, the pipeline serves a copy of one of these.
+copies still follow the store's parent-approval gate (SPEC 7.1). When
+generation fails twice, or the safety gate rejects both attempts, the pipeline
+serves a copy of one of these.
 """
 
 from __future__ import annotations

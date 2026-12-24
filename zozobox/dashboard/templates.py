@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from hashlib import sha256
 
-
 CSS = r"""
 :root{--bg:#fbfaf7;--fg:#222;--muted:#6b6b6b;--card:#fff;--line:#e4e1da;--accent:#2f6fdf;
 --ok:#1e8a4c;--warn:#b26a00;--bad:#c0392b;--chip:#f0eee8}
@@ -348,7 +347,8 @@ Last good sync: {% if h.sync.last_ok_at %}{{ h.sync.last_ok_at|local }}{% else %
 APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Approvals</h1>
 {% if holds %}<p>These wait for your OK: {% for k in holds %}{{ hold_labels[k] }}{{ '.' if loop.last else ',' }} {% endfor %}<a href="/settings">Change in Settings</a></p>
-{% elif holds is not none %}<p>Nothing waits for approval right now. You can change that in <a href="/settings">Settings</a>.</p>{% endif %}
+{% elif holds is not none %}{% if items %}<p>New items don't wait for approval. The ones below still need your OK.</p>
+{% else %}<p>Nothing waits for approval right now. You can change that in <a href="/settings">Settings</a>.</p>{% endif %}{% endif %}
 {% for item in items %}<div class="card" id="item-{{ item.id }}">
 <h2>{{ item.kind.value|capitalize }} <span class="small muted">{{ item.created_at|local }}{% if item.for_date %} · for {{ item.for_date }}{% endif %}</span></h2>
 {{ m.content_status(item) }}
@@ -359,7 +359,7 @@ APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block
 <form class="inline" method="post" action="/approvals/{{ item.id }}/approve">""" + CSRF + r"""<button class="primary" {{ 'disabled' if item.safety.value == 'failed' }}>Approve</button></form>
 <form class="inline" method="post" action="/approvals/{{ item.id }}/reject">""" + CSRF + r"""<button class="danger">Reject</button></form>
 </div></div>
-{% else %}<p class="muted">Nothing is waiting for approval.</p>{% endfor %}
+{% else %}{% if holds is none or holds %}<p class="muted">Nothing is waiting for approval.</p>{% endif %}{% endfor %}
 {% endblock %}"""
 
 ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}

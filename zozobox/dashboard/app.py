@@ -71,7 +71,6 @@ NAV = [
     ("/settings", "Settings"),
 ]
 
-# "{child}" stands for the child's name.
 HOLD_LABELS = dict(zip(HOLD_KINDS, (
     "Messages from callers", "Messages from {child}", "Stories", "Letter cards",
     "Coloring pages", "Weather cards", "Spoken phrases and names",

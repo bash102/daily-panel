@@ -658,8 +658,10 @@ def test_settings_clear_location(dash, client):
     assert r.status_code == 303
     assert dash.store.settings.location is None
 
+
 def _ticked(page):
     return re.findall(r'name="hold_(\w+)" value="1" checked', page)
+
 
 def test_settings_shows_parental_controls(dash, client):
     dash.store.settings.child_name = "Ada"
@@ -675,6 +677,7 @@ def test_settings_shows_parental_controls(dash, client):
         assert re.search(rf'name="hold_{kind}"[^>]*> {label}</label>', t), kind
     assert _ticked(t) == ["story", "letter", "coloring", "phrase", "soundboard"]
 
+
 def test_settings_save_holds(dash, client):
     client.post("/settings", _form(holds_shown="1", hold_callers="1", hold_weather="1"))
     assert dash.store.settings.holds == ("callers", "weather")
@@ -684,11 +687,13 @@ def test_settings_save_holds(dash, client):
     client.post("/settings", _form(holds_shown="1"))
     assert dash.store.settings.holds == ()
 
+
 def test_refused_settings_keep_the_switches_as_typed(dash, client):
     r = client.post("/settings", _form(rec_cap_s="0", holds_shown="1", hold_child="1"))
     assert r.status_code == 400 and _ticked(r.text) == ["child"]
     r = client.post("/settings", _form(rec_cap_s="0"))
     assert _ticked(r.text) == ["story", "letter", "coloring", "phrase", "soundboard"]
+
 
 @pytest.mark.parametrize("over,needle", [
     ({"units": "kelvin"}, "Weather units"),
@@ -1208,6 +1213,15 @@ def test_approvals_names_the_kinds_that_wait(dash, client):
     dash.store.settings.holds = []
     t = client.get("/approvals").text
     assert "Nothing waits for approval right now." in t and 'href="/settings">Settings</a>' in t
+    assert "Nothing is waiting for approval." not in t
+
+
+def test_approvals_with_nothing_held_but_items_left(dash, client):
+    dash.store.content.add("story", safety="passed", approval="pending")
+    dash.store.settings.holds = []
+    t = client.get("/approvals").text
+    assert "New items don't wait for approval. The ones below still need your OK." in t
+    assert "Nothing waits for approval right now." not in t
 
 
 def test_home_has_no_approval_end_date(client):

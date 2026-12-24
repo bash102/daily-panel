@@ -5,12 +5,13 @@ small pack of silly clips in the box voice. The texts below are fixed and were
 reviewed by hand against SPEC 2.4 (age 2-3, gentle, never scary), so they
 skip the AI safety review (safety=passed, like the fixed phrases).
 
-They are still TTS output, so they follow the same approval rule
-as every other generated item (SPEC 7.1, PLAN "Notes from M6-M9"): each clip
-is a content item of kind `soundboard` (media `soundboard/<slug>-<id>.wav`
-in the store's media dir, meta {"key": slug, "text": ...}), pending while
-soundboard clips are held, until a parent approves it on the dashboard. The engine's StoreSoundboard plays only
-servable ones (approved, or auto when the kind isn't held).
+They are still TTS output, so they follow the same approval rule as every
+other generated item (SPEC 7.1, PLAN "Notes from M6-M9"): each clip is a
+content item of kind `soundboard` (media `soundboard/<slug>-<id>.wav` in the
+store's media dir, meta {"key": slug, "text": ...}), pending while soundboard
+clips are held, until a parent approves it on the dashboard. The engine's
+StoreSoundboard plays only servable ones (approved, or auto when the kind isn't
+held).
 
 Owner-added recordings (`zozobox-import-clip`, docs/DEPLOY.md "Soundboard
 clips") go to the soundboard directory instead and need no approval: the

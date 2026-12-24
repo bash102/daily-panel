@@ -339,11 +339,13 @@ class ContentRepo:
 
     def pending_approval(self) -> list[ContentItem]:
         """Items waiting for a parent, without weather whose day is over."""
-        today = self.weather_day()
-        items = self.list(approval=Approval.PENDING, include_withheld=False,
-                          include_superseded=False, limit=-1)  # filtered below
-        return [i for i in items
-                if i.kind is not Kind.WEATHER or i.for_date is None or i.for_date >= today]
+        rows = self._db.query(
+            "SELECT * FROM content WHERE approval='pending' AND withheld_at IS NULL "
+            "AND superseded_at IS NULL AND (kind<>'weather' OR for_date IS NULL OR for_date>=?) "
+            "ORDER BY created_at DESC, rowid DESC",
+            (self.weather_day().isoformat(),),
+        )
+        return [ContentItem.from_row(r) for r in rows]
 
     # -- state changes --------------------------------------------------------
     def _update(

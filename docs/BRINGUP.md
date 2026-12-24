@@ -349,7 +349,7 @@ Start each recording with **Record a message** on the dashboard. Coordinate with
 
 ## 11. Approvals
 
-- [ ] Right after bootstrap, approve all the fixed phrases and the evergreen items on the dashboard. Until then the box plays no speech, only clicks and beeps.
+- [ ] Right after bootstrap, approve all the fixed phrases and the evergreen items on the dashboard. While spoken phrases wait for approval, the box plays only clicks and beeps until you approve them.
 - [ ] While stories, letter cards and coloring pages wait for approval, review the night's ones every morning. Anything not approved is not served. Weather cards don't wait unless you switch that on (they still pass the safety review).
 - [ ] Check the dashboard's safety-flag and spend panels once a week. The cap is $30/month.
 
