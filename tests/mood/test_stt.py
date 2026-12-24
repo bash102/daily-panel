@@ -23,7 +23,7 @@ def test_sends_the_clip_and_returns_the_words(wav, cloud, stt):
     assert (req.method, req.path, req.body) == ("POST", "/api/transcribe", wav.read_bytes())
     assert tr.spend.provider == "cloudflare" and tr.spend.unit == "seconds"
     assert tr.spend.input_units == 2.0
-    assert tr.spend.usd == pytest.approx(2 / 60 * 0.000513, abs=1e-8)
+    assert tr.spend.usd == pytest.approx(30 / 60 * 0.000513, abs=1e-8)
 
 
 def test_nobody_speaks(wav, cloud, stt):

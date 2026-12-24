@@ -21,6 +21,11 @@ def test_anthropic_cost_cache_and_unknown_model():
     assert unknown.usd >= 4.0  # conservative
 
 
+def test_a_short_clip_costs_as_much_as_30_seconds():
+    assert whisper_cost(3).usd == whisper_cost(30).usd > 0
+    assert whisper_cost(3).input_units == 3
+
+
 def test_whisper_cost():
     d = whisper_cost(120)
     assert d.usd == pytest.approx(0.001026) and d.unit == "seconds" and d.input_units == 120

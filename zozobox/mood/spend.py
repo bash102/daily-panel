@@ -40,10 +40,12 @@ ANTHROPIC_UNKNOWN = (10.0, 50.0)
 CACHE_WRITE_FACTOR = 1.25
 CACHE_READ_FACTOR = 0.10
 
-# Workers AI, USD per minute of audio (2026-12). The first 10,000 neurons a day,
-# about 200 minutes, are free; the box still counts them.
+# Workers AI, USD per minute of audio (2026-12). A test of 421 clips used the free
+# 10,000 neurons of a day, which fits 30 s charged per clip, not its length.
+# The box counts the free ones too.
 WHISPER_MODEL = "whisper-large-v3-turbo"
 WHISPER_PER_MIN = 0.000513
+WHISPER_MIN_S = 30.0
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,7 @@ def anthropic_cost(
 
 
 def whisper_cost(seconds: float) -> SpendItem:
-    return SpendItem("cloudflare", WHISPER_MODEL, round(seconds / 60 * WHISPER_PER_MIN, 8),
+    return SpendItem("cloudflare", WHISPER_MODEL, round(max(seconds, WHISPER_MIN_S) / 60 * WHISPER_PER_MIN, 8),
                      round(seconds, 3), 0, "seconds")
 
 
