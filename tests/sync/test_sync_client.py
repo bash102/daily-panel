@@ -1041,6 +1041,26 @@ def test_approving_a_held_child_message_cancels_the_older_pending_one(client, cl
     assert cloud.child[new.id].status == "pending"
 
 
+@pytest.mark.parametrize("purge", [False, True])
+def test_approved_message_waits_until_a_newer_one_is_withheld(client, cloud, store, clock, purge):
+    old = save_child_take(store, held=True)
+    clock.advance(minutes=5)
+    newer = save_child_take(store, "newer")
+    client.run_once()
+    store.recordings.withhold(newer.id)
+    enqueue_withhold(store, newer.id)
+    if purge:
+        store.recordings.purge(newer.id, confirm=True)
+    store.recordings.approve(old.id)
+    cloud.fail_next(500)  # the withhold: the cloud still counts the newer one
+    client.run_once()
+    assert old.id not in cloud.child and cloud.child[newer.id].status == "pending"
+    clock.advance(hours=1)
+    client.run_once()
+    assert cloud.child[newer.id].status == "withheld"
+    assert cloud.child[old.id].status == "pending"
+
+
 def test_unheld_child_message_carries_no_approved_key(client, cloud, store):
     rec = save_child_take(store)
     client.run_once()

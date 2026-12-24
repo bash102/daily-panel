@@ -378,6 +378,16 @@ class SyncClient:
         rec = self.store.recordings.find(rec_id)
         return rec is None or rec.slot is not Slot.CHILD_USER or rec.status is not RecStatus.LIVE
 
+    def _newer_withhold_waits(self, item) -> bool:
+        """Until the cloud confirms withholding a newer (or purged) reply, it would
+        file this one as already replaced, for good."""
+        return self.store.db.query_one(
+            "SELECT 1 FROM outbox o LEFT JOIN recordings r ON o.remote_key = ? || r.id || '-withhold.json' "
+            "WHERE o.status<>? AND o.remote_key GLOB ? AND (r.id IS NULL OR r.created_at > "
+            "(SELECT created_at FROM recordings WHERE ? || id || '.json' = ?)) LIMIT 1",
+            (CONTROL_PREFIX, DONE, f"{CONTROL_PREFIX}*-withhold.json", CONTROL_PREFIX, item.remote_key),
+        ) is not None
+
     def _upload(self, item, rep: SyncReport) -> bool:
         """Try one claimed item. False means stop this pass (offline or auth)."""
         try:
@@ -386,6 +396,8 @@ class SyncClient:
                 self.store.outbox.mark_done(item.id)
                 rep.dropped_withheld.append(item.remote_key)
                 return True
+            if _is_new_command(item.remote_key) and self._newer_withhold_waits(item):
+                raise CloudError("waiting for the cloud to confirm withholding a newer message")
             if item.is_file:
                 path = item.local_path
                 assert path is not None

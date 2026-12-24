@@ -156,7 +156,7 @@ Each pass:
    - A held recording (`child` in the `holds` setting) is not announced either, but its audio still uploads for the archive. Once a parent approves it, the next pass announces it with `"approved": true`, however old it is by then, unless a newer one is already live.
    - Each id is announced once (tracked in `sync_state.json`).
 3. **Upload.**
-   - **Withholds first.** Every pending `control/child_user/<id>-withhold.json` is sent before anything else, ignoring its backoff. A withhold must reach the cloud before the review window can end (SPEC 2.2.4), even right after a long outage.
+   - **Withholds first.** Every pending `control/child_user/<id>-withhold.json` is sent before anything else, ignoring its backoff. A withhold must reach the cloud before the review window can end (SPEC 2.2.4), even right after a long outage. While the withhold of a newer (or purged) message from the child is unconfirmed, an older one is not announced to the cloud: it would be filed as superseded for good.
    - **Stale "new" commands are dropped.** Just before a `control/child_user/<id>.json` "new" command is sent, the client looks the recording up. Only the current live reply can be announced. Replaced, withheld and purged replies are dropped on retry. Audio uploads for archival are separate.
    - Then the client claims outbox batches:
    - File items are sent with `PUT` as raw bytes, with the item's `content_type`, or a type guessed from the file name.
