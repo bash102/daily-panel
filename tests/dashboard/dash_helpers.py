@@ -122,7 +122,7 @@ class Dash:
         story_audio = self.media("content/story/2026/03/10/a/chunk_0.wav", WAV)
         out["story"] = s.content.add(
             Kind.STORY, media={"chunk_0": story_audio},
-            meta={"title": "Buddy and the Kind Cloud", "text": "Once upon a time Buddy shared."},
+            meta={"title": "The Kind Cloud", "text": "Once upon a time a bear shared."},
             safety="passed", approval="pending")
         art = self.media("content/coloring/2026/03/10/b/art.png", png_bytes((400, 400)))
         out["coloring"] = s.content.add(Kind.COLORING, media={"art": art},

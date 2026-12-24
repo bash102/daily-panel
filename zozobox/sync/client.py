@@ -8,9 +8,9 @@
 One pass:
 1. config: when quiet hours, timezone, review delay, child's name or caller
    list differ from what was last queued, queue control/config.json in the outbox.
-2. announce: each new live child reply gets a control/child_user/<rec_id>.json
-   {action: "new"} command queued in the outbox (after its audio, which the
-   engine queued when it saved the take).
+2. announce: each new live child reply (a held one only once approved) gets a
+   control/child_user/<rec_id>.json {action: "new"} command queued in the outbox
+   (after its audio, which the engine queued when it saved the take).
 3. upload: first every pending withhold command (control/child_user/<id>-withhold.json),
    ignoring its backoff, so a withhold is never stuck behind other uploads;
    then drain the rest of the outbox. Files go up as raw bytes, JSON records
@@ -23,8 +23,9 @@ One pass:
    still waiting to upload, and at most once per CONFIG_RESEND_S.
 5. callers: fetch new caller messages, download, loudness-normalize, and put
    them in the store's allowed_callers slot (live; that caller's previous one is
-   superseded). Each pass looks CALLER_OVERLAP further back than the newest
-   message it knows, because messages do not arrive in the order they started.
+   superseded), or held for a parent's OK (Store.holds_caller). Each pass looks
+   CALLER_OVERLAP further back than the newest message it knows, because
+   messages do not arrive in the order they started.
    Ids already imported are remembered (state + the store's event log), so a
    message the parent purged never comes back. A message that keeps failing
    for a reason retrying cannot fix (4xx, bad key, empty body) is skipped
@@ -47,7 +48,7 @@ import mimetypes
 import shutil
 import tempfile
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -122,13 +123,17 @@ def config_record(store: Store) -> dict[str, Any]:
 
 def _parsed_config_value(key: str, value: Any) -> Any:
     """`value` as the setting reads it, so that spelling does not count as a
-    difference. None when it is not valid."""
+    difference, nor does a caller's `hold`, which only the box uses. None when
+    it is not valid."""
     if key == "phone_line" and value is None:
         return SPECS[key].default  # the worker's null is our empty list
     try:
-        return SPECS[key].parse(value)
+        parsed = SPECS[key].parse(value)
     except SettingsError:
         return None
+    if key == "phone_line":
+        return replace(parsed, callers=tuple(replace(c, hold=False) for c in parsed.callers))
+    return parsed
 
 
 def default_normalizer() -> Normalizer | None:
@@ -283,21 +288,12 @@ class SyncClient:
 
     # -- 2. announce child replies -------------------------------------------------
     def _announce_child(self, rep: SyncReport) -> None:
-        changed = False
-        for rec in reversed(self.store.recordings.history(Slot.CHILD_USER, limit=20)):
-            if self.state.is_announced(rec.id):
-                continue
-            if rec.status is not RecStatus.LIVE:
-                # Withheld (the dashboard queues its own withhold) or already
-                # replaced by a newer take: never announce it.
-                self.state.add_announced(rec.id)
-                changed = True
-                continue
-            if not _valid_rec_id(rec.id) or not rec.media.startswith(CHILD_PREFIX):
-                log.warning("sync: cannot announce recording %r (%s)", rec.id, rec.media)
-                self.state.add_announced(rec.id)
-                changed = True
-                continue
+        rec = self.store.recordings.live(Slot.CHILD_USER)
+        if rec is None or self.state.is_announced(rec.id):
+            return
+        if not _valid_rec_id(rec.id) or not rec.media.startswith(CHILD_PREFIX):
+            log.warning("sync: cannot announce recording %r (%s)", rec.id, rec.media)
+        else:
             record = {
                 "action": "new",
                 "rec_id": rec.id,
@@ -305,14 +301,14 @@ class SyncClient:
                 "recorded_at": iso_utc(rec.created_at),
                 "duration_s": rec.duration_s,
             }
+            if rec.approved:
+                record["approved"] = True
             self.store.outbox.enqueue(child_new_key(rec.id), record=record,
                                       content_type="application/json")
-            self.state.add_announced(rec.id)
-            changed = True
             rep.announced.append(rec.id)
             log.info("sync: queued child reply %s for review/publish", rec.id)
-        if changed:
-            self._save()
+        self.state.add_announced(rec.id)
+        self._save()
 
     # -- 3. outbox ----------------------------------------------------------------
     def _drain_outbox(self, rep: SyncReport) -> None:
@@ -382,6 +378,16 @@ class SyncClient:
         rec = self.store.recordings.find(rec_id)
         return rec is None or rec.slot is not Slot.CHILD_USER or rec.status is not RecStatus.LIVE
 
+    def _newer_withhold_waits(self, item) -> bool:
+        """Until the cloud confirms withholding a newer (or purged) reply, it would
+        file this one as already replaced, for good."""
+        return self.store.db.query_one(
+            "SELECT 1 FROM outbox o LEFT JOIN recordings r ON o.remote_key = ? || r.id || '-withhold.json' "
+            "WHERE o.status<>? AND o.remote_key GLOB ? AND (r.id IS NULL OR r.created_at > "
+            "(SELECT created_at FROM recordings WHERE ? || id || '.json' = ?)) LIMIT 1",
+            (CONTROL_PREFIX, DONE, f"{CONTROL_PREFIX}*-withhold.json", CONTROL_PREFIX, item.remote_key),
+        ) is not None
+
     def _upload(self, item, rep: SyncReport) -> bool:
         """Try one claimed item. False means stop this pass (offline or auth)."""
         try:
@@ -390,6 +396,8 @@ class SyncClient:
                 self.store.outbox.mark_done(item.id)
                 rep.dropped_withheld.append(item.remote_key)
                 return True
+            if _is_new_command(item.remote_key) and self._newer_withhold_waits(item):
+                raise CloudError("waiting for the cloud to confirm withholding a newer message")
             if item.is_file:
                 path = item.local_path
                 assert path is not None
@@ -546,12 +554,13 @@ class SyncClient:
             raise CallerImportError(f"caller message {m.id}: empty download")
         data = self._normalized(data, m.id)
         self.store.write_media(rel, data)
-        rec = self.store.recordings.put(
-            Slot.ALLOWED_CALLERS, rel, duration_s=m.duration_s, created_at=m.recorded_at, rec_id=m.id,
-            caller_id=m.caller_id,
-            meta={"source": "cloud", "key": m.key, "caller_id": m.caller_id,
-                  "caller": m.caller, "caller_name": m.caller_name},
-        )
+        with self.store.db.tx():
+            rec = self.store.recordings.put(
+                Slot.ALLOWED_CALLERS, rel, duration_s=m.duration_s, created_at=m.recorded_at,
+                rec_id=m.id, caller_id=m.caller_id, held=self.store.holds_caller(m.caller_id),
+                meta={"source": "cloud", "key": m.key, "caller_id": m.caller_id,
+                      "caller": m.caller, "caller_name": m.caller_name},
+            )
         try:
             self.store.events.append("recording", {
                 "slot": Slot.ALLOWED_CALLERS.value, "saved": True, "rec_id": rec.id,
@@ -559,7 +568,7 @@ class SyncClient:
             }, media=rel)
         except Exception:
             log.exception("sync: could not log caller message event")
-        log.info("sync: imported caller message %s (%s)", m.id, "live" if rec.live else "older")
+        log.info("sync: imported caller message %s (%s)", m.id, rec.status.value)
 
     def _normalized(self, data: bytes, rec_id: str) -> bytes:
         if self.normalizer is None:

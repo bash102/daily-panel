@@ -21,7 +21,8 @@ Serving rules ("only regenerate what was served"):
   unapproved or failed refresh never displaces weather the child can already get.
 - `needs_generation(kind, day)`: weather -> no usable item for `day` yet
   (servable, or still pending safety/approval); other kinds -> no unserved
-  item that is servable or still pending safety/approval.
+  item that is servable or still pending safety/approval. An item waiting for
+  approval counts only while its kind is held.
 - Nothing is hard-deleted except by `purge()`: parent deletion withholds,
   replacement supersedes.
 """
@@ -139,10 +140,6 @@ _SERVABLE_SQL = (
     "safety='passed' AND approval IN ('approved','auto') "
     "AND withheld_at IS NULL AND superseded_at IS NULL"
 )
-_LIVE_UNSERVED_SQL = (
-    "first_served_at IS NULL AND withheld_at IS NULL AND superseded_at IS NULL "
-    "AND safety IN ('pending','passed') AND approval IN ('pending','approved','auto')"
-)
 
 
 class ContentRepo:
@@ -151,7 +148,7 @@ class ContentRepo:
         db: Database,
         clock: Callable[[], datetime],
         box_day: Callable[[datetime | None], date],
-        approval_required: Callable[[date], bool],
+        held: Callable[[Kind], bool],
         on_purge: Callable[[ContentItem], None] | None = None,
         local: Callable[[datetime], datetime] | None = None,
     ):
@@ -159,7 +156,7 @@ class ContentRepo:
         self._local = local
         self._clock = clock
         self._box_day = box_day
-        self._approval_required = approval_required
+        self._held = held
         self._on_purge = on_purge
 
     # -- create ---------------------------------------------------------------
@@ -174,20 +171,15 @@ class ContentRepo:
         approval: Approval | str | None = None,
         created_at: datetime | None = None,
     ) -> ContentItem:
-        """Add a generated item. approval=None picks PENDING during the first
-        month (approval_required) and AUTO afterwards; weather is always AUTO
-        (short, fact-based, and still safety-reviewed). Weather defaults to
+        """Add a generated item. approval=None picks PENDING if its kind is held
+        for a parent's approval and AUTO otherwise. Weather defaults to
         for_date=weather_day(created); once servable it supersedes earlier
         unserved weather for the same date."""
         kind = Kind(kind)
         safety = Safety(safety)
         created = created_at or self._clock()
         if approval is None:
-            approval = (
-                Approval.PENDING
-                if kind is not Kind.WEATHER and self._approval_required(self._box_day(created))
-                else Approval.AUTO
-            )
+            approval = Approval.PENDING if self._held(kind) else Approval.AUTO
         approval = Approval(approval)
         if kind is Kind.WEATHER and for_date is None:
             for_date = self.weather_day(created)
@@ -286,17 +278,18 @@ class ContentRepo:
 
     def needs_generation(self, kind: Kind | str, today: date | None = None) -> bool:
         kind = Kind(kind)
+        usable = ("withheld_at IS NULL AND superseded_at IS NULL AND safety IN ('pending','passed') "
+                  "AND approval IN ('approved','auto'" + (",'pending')" if self._held(kind) else ")"))
         if kind is Kind.WEATHER:
             day = (today or self.weather_day(None)).isoformat()
             r = self._db.query_one(
-                "SELECT 1 FROM content WHERE kind='weather' AND for_date=? AND withheld_at IS NULL "
-                "AND superseded_at IS NULL AND safety IN ('pending','passed') "
-                "AND approval IN ('pending','approved','auto') LIMIT 1",
+                f"SELECT 1 FROM content WHERE kind='weather' AND for_date=? AND {usable} LIMIT 1",
                 (day,),
             )
             return r is None
         r = self._db.query_one(
-            f"SELECT 1 FROM content WHERE kind=? AND {_LIVE_UNSERVED_SQL} LIMIT 1", (kind.value,)
+            f"SELECT 1 FROM content WHERE kind=? AND first_served_at IS NULL AND {usable} LIMIT 1",
+            (kind.value,),
         )
         return r is None
 
@@ -343,7 +336,14 @@ class ContentRepo:
         return [ContentItem.from_row(r) for r in self._db.query(sql, (*params, limit, offset))]
 
     def pending_approval(self) -> list[ContentItem]:
-        return self.list(approval=Approval.PENDING, include_withheld=False, include_superseded=False)
+        """Items waiting for a parent, without weather whose day is over."""
+        rows = self._db.query(
+            "SELECT * FROM content WHERE approval='pending' AND withheld_at IS NULL "
+            "AND superseded_at IS NULL AND (kind<>'weather' OR for_date IS NULL OR for_date>=?) "
+            "ORDER BY created_at DESC, rowid DESC",
+            (self.weather_day().isoformat(),),
+        )
+        return [ContentItem.from_row(r) for r in rows]
 
     # -- state changes --------------------------------------------------------
     def _update(

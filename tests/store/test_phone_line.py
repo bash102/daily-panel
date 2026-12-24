@@ -8,6 +8,7 @@ from zozobox.phone_line import (DEFAULT_ID, Caller, PhoneLine, dump_phone_line, 
                                 new_caller_id, normalize_number, parse_phone_line,
                                 announce_key, caller_phrases, invite_key)
 from zozobox.store import SettingsError
+from zozobox.store.settings import SPECS
 
 
 def caller(i, number=None, name="Aunt Jo"):
@@ -62,7 +63,28 @@ def test_parse_cleans_and_dumps_the_worker_shape():
     assert p == PhoneLine((jo,), "a_1")
     assert p.caller("a_1") == jo and p.caller("nobody") is None
     assert dump_phone_line(p) == line(
-        {"id": "a_1", "name": "Aunt Jo", "number": "+15551234567"}, reply_contact="a_1")
+        {"id": "a_1", "name": "Aunt Jo", "number": "+15551234567", "hold": False,
+         "per_day": None}, reply_contact="a_1")
+
+
+def test_parse_reads_hold_and_per_day():
+    """Neither is required: a list saved before they existed must still load."""
+    p = parse_phone_line(line(caller(1), {**caller(2), "hold": True, "per_day": 1},
+                              {**caller(3), "hold": False, "per_day": 20},
+                              {**caller(4), "per_day": None}))
+    assert [(c.hold, c.per_day) for c in p.callers] == [
+        (False, None), (True, 1), (False, 20), (False, None)]
+    assert parse_phone_line(dump_phone_line(p)) == p
+
+
+@pytest.mark.parametrize("field, value", [
+    ("hold", 1), ("hold", 0), ("hold", "true"), ("hold", None),
+    ("per_day", 0), ("per_day", 21), ("per_day", 2.5), ("per_day", True), ("per_day", "3"),
+])
+def test_parse_rejects_bad_caller_settings(field, value):
+    with pytest.raises(SettingsError, match="^caller 2: ") as e:
+        parse_phone_line(line(caller(1), {**caller(2), field: value}))
+    assert "555" not in str(e.value)
 
 
 def test_parse_accepts_limits():
@@ -128,6 +150,7 @@ def test_effective_falls_back_to_grandma_la(store):
     ("friends", ["Secretname, +15551234567"]),
     ("comfort_things", [{"name": "Secretname +15551234567" * 3}]),
     ("places", ["Secretname +15551234567" * 3]),
+    ("child_last_name", "Secretname" * 4),
 ])
 def test_bad_stored_personal_value_is_not_logged(store, caplog, key, stored):
     with store.db.tx() as c:
@@ -135,7 +158,7 @@ def test_bad_stored_personal_value_is_not_logged(store, caplog, key, stored):
                   (key, json.dumps(stored), "2026-03-10T00:00:00Z"))
     with caplog.at_level(logging.DEBUG, logger="zozobox"):
         value = store.settings.get(key)
-    assert value == (PhoneLine((), None) if key == "phone_line" else ())
+    assert value == SPECS[key].default
     assert key in caplog.text
     assert "Secretname" not in caplog.text and "5551234567" not in caplog.text
 

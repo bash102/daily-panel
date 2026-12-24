@@ -1,11 +1,12 @@
 import json
 import logging
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from zozobox.phone_line import Caller, PhoneLine
+from zozobox.phone_line import Caller, PhoneLine, dump_phone_line
 from zozobox.store import RecStatus, Slot
 from zozobox.sync import (
     CONFIG_KEY,
@@ -24,11 +25,12 @@ from zozobox.sync.fake import fake_normalizer
 TOKEN = "box-token-for-tests"
 
 
-def save_child_take(store, name="a", created_at=None, data=b"RIFFchild"):
+def save_child_take(store, name="a", created_at=None, data=b"RIFFchild", held=False):
     """What the engine does when the child's reply is saved."""
     rel = f"recordings/child_user/2026/11/25/{name}.wav"
     path = store.write_media(rel, data)
-    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at)
+    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at,
+                               held=held)
     store.outbox.enqueue(rel, path=path, content_type="audio/wav")
     return rec
 
@@ -43,7 +45,7 @@ def test_first_pass_pushes_config(client, cloud):
         "quiet_hours": {"start": "19:00", "end": "07:00"},
         "timezone": "America/New_York",
         "review_delay_s": 3600,
-        "child_name": "Buddy",
+        "child_name": "the child",
         "phone_line": {"callers": [], "reply_contact": None},
     }
     assert cloud.puts() == [CONFIG_KEY]
@@ -82,7 +84,8 @@ def test_changed_caller_list_is_pushed_once(client, cloud, store):
     store.settings.phone_line = PhoneLine((JO,), "c1")
     assert client.run_once().config_queued
     assert cloud.config["phone_line"] == {
-        "callers": [{"id": "c1", "name": "Aunt Jo", "number": "+15551234567"}], "reply_contact": "c1"}
+        "callers": [{"id": "c1", "name": "Aunt Jo", "number": "+15551234567", "hold": False,
+                     "per_day": None}], "reply_contact": "c1"}
     assert not client.run_once().config_queued
     assert len(cloud.puts(CONFIG_KEY)) == 2
 
@@ -110,10 +113,22 @@ def test_config_the_worker_lost_is_pushed_again(client, cloud, store, clock, fie
 def test_config_the_worker_spells_differently_is_not_pushed_again(client, cloud, store, clock):
     client.run_once()
     cloud.config["phone_line"] = None  # what an empty list means to the worker
-    cloud.config["child_name"] = " Buddy "
+    cloud.config["child_name"] = " the child "
     clock.advance(hours=1)
     rep = client.run_once()
     assert rep.ok and not rep.config_queued
+
+
+@pytest.mark.parametrize("dropped, resent", [(("hold",), False), (("hold", "per_day"), True)])
+def test_worker_never_keeps_hold_but_is_sent_a_limit_it_dropped(client, cloud, store, clock,
+                                                                dropped, resent):
+    store.settings.phone_line = PhoneLine((replace(JO, hold=True, per_day=2),), "c1")
+    client.run_once()
+    for caller in cloud.config["phone_line"]["callers"]:
+        for key in dropped:
+            del caller[key]
+    clock.advance(hours=1)
+    assert client.run_once().config_queued == resent
 
 
 def test_number_callers_dial_is_kept_for_the_dashboard(client, cloud, clock):
@@ -759,7 +774,7 @@ def test_unexpected_exception_in_a_step_is_contained(client, cloud, store, monke
     def boom(*a, **k):
         raise RuntimeError("db on fire")
 
-    monkeypatch.setattr(store.recordings, "history", boom)
+    monkeypatch.setattr(store.recordings, "live", boom)
     rep = client.run_once()
     assert not rep.ok and any("announce" in e for e in rep.errors)
     assert CONFIG_KEY in cloud.objects  # other steps still ran
@@ -972,3 +987,87 @@ def test_queued_new_command_is_dropped_once_withheld(client, cloud, store):
     assert key not in cloud.puts()
     assert key in rep.dropped_withheld
     assert store.outbox.stats().pending == 0
+
+
+def test_import_holds_messages_by_the_rule(client, cloud, store):
+    store.settings.phone_line = dump_phone_line(PhoneLine((
+        Caller("c1", "Aunt Jo", "+15551234567", hold=True),
+        Caller("c2", "Ben", "+15551234568")), None))
+    cloud.add_caller("RE1", b"one", "2026-11-25T12:00:00.000Z", caller_id="c1")
+    cloud.add_caller("RE2", b"two", "2026-11-25T13:00:00.000Z", caller_id="c2")
+    client.run_once()
+    assert store.recordings.get("RE1").status is RecStatus.HELD
+    assert store.recordings.get("RE2").live
+    assert store.events.query(types=["recording"])[0].payload["live"] is False
+    store.recordings.approve("RE1")
+    assert client.run_once().imported == []
+    assert store.recordings.get("RE1").live
+    assert len(store.recordings.history()) == 2
+    assert len(store.events.query(types=["recording"])) == 2
+
+
+def test_held_child_message_is_announced_only_once_approved(client, cloud, store, clock):
+    rec = save_child_take(store, held=True)
+    for i in range(25):
+        clock.advance(minutes=1)
+        save_child_take(store, f"later{i}", held=True)
+    assert client.run_once().announced == []
+    assert cloud.puts("control/") == [CONFIG_KEY]
+    assert rec.media in cloud.puts()
+    assert not load_state(store.data_dir / STATE_FILE).is_announced(rec.id)
+
+    store.recordings.approve(rec.id)
+    assert client.run_once().announced == [rec.id]
+    cmd = cloud.json_object(f"control/child_user/{rec.id}.json")
+    assert cmd["action"] == "new" and cmd["approved"] is True
+    assert client.run_once().announced == []
+
+
+def test_approving_a_held_child_message_cancels_the_older_pending_one(client, cloud, store, clock):
+    old = save_child_take(store, "old")
+    client.run_once()
+    assert cloud.child[old.id].status == "pending"
+    clock.advance(minutes=5)
+    new = save_child_take(store, held=True)
+    client.run_once()
+    store.recordings.approve(new.id)
+    assert client.run_once().announced == [new.id]
+    assert cloud.json_object(f"control/child_user/{new.id}.json")["approved"] is True
+    client.run_once()
+    cloud.publish(old.id, clock().isoformat())
+    assert cloud.child[old.id].status == "withheld"
+    assert cloud.child[new.id].status == "pending"
+
+
+@pytest.mark.parametrize("purge", [False, True])
+def test_approved_message_waits_until_a_newer_one_is_withheld(client, cloud, store, clock, purge):
+    old = save_child_take(store, held=True)
+    clock.advance(minutes=5)
+    newer = save_child_take(store, "newer")
+    client.run_once()
+    store.recordings.withhold(newer.id)
+    enqueue_withhold(store, newer.id)
+    if purge:
+        store.recordings.purge(newer.id, confirm=True)
+    store.recordings.approve(old.id)
+    cloud.fail_next(500)
+    client.run_once()
+    assert old.id not in cloud.child and cloud.child[newer.id].status == "pending"
+    clock.advance(hours=1)
+    client.run_once()
+    assert cloud.child[newer.id].status == "withheld"
+    assert cloud.child[old.id].status == "pending"
+
+
+def test_unheld_child_message_carries_no_approved_key(client, cloud, store):
+    rec = save_child_take(store)
+    client.run_once()
+    assert "approved" not in cloud.json_object(f"control/child_user/{rec.id}.json")
+
+
+def test_held_child_message_that_was_withheld_is_never_announced(client, cloud, store):
+    rec = save_child_take(store, held=True)
+    client.run_once()
+    store.recordings.withhold(rec.id)
+    assert client.run_once().announced == []
+    assert f"control/child_user/{rec.id}.json" not in cloud.puts()

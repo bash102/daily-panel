@@ -7,7 +7,7 @@ This checklist is for the owner, at the real box, after [DEPLOY.md](DEPLOY.md) s
 - [ ] Use an adult tester and harmless sample audio. Keep the child away from both outputs until the enclosure, cord restraint and sound measurements pass. Never calibrate against a person's ear.
 - [ ] Record the deployed revision with `git -C ~/apps/daily-panel rev-parse --short HEAD`. Note the original settings so you can restore them. Keep PINs, tokens and recordings out of the test log.
 - [ ] Check `ZOZOBOX_NIGHTLY_AT` in `~/.config/zozobox/env`. On the updated supervisor, `off` pauses nightly runs and catch-up. **12:00 schedules noon.** Removing the override restores 02:30. A change takes effect on service restart. Bootstrap and mood jobs can still run.
-- [ ] Before creating new content, open **Approvals** and confirm the date. The 30 days start when the store is created. Use **Require review for at least 30 days from today** on the first day of actual use. Check automatically approved material already in the archive and withhold unsuitable items before use.
+- [ ] Before creating new content, open **Settings** and check the switches under **Parental controls**. A switch affects only what arrives after you save. Check automatically approved material already in the archive and withhold unsuitable items before use.
 
 ### Stop for bench tests
 
@@ -254,7 +254,7 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 
 The PIN code is deleted only after the owner has ticked everything here. Do it outside quiet hours, after the rollout in [DEPLOY.md](DEPLOY.md#changing-over-to-the-caller-list).
 
-You need **two phones** and seven short calls:
+You need **two phones** and nine short calls. The phone line must already be updated for parental controls ([DEPLOY.md](DEPLOY.md#updating-the-phone-line-for-parental-controls)).
 - **Phone A** belongs to the person chosen to hear the child's messages (Grandma-La). She has to be reachable twice.
 - **Phone B** is any phone that is **not** on the caller list yet, for example a parent's.
 
@@ -274,7 +274,7 @@ Sync runs every 30 s, so give the box a minute after each call.
 Every message in this part should last about 10 seconds, or the red button checks can't fail. Say the words given, then count slowly from one to ten.
 
 - [ ] Add phone B to the list as `Test phone`, leave Grandma-La chosen to hear the messages, and save: phone B is gone from the unknown callers.
-- [ ] Run `zbox zozobox.content bootstrap` (DEPLOY.md, "Run content by hand"): "A message from Test phone!" is in **Approvals**, or already approved if manual review is off.
+- [ ] Run `zbox zozobox.content bootstrap` (DEPLOY.md, "Run content by hand"): "A message from Test phone!" is in **Approvals**, or already approved if spoken phrases don't wait for approval.
 - [ ] Approve it, if it is waiting: it leaves **Approvals**.
 - [ ] Call 3, phone B: the line says "Hi Test phone!" and asks for a message, without a PIN or a menu.
 - [ ] Say "First message", count to ten and press `#`: the line thanks you.
@@ -320,11 +320,20 @@ The second half restarts only this box. Don't pull the plug: other apps run on t
 - [ ] Wait two minutes: no invite plays and nothing is recorded.
 - [ ] Reload **Recordings**: it says that the box couldn't start the recording you asked for.
 
+**A held message and the daily limit**
+- [ ] Set Test phone's **Their messages** to **Wait for my OK** and save. Press red until every message has played: the red light is dim.
+- [ ] Call 7, phone B: say "Held message" and press `#`: the line says "Thank you! Your message is saved. Goodbye!"
+- [ ] After a minute, the red light is still dim and **Approvals** shows the message.
+- [ ] Approve it: the red button pulses. Press red: you hear "Held message".
+- [ ] Set Test phone's **Messages per day** to 1, save, and wait a minute.
+- [ ] Call 8, phone B: you hear "You've already left your messages for today. Please call again tomorrow!", and the call ends without a beep.
+- [ ] Set Test phone's two fields back to **Play right away** and no limit, and save.
+
 **Removed caller**
 - [ ] Clear Test phone's name and number and save: the list no longer has them.
 - [ ] Press red, letting each message end, until Grandma-La's has played twice: Test phone's never plays.
 - [ ] Only if nobody else has a message: press red to start Grandma-La's, and tap red while it plays: it stops, and doesn't start again.
-- [ ] Call 7, phone B: you hear the same sentence as in call 1.
+- [ ] Call 9, phone B: you hear the same sentence as in call 1.
 - [ ] After a minute, open **Recent unknown callers**: phone B's number is back.
 
 **Finish**
@@ -347,10 +356,10 @@ Start each recording with **Record a message** on the dashboard. Coordinate with
 - [ ] Before testing poweroff, arrange downtime for the other apps on this Pi. Have an administrator run `sudo visudo -cf /etc/sudoers.d/zozobox-poweroff` and verify the rule names the service user and only the intended poweroff command.
 - [ ] Hold red and yellow for 5 s while online. You hear two beeps, the LEDs blink, and the Pi powers off cleanly. Offline (or with sync not running for more than 5 minutes, for example while the cloud values in the env file are placeholders), you hear one beep.
 
-## 11. First-month approvals
+## 11. Approvals
 
-- [ ] Right after bootstrap, approve all the fixed phrases and the evergreen items on the dashboard. Until then the box plays no speech, only clicks and beeps.
-- [ ] Every morning for the first month, review and approve the night's story, letter and coloring page. Anything not approved is not served; the evergreen fallback is used instead. Weather needs no approval (it still passes the safety review).
+- [ ] Right after bootstrap, approve all the fixed phrases and the evergreen items on the dashboard. While spoken phrases wait for approval, the box plays only clicks and beeps until you approve them.
+- [ ] While stories, letter cards and coloring pages wait for approval, review the night's ones every morning. Anything not approved is not served. Weather cards don't wait unless you switch that on (they still pass the safety review).
 - [ ] Check the dashboard's safety-flag and spend panels once a week. The cap is $30/month.
 
 ## 12. Quiet hours

@@ -1,5 +1,6 @@
 /**
- * Every-5-minutes job: publish the child's messages whose review window is over,
+ * Every-5-minutes job: publish the child's messages whose review window is over
+ * or that a parent approved (never during quiet hours),
  * text the reply contact once per published message, retry recording ingests, prune.
  * An unreadable caller list stops publishing and texting until the box sends a good one.
  */
@@ -35,7 +36,7 @@ export async function publishDue(d: Deps, report: CronReport): Promise<void> {
       const recordedAt = parseIso(m.recorded_at);
       if (!recordedAt || !m.media_key) continue;
       // Recomputed every run, so a config change applies to pending messages.
-      const publishAt = computePublishAt(recordedAt, cfg);
+      const publishAt = computePublishAt(recordedAt, m.approved ? { ...cfg, review_delay_s: 0 } : cfg);
       if (m.publish_at !== iso(publishAt)) await d.repo.setPublishAt(m.rec_id, iso(publishAt));
       if (quietNow || now.getTime() < publishAt.getTime()) continue;
       if (!(await d.archive.head(m.media_key))) {

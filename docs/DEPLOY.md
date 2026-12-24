@@ -215,7 +215,7 @@ So that merges deploy at once (the 10-minute timer catches up otherwise), add a 
 
 The authenticated **Home → Box processes** panel shows the supervisor's engine and sync process states, restart counts and nightly schedule. Reports older than 90 seconds are treated as unavailable. Use the separate Sync panel to verify cloud delivery and the bring-up checklist to verify hardware. The deployment probe `/healthz` checks dashboard availability only.
 
-Set `ZOZOBOX_NIGHTLY_AT=off` in the service env file and restart to suspend scheduled nightly generation and catch-up. Bootstrap and mood remain enabled. Set a local HH:MM or remove the override and restart to resume. A missed run may start immediately. The manual approval clock starts on store creation. On **Approvals** you can extend it to at least 30 days from today without shortening a later deadline. Existing items retain their approval status.
+Set `ZOZOBOX_NIGHTLY_AT=off` in the service env file and restart to suspend scheduled nightly generation and catch-up. Bootstrap and mood remain enabled. Set a local HH:MM or remove the override and restart to resume. A missed run may start immediately.
 
 **Dashboard password.** Until a parent password exists, `/setup` only works with a one-time token:
 
@@ -228,7 +228,7 @@ From a tailnet device, open `https://raspberryfly.tailaba449.ts.net:8792/setup?t
 
 **Content bootstrap.** Once the Anthropic, OpenRouter and Azure values are in the env file, the supervisor notices that the fixed phrases are missing (about a minute after start) and runs `python -m zozobox.content bootstrap` by itself: the phrases, the evergreen fallbacks and the soundboard starter pack. Follow it with `journalctl -u app-zozobox -g bootstrap -f`. It respects the spend cap; if it stops early, the supervisor tries again after 12 hours while phrases are still missing. To run it now instead, see "Run content by hand" under Operating.
 
-**Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (it starts as `Buddy`), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases; this is the first-month approval rule (SPEC 7.1). The nightly run (about 02:30) makes new content each night, and that content also waits for approval during the first month, except the weather, which needs no approval. The first nightly run is at the first 02:30 after the first start.
+**Settings and approvals.** Log in to the dashboard. On the settings page, set the child's name (empty at first: until then calls and stories say "the child"), the **Time zone** to the box's zone (the same as `timedatectl` shows), the location (weather) and the quiet hours. **Approve the fixed phrases**, the soundboard clips and the evergreen items. Until you do, the box plays no spoken phrases. The nightly run (about 02:30) makes new content each night. Which kinds wait for your approval is set under **Parental controls** on the settings page (SPEC 7.1): at first all AI-made content except the weather. The first nightly run is at the first 02:30 after the first start.
 
 ### The child's world (optional)
 
@@ -260,6 +260,8 @@ Weather, letter words and the fixed phrases never use the lists.
 - **Only listed numbers can call.** Up to 20 callers, each with a name and a number. A number without a country code is read as a US one. Everyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." Nothing is recorded. **Recent unknown callers** on the same page shows who was turned away, for the last 90 days and at most 20 numbers.
 - **While the list is empty**, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La, and she hears the child's messages. The first list you save replaces that, so include her. Emptying the list brings it back.
 - **One message is kept per caller.** A new one replaces only that caller's older one. The archive keeps them all.
+- **Their messages** can **Wait for my OK**: they play on the box only after you approve them in **Approvals**.
+- **Messages per day** (1 to 20, empty for no limit) stops the phone line from recording more from that caller until the next day, in the box's time zone. The person who hears the child's messages can still call in and listen.
 - **Hears the messages**: one caller, or Nobody. That person gets a text when a message from the child is published, and can listen by calling and pressing 1. **Choosing someone else also lets them hear the latest message already published**, because pressing 1 plays the newest one that is not withheld.
 - **Messages from before the first list** have no caller. Saving the first list gives them for good to the caller named Grandma-La or, if there is none, to whoever hears the child's messages. They are announced with that name, also when you choose someone else later. If you list no Grandma-La and choose Nobody, they stay Grandma-La's until you choose someone, and then count as from that person. So does a message from a call made just before the worker got the list.
 - **Caller ID can be faked.** Someone who fakes a listed number can leave a message, and someone who fakes the chosen contact's number could hear the child's latest message. `REQUIRE_PIN` (see "PIN" below) adds a second check.
@@ -271,7 +273,7 @@ Weather, letter words and the fixed phrases never use the lists.
 | Remove (clear both fields) | They stop playing, on the box and for the light. They stay in the archive and in the history. |
 | Add a removed person again | They start fresh: their old message stays silent until they leave a new one. |
 
-**New names are voiced** ("A message from <name>!") usually within a day. During the first month they then wait in **Approvals**. Until then the message plays without the announcement. To voice them now, run `zbox zozobox.content bootstrap` (see "Run content by hand").
+**New names are voiced** ("A message from <name>!") usually within a day. If spoken phrases wait for your approval, they then wait in **Approvals**. Until then the message plays without the announcement. To voice them now, run `zbox zozobox.content bootstrap` (see "Run content by hand").
 
 **Record a message** on the **Recordings** page makes the box invite the child to talk. This is the only way the box records for the phone line. It waits up to 5 minutes while the box is busy. The request is dropped in quiet hours, when nobody is chosen, after a restart or power cut, and when the parent buttons are held; the page says what happened, and you can ask again.
 
@@ -292,7 +294,7 @@ Weather, letter words and the fixed phrases never use the lists.
 
 ### Soundboard clips
 
-`bootstrap` TTS-generates the starter pack: 16 hand-reviewed silly clips (animal sounds, a robot, giggles, nursery rhymes), stored like the phrases in the content store. The texts are in `zozobox/content/soundboard.py`. They are TTS output, so in the first month each clip waits on the **Approvals** page like every other generated item (SPEC 7.1), and the soundboard plays only the approved ones. Until you approve some or import your own, Yellow plays nothing but the click. SPEC 2.3 asks for bundled CC0 sounds; those can't be redistributed from this repo, so the TTS pack stands in and your imported CC0 clips complete it. To add real recordings:
+`bootstrap` TTS-generates the starter pack: 16 hand-reviewed silly clips (animal sounds, a robot, giggles, nursery rhymes), stored like the phrases in the content store. The texts are in `zozobox/content/soundboard.py`. They are TTS output, so while **Parental controls** holds them each clip waits on the **Approvals** page (SPEC 7.1), and the soundboard plays only the approved ones. Until you approve some or import your own, Yellow plays nothing but the click. SPEC 2.3 asks for bundled CC0 sounds; those can't be redistributed from this repo, so the TTS pack stands in and your imported CC0 clips complete it. To add real recordings:
 
 1. On [freesound.org](https://freesound.org), search, then under **License** tick **Creative Commons 0**. CC0 needs no attribution. We still record the source.
 2. Prefer short clips (1 to 10 s), gentle sounds and no sudden loud parts. Listen to the whole clip before adding it. The file name matters: after a clip named exactly `cow`, `duck`, `sheep`, `puppy`, `kitty`, `pig`, `horse`, `owl`, `frog` or `lion`, the box says the animal's name, once you approve that phrase.
@@ -389,6 +391,8 @@ zbox zozobox.content bootstrap        # phrases, evergreen, soundboard pack
 ```
 
 **Updating** is merging to `main`. Never `git pull`, edit or `git reset` inside `~/apps/daily-panel`: a local change blocks deploys with "worktree has local changes", and pi-ops' README explains how to recover. Changes to `deploy/host-setup.sh` need a manual re-run (`sudo ~/apps/daily-panel/deploy/host-setup.sh`); git-deploy does not run it.
+
+**Going back to an older version.** First switch off **Wait for my OK** for the child's outgoing messages and set every caller to **Play right away**, so that no new message is held. Then approve or reject every held voice message on **Approvals**: older versions can't read them. While one is still held there, the archive's recordings show empty, and if it is the child's, no message from the child is sent to the phone line, until you update again. Older versions also hold no voice messages: callers' messages play right away and the child's are published after the review delay. Generated content follows the old approval date again, and daily limits stop. Saving the caller list there removes each caller's hold and limit, so set them again after you update.
 
 ## Changing over to the generic names
 
@@ -571,6 +575,20 @@ The new worker can stay. The old box imports the messages left since the backup,
 
 What parents did on the dashboard since the backup is undone, as described at the end of "Changing over to the generic names". If you move forward again later, start from step 1 and save the list again. Older messages have then lost their caller: saving the list gives them all to Grandma-La or, if she isn't listed by that name, to the person who hears the child's messages. Only the last one the old box held plays.
 
+## Updating the phone line for parental controls
+
+Do this **before** the box gets this version, that is, before it is merged to the branch the box deploys. The panel says an approved message from the child has no review delay, and only the new worker does that. The old box works with the new worker.
+
+From `cloud/worker` on the computer you deploy from, on this version:
+
+```bash
+npm ci
+npm run migrate:remote   # first: the new worker needs the column, the old one does not mind it
+npm run deploy
+```
+
+Daily limits work only after this. If the box gets the new version first, then while any caller has a limit it sends the caller list again every hour, because the old worker doesn't keep the limit. That is harmless.
+
 ## Changing over to the Azure voice
 
 This applies once, to a box that already runs with the OpenAI voice. **Merging deploys the Pi, so add the Azure values before the merge.** Without them the box makes no new content, and the story button soon says only that the story is still being made.
@@ -582,7 +600,7 @@ This applies once, to a box that already runs with the OpenAI voice. **Merging d
    zbox zozobox.content bootstrap --force --force-evergreen-audio
    ```
    This is 190 clips, about $0.40. Add `--force-soundboard` only if the box still plays the spoken starter clips: it also makes the ones you rejected again.
-4. **Approve the new phrases** in **Approvals** during the first-month approval period. Until then the box plays the old ones. The ready-made stories, cards and weather lines change without approval. Stories and cards the box has already made keep the old voice.
+4. **Approve the new phrases** in **Approvals** if spoken phrases wait for your approval. Until then the box plays the old ones. The ready-made stories, cards and weather lines change without approval. Stories and cards the box has already made keep the old voice.
 
 To go back, revert the merge on GitHub. This works only until OpenAI's old voice shuts down on January 6, 2027. The old program ignores the Azure values and plays the new clips.
 

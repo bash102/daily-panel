@@ -1,6 +1,6 @@
 # Button Box: Specification (v1)
 
-> **Name:** The child's grandmother is called **Grandma-La**. Everything the box, the phone line, the texts and the dashboard say or show uses that name. Code, file paths, config keys and secrets use role names instead (`messages`, `allowed_callers`, `child_user`, `REPLY_CONTACT_NUMBER`, `CALLER_PIN`; old names still accepted are listed in [docs/SYNC.md](docs/SYNC.md)). The child's name is a setting that starts as "Buddy" (section 8).
+> **Name:** The child's grandmother is called **Grandma-La**. Everything the box, the phone line, the texts and the dashboard say or show uses that name. Code, file paths, config keys and secrets use role names instead (`messages`, `allowed_callers`, `child_user`, `REPLY_CONTACT_NUMBER`, `CALLER_PIN`; old names still accepted are listed in [docs/SYNC.md](docs/SYNC.md)). The child's name is a setting, empty until a parent enters it (section 8).
 
 Interactive button box for a toddler, age 2–3, running on a Raspberry Pi 3.
 Design principle: every interaction is a single press, and the box must survive slapping.
@@ -62,8 +62,8 @@ Each item is a multi-step audio sequence that ends in a print.
    - Red during the invite cancels. Red during the recording stops and saves. Another button cancels the invite, or saves the recording, and then does its own thing. Recording also stops at the dashboard-set cap (default 30s, max 5 min).
    - An empty or silent recording is discarded and the previous message is kept.
    - If the box is busy, the request waits, for at most 5 minutes. It is dropped in quiet hours, when nobody is chosen to hear the child's messages, when the box restarts, and when the parent buttons (red and yellow) are held.
-4. The child's new message replaces the old one in the single live slot. After a **1-hour** review window, measured from recording time, it is published to the phone line and the reply contact gets a text. A parent can delete it during the window. The cloud enforces the window.
-5. Callers' messages play without review. Parents can withhold them on the dashboard.
+4. The child's new message replaces the old one in the single live slot. After a **1-hour** review window, measured from recording time, it is published to the phone line and the reply contact gets a text. A parent can delete it during the window. The cloud enforces the window. A message a parent approved on the box, when the child's messages wait for approval, has no window; quiet hours still apply.
+5. Callers' messages play without review, unless a parent has set that caller to **Wait for my OK**. Parents can withhold them on the dashboard.
 
 ### 2.3 Soundboard
 - Plays a random clip from a bundled starter pack (CC0 animal sounds, silly voices, songs).
@@ -141,14 +141,14 @@ Total about $8–12/month, under the $30 cap.
 
 ### 7.1 Content generation (cloud AI, nightly)
 - Pre-generates the story (text + text-to-speech), line art, letter vocabulary and audio. The Pi only plays and prints cached files.
-- **Only regenerate what was served.** An unserved story, letter or coloring page carries over unchanged and keeps its "new" LED.
+- **Only regenerate what was served.** An unserved story, letter or coloring page carries over unchanged and keeps its "new" LED. One that waits for approval doesn't stop new ones once its kind no longer waits.
 - Weather is an inexpensive API call, not generation, so it is refreshed every night or morning regardless.
 - **Safety gate:**
   - A fixed safety system prompt.
   - A second AI moderation pass on text and a check of each image for safety, borders and misdrawn subjects.
   - Retry once on failure, then fall back to pre-vetted evergreen content.
   - Failures are flagged on the dashboard.
-  - **For the first month every item except the daily weather also needs parent approval on the dashboard** before it can be served (weather is short, fact-based and still safety-reviewed). After that, approval is automatic, and parents can still flag or delete items.
+  - **A parent chooses which kinds wait for approval on the dashboard** before they can be served. A new box holds stories, letter cards, coloring pages, spoken phrases and computer-voice soundboard clips until a parent switches each off; weather cards are not held (they are short, fact-based and still safety-reviewed). Parents can still flag or delete items.
 - **Privacy:** AI providers (Claude for writing and review, Microsoft Azure for speech, Microsoft through OpenRouter for drawings) get the child's name and the age range and, for stories and coloring pages only, the caregiver names, comfort things and places a parent enters on the dashboard. The names of the child's friends are used for stories only, which have no drawings. Claude gets the lists; Azure gets what is used from them in the text it speaks, and Microsoft, through OpenRouter, gets what is used in the drawing request. Saved caregiver and comfort-thing names are taken out of drawing requests as they were typed, or with more capitals; part of a name, a plural or a different spelling can slip through, and an everyday lowercase word that is part of its own description ("blanket": "a soft blue blanket") stays. The town name goes to Claude only when a parent presses Suggest places. Coordinates go only to the weather service. The Cloudflare archive (R2) keeps finished stories and coloring pages, with any names and places in them; the lists themselves are not uploaded, and deleting an item on the dashboard does not delete the archive's copy. The callers' names go to Azure, which speaks them. Nothing from the caller list goes to Claude (see 7.2). The AI providers' data retention is in 7.0.
 
 ### 7.2 Phone line (Twilio, fully in the cloud)
@@ -156,7 +156,8 @@ Total about $8–12/month, under the $30 cap.
 - **Only listed numbers can leave a message.** Parents keep the list on the dashboard: up to 20 callers, each with a name (1 to 30 characters) and a number. The number is checked before anything else.
 - Anyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." and the call ends. Nothing is recorded. The attempt shows on the dashboard.
 - Until a parent saves a list, and again when the list is emptied, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La.
-- Callers are greeted by name and leave a message of up to 120s.
+- Callers are greeted by name and leave a message of up to 120s, then hear "Thank you! Your message is saved. Goodbye!"
+- Parents can give a caller a daily limit of 1 to 20 messages, counted from midnight to midnight in the box's time zone. Hanging up without a message doesn't count. A caller at the limit hears "You've already left your messages for today. Please call again tomorrow!" The reply contact still gets the menu and can hear the child's message.
 - One listed caller, or nobody, is the **reply contact**. Only they get the menu (press 1 to hear the child's latest published message, press 2 to record a new one) and the text when a message is published. With nobody chosen, messages are still published but nobody is texted, then or later.
 - **No PIN by default.** With the worker's `REQUIRE_PIN` on, listed callers must also enter a 4-digit PIN; after 3 wrong tries the line hangs up, locks that number out and texts the parents. The PIN code stays until the owner signs off the testing cycle (docs/BRINGUP.md, step 9).
 - Accepted risk: caller ID can be faked. Parents see every message on the dashboard and can withhold it.
@@ -181,17 +182,19 @@ Total about $8–12/month, under the $30 cap.
 - Accepted risk (pi-ops): the whole box, the dashboard included, runs as the pi-ops service user `bash102`, which has passwordless `sudo systemctl` for git-deploy, so it is effectively root, and pi-ops' unit has no sandboxing. A code-execution bug in the dashboard would be root on the Pi. Tailscale-only access, the password and the login limits (per parent, keyed on the Tailscale identity) are what keep it out of reach; the old dedicated, sandboxed `zozobox` user is not available under unmodified pi-ops.
 - Features:
   - See what the box prints and says today, before it happens.
-  - See the number people call, print a card with it and the child's name, and share it from a phone as a contact file. The card isn't archived and doesn't count as one of the day's prints.
+  - See the number people call, print a card with it and the child's name, and share it from a phone as a contact file, where the number is labeled "Voicemail". The card isn't archived and doesn't count as one of the day's prints.
   - Listen to every sound the soundboard button can play.
   - Reprint anything.
   - Browse and play the archive.
   - Statistics and the mood log.
   - Review or delete his message, see who left each message, and withhold callers' messages.
   - Ask the box to record a message, and see what became of the request.
-  - Approve generated content (first month).
+  - Approve generated content of the kinds that wait.
 - Settings:
-  - The child's name (default "Buddy"; 1 to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it.
+  - The child's name (up to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it. While it is empty, the dashboard says "your child" and everything else says "the child".
+  - The child's last name (optional, up to 30 characters). Only the contact file uses it. It is never sent to the cloud or the AI services, or logged.
   - Phone line: who can call, and who hears the child's messages (7.2). It also shows recent unknown callers.
+  - Parental controls: which kinds wait for a parent's approval (7.1).
   - Quiet hours.
   - Weather location.
   - Imperial or metric temperatures on the weather card (default metric).

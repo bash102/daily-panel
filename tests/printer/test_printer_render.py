@@ -335,7 +335,7 @@ def test_a_clear_color_prints_white(mode, clear):
     assert render.flatten(art).getextrema() == (255, 255)
 
 
-@pytest.mark.parametrize("name", ["Buddy", "Bartholomew-Maximilian Featherstonehaugh", "Zoë"])
+@pytest.mark.parametrize("name", ["The child", "Bartholomew-Maximilian Featherstonehaugh", "Zoë"])
 def test_phone_card(name):
     img = render.render_phone_card(name, "(555) 555-0123")
     check_card(img)

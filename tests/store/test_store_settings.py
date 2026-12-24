@@ -1,4 +1,5 @@
-from datetime import date, time, timedelta
+import json
+from datetime import date, time
 
 import pytest
 
@@ -28,24 +29,41 @@ def test_defaults(store):
     assert s.print_rotation == PRINT_ROTATION == ("letter", "weather", "mood", "coloring")
 
 
-def test_first_run_starts_one_month_approval(store, clock):
-    until = store.settings.approval_required_until
-    assert until == date(2026, 3, 10) + timedelta(days=30)
-    assert store.settings.approval_required(date(2026, 3, 10))
-    assert store.settings.approval_required(until - timedelta(days=1))
-    assert not store.settings.approval_required(until)
+DEFAULT_HOLDS = ("story", "letter", "coloring", "phrase", "soundboard")
 
 
-def test_approval_seed_not_reset_on_reopen(tmp_path, clock):
+def test_new_store_holds_the_default_kinds(store):
+    assert store.settings.holds == DEFAULT_HOLDS
+
+
+@pytest.mark.parametrize("until,holds", [
+    ("2026-03-11", DEFAULT_HOLDS),
+    ("2026-03-10", ()),
+    ("2026-03-09", ()),
+    (None, ()),
+    ("soon", DEFAULT_HOLDS),
+])
+def test_old_approval_date_becomes_holds_once(tmp_path, clock, until, holds):
     with Store(tmp_path, clock=clock) as s:
-        first = s.settings.approval_required_until
-    clock.advance(days=10)
-    with Store(tmp_path, clock=clock) as s:
-        assert s.settings.approval_required_until == first
-        s.settings.approval_required_until = None
-    with Store(tmp_path, clock=clock) as s:
-        assert s.settings.approval_required_until is None
-        assert not s.settings.approval_required()
+        waiting = s.content.add("story", safety="passed", approval="pending")
+        with s.db.tx() as c:
+            c.execute("DELETE FROM settings")
+            c.execute("INSERT INTO settings(key, value, updated_at) VALUES (?,?,?)",
+                      ("approval_required_until", json.dumps(until), "2026-03-01T00:00:00+00:00"))
+    for _ in range(2):
+        with Store(tmp_path, clock=clock) as s:
+            assert s.settings.holds == holds
+            assert s.content.get(waiting.id).approval.value == "pending"
+            assert s.db.query_one("SELECT value FROM settings WHERE key='approval_required_until'")
+        clock.advance(days=10)
+
+
+def test_holds_are_deduplicated_and_ordered(store):
+    store.settings.holds = ["weather", "story", "weather", "child"]
+    assert store.settings.holds == ("child", "story", "weather")
+    assert store.settings.as_dict()["holds"] == ["child", "story", "weather"]
+    with pytest.raises(SettingsError):
+        store.settings.holds = ["callers"]
 
 
 def test_persisted_across_reopen(tmp_path, clock):
@@ -85,7 +103,10 @@ def test_persisted_across_reopen(tmp_path, clock):
         ("location", {"name": "", "lat": 0, "lon": 0}),
         ("location", {"name": "x", "lat": 91, "lon": 0}),
         ("location", {"name": "x", "lat": 0, "lon": 181}),
-        ("approval_required_until", "next month"),
+        ("holds", "story"),
+        ("holds", None),
+        ("holds", ["poem"]),
+        ("holds", [["story"]]),
         ("units", "kelvin"),
         ("units", None),
         ("nope", 1),
@@ -178,7 +199,7 @@ def test_box_day_across_dst(store):
 
 
 def test_child_name(store):
-    assert store.settings.child_name == "Buddy"
+    assert store.settings.child_name == "the child"
     for raw, saved in (("  Ada ", "Ada"), ("Zoë 🦆/Ann", "Zoë 🦆/Ann"), ("x" * 30, "x" * 30)):
         store.settings.child_name = raw
         assert store.settings.child_name == saved

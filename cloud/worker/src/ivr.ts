@@ -1,6 +1,7 @@
 /**
  * The callers' phone line (SPEC 7.2). Only listed callers get in. The reply
  * contact gets a two-option menu; everyone else goes straight to recording.
+ * A caller with a daily limit who has reached it is not recorded.
  * With REQUIRE_PIN on, listed callers enter the PIN first.
  *
  *   POST /twilio/voice             turn away | <Gather> 4-digit PIN | greeting + menu or <Record>
@@ -24,6 +25,9 @@ export const MAX_RECORD_S = 120;
 export const CALL_AUTH_TTL_MS = 2 * 3600_000;
 export const MAX_INGEST_ATTEMPTS = 12;
 
+const LIMIT_REACHED = "You've already left your messages for today. Please call again tomorrow!";
+/** Longer than any local day, the 25 hour one included. */
+const DAY_LOOKBACK_MS = 26 * 3600_000;
 const HEARD_NOTHING_GOODBYE = "I didn't hear anything. Thank you for calling. Goodbye!";
 const RECORDING_SID_RE = /^RE[0-9a-fA-F]{32}$/;
 
@@ -51,6 +55,7 @@ function goodbyeLocked(d: Deps): Response {
 
 interface Line {
   child: string;
+  timezone: string;
   /** Who is calling; null when not listed. */
   caller: Caller | null;
   /** Only the reply contact hears the child's messages. */
@@ -71,7 +76,7 @@ async function readLine(d: Deps, p: URLSearchParams): Promise<Line | Response> {
   }
   const line = effectiveLine(cfg, d.settings.replyContactNumber);
   const caller = findCaller(line, p.get("From") ?? "");
-  return { child: cfg.child_name, caller, isReplyContact: caller !== null && caller.id === replyContact(line)?.id };
+  return { child: cfg.child_name, timezone: cfg.timezone, caller, isReplyContact: caller !== null && caller.id === replyContact(line)?.id };
 }
 
 async function turnAway(d: Deps, p: URLSearchParams): Promise<Response> {
@@ -106,9 +111,27 @@ export function menuTwiml(d: Deps, child: string, intro?: string, repeat = false
   return twiml(...verbs);
 }
 
-/** After silence the reply contact goes back to the menu; for anyone else the call ends. */
-function recordTwiml(d: Deps, line: Line, greeting = ""): string {
+/** Whether the caller has recorded `per_day` messages since midnight in the box's time zone. */
+async function atDailyLimit(d: Deps, line: Line): Promise<boolean> {
+  const { caller, timezone } = line;
+  if (!caller?.per_day) return false;
+  const now = d.now();
+  const today = localDatePath(now, timezone);
+  const times = await d.repo.ingestTimesSince(caller.id, iso(new Date(now.getTime() - DAY_LOOKBACK_MS)));
+  return times.filter((t) => localDatePath(parseIso(t)!, timezone) === today).length >= caller.per_day;
+}
+
+/**
+ * The only place that sends <Record>. After silence the reply contact goes back
+ * to the menu; for anyone else the call ends. At the daily limit there is no
+ * recording: the reply contact gets the menu, anyone else is hung up on.
+ */
+async function recordTwiml(d: Deps, line: Line, greeting = ""): Promise<string> {
   const v = d.settings.voice;
+  if (await atDailyLimit(d, line)) {
+    if (line.isReplyContact) return menuTwiml(d, line.child, LIMIT_REACHED);
+    return twiml(say(greeting + LIMIT_REACHED, v), hangup());
+  }
   return twiml(
     say(`${greeting}After the beep, say your message for ${line.child}. Press the pound key when you're done.`, v),
     record({
@@ -132,7 +155,9 @@ function recordTwiml(d: Deps, line: Line, greeting = ""): string {
 async function welcome(d: Deps, p: URLSearchParams, line: Line, caller: Caller): Promise<Response> {
   await d.repo.markCallAuthed(p.get("CallSid") ?? "", p.get("From") ?? "", caller, iso(d.now()));
   const hi = `Hi ${caller.name}!`;
-  return twimlResponse(line.isReplyContact ? menuTwiml(d, line.child, `${hi} Welcome.`) : recordTwiml(d, line, `${hi} `));
+  return twimlResponse(
+    line.isReplyContact ? menuTwiml(d, line.child, `${hi} Welcome.`) : await recordTwiml(d, line, `${hi} `),
+  );
 }
 
 export async function handleVoice(d: Deps, p: URLSearchParams): Promise<Response> {
@@ -188,7 +213,7 @@ export async function handleMenu(d: Deps, p: URLSearchParams, url: URL): Promise
   const line = await requireListed(d, p);
   if (line instanceof Response) return line;
   // No menu for anyone else, whatever they press.
-  if (!line.isReplyContact) return twimlResponse(recordTwiml(d, line));
+  if (!line.isReplyContact) return twimlResponse(await recordTwiml(d, line));
   const { child } = line;
   const digit = p.get("Digits") ?? "";
   if (digit === "1") {
@@ -210,7 +235,7 @@ export async function handleMenu(d: Deps, p: URLSearchParams, url: URL): Promise
       ),
     );
   }
-  if (digit === "2") return twimlResponse(recordTwiml(d, line));
+  if (digit === "2") return twimlResponse(await recordTwiml(d, line));
   const again = url.searchParams.get("again") === "1" && !digit;
   return twimlResponse(menuTwiml(d, child, digit ? "Sorry, I didn't get that." : undefined, again));
 }
@@ -228,9 +253,7 @@ export async function handleRecorded(d: Deps, p: URLSearchParams): Promise<Respo
         : twiml(say(HEARD_NOTHING_GOODBYE, v), hangup()),
     );
   }
-  return twimlResponse(
-    twiml(say(`Thank you! ${child} will hear your message soon. Goodbye!`, v), hangup()),
-  );
+  return twimlResponse(twiml(say("Thank you! Your message is saved. Goodbye!", v), hangup()));
 }
 
 /**

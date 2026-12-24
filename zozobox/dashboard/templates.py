@@ -6,11 +6,9 @@ from __future__ import annotations
 
 from hashlib import sha256
 
-from ..store.settings import APPROVAL_PERIOD_DAYS
-
 CSS = r"""
 :root{--bg:#fbfaf7;--fg:#222;--muted:#6b6b6b;--card:#fff;--line:#e4e1da;--accent:#2f6fdf;
---ok:#1e8a4c;--warn:#b26a00;--bad:#c0392b;--chip:#f0eee8}
+--ok:#1e8a4c;--warn:#a46200;--bad:#c0392b;--chip:#f0eee8}
 @media (prefers-color-scheme:dark){:root{--bg:#16171a;--fg:#e8e6e1;--muted:#a0a0a0;
 --card:#202226;--line:#34363b;--accent:#7aa7ff;--ok:#4cc28a;--warn:#e0a040;--bad:#ff7a6b;
 --chip:#2a2c31}}
@@ -26,7 +24,7 @@ nav a{color:var(--fg);text-decoration:none;padding:4px 0}
 nav a.on{color:var(--accent);font-weight:600}
 nav form{margin:0 0 0 auto}
 main{max-width:960px;margin:0 auto;padding:16px}
-h1{font-size:1.4rem;margin:.2rem 0 1rem}h2{font-size:1.1rem;margin:1.2rem 0 .5rem}
+h1{font-size:1.4rem;margin:.2rem 0 1rem}h2{font-size:1.1rem;margin:1.2rem 0 .5rem;overflow-wrap:anywhere}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;
 margin:0 0 12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
@@ -46,12 +44,13 @@ th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertic
 [hidden]{display:none!important}
 button,.btn{font:inherit;border:1px solid var(--line);background:var(--chip);color:var(--fg);
 border-radius:8px;padding:6px 12px;cursor:pointer;text-decoration:none;display:inline-block}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--card)}
 button.danger{background:transparent;border-color:var(--bad);color:var(--bad)}
 form.inline{display:inline}
 label{display:block;margin:8px 0 2px;font-weight:600}
 input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
 background:var(--card);color:var(--fg);width:100%;max-width:360px}
+::placeholder{color:var(--muted);opacity:1}
 input[type=checkbox],input[type=radio]{width:auto}
 fieldset{border:0;border-top:1px solid var(--line);margin:0 0 8px;padding:8px 0 0;min-width:0}
 legend{padding:0 8px 0 0;font-weight:600}
@@ -65,7 +64,7 @@ margin:4px 0}
 .today .pic{flex:0 0 112px}
 .today .pic img{display:block;width:112px;height:150px;object-fit:contain;background:#fff;
 border:1px solid var(--line)}
-#soundboard{scroll-margin-top:130px}
+#soundboard,#phone-line{scroll-margin-top:130px}
 summary{cursor:pointer;padding:11px 0}
 .bar{background:var(--chip);border-radius:6px;height:14px;overflow:hidden}
 .bar>span{display:block;height:100%;background:var(--accent)}
@@ -193,9 +192,9 @@ BASE = r"""<!doctype html>
 CSRF = '<input type="hidden" name="csrf_token" value="{{ csrf }}">'
 
 MACROS = r"""
-{% macro media(rel) -%}
+{% macro media(rel, label="") -%}
 {% if rel %}{% set mk = rel|media_kind %}
-{% if mk == 'audio' %}<audio controls preload="none" src="{{ rel|media_url }}"></audio>
+{% if mk == 'audio' %}<audio controls preload="none" src="{{ rel|media_url }}"{% if label %} aria-label="{{ label }}"{% endif %}></audio>
 {% elif mk == 'image' %}<a href="{{ rel|media_url }}"><img class="preview" loading="lazy" src="{{ rel|media_url }}" alt=""></a>
 {% else %}<a href="{{ rel|media_url }}">{{ rel }}</a>{% endif %}
 {% endif %}
@@ -224,7 +223,8 @@ MACROS = r"""
 {% if r.slot.value == 'child_user' %}{{ child_name }}{% elif r.id in callers %}{{ callers[r.id].name }}{% else %}Caller{% endif %}
 {%- endmacro %}
 {% macro rec_status(r, callers={}) -%}
-{% if r.id in callers %}{{ caller_state(callers[r.id]) }}
+{% if r.status.value == 'held' %}<a class="chip warn" href="/approvals">waiting for approval</a>
+{% elif r.id in callers %}{{ caller_state(callers[r.id]) }}
 {% else %}<span class="chip {{ 'ok' if r.status.value == 'live' else ('bad' if r.status.value == 'withheld' else '') }}">{{ r.status.value }}</span>{% endif %}
 {% if r.heard_at %}<span class="chip">heard {{ r.heard_at|local }}</span>{% endif %}
 {% if r.published_at %}{% if r.status.value == 'live' %}<span class="chip ok">published {{ r.published_at|local }}</span>{% else %}<span class="chip">previously published {{ r.published_at|local }}</span>{% endif %}{% endif %}
@@ -263,10 +263,6 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 <h1>Today{% if h.today %} · {{ h.today.strftime('%a %b %d') }}{% endif %}
 {% if h.quiet %}<span class="chip">quiet hours</span>{% endif %}</h1>
 {% if h.spend and h.spend.over %}<div class="flash bad">Monthly spend cap reached: new content is paused and {{ child_name }} gets cached and evergreen content.</div>{% endif %}
-{% if h.approval_unknown %}<p class="warn">Review status unavailable. <a href="/approvals">Check approvals</a></p>
-{% elif h.approval_until and h.approval_until > h.today %}
-<p>Manual review for new content ends on {{ h.approval_until }}. <a href="/approvals">Extend review</a></p>
-{% else %}<p class="warn">Manual review may be off. <a href="/approvals">Check approvals</a></p>{% endif %}
 {% if h.pending_approvals %}<div class="flash">{{ h.pending_approvals }} item(s) waiting for <a href="/approvals">approval</a>.</div>{% endif %}
 <section class="card"><h2>What {{ child_name }} gets today</h2>
 {% if h.items is none %}<p class="warn">Unavailable.</p>
@@ -304,13 +300,13 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 <div class="card"><h2>Messages</h2>
 {% if h.sync and h.sync.phone_number %}<p>Number to call: <a href="tel:{{ h.sync.phone_number }}">{{ h.sync.phone_number|phone }}</a></p>
 <form method="post" action="/phone-card">""" + CSRF + r"""{% if h.quiet %}<label class="small"><input type="checkbox" name="force" value="1"> print anyway</label>{% endif %}<button>Print a card with the number</button></form>
-<p><a class="btn" id="share-contact" href="/contact.vcf" data-card="{{ h.sync.phone_number|contact_card(child_name) }}">Share contact card</a></p>{% endif %}
+<p><a class="btn" id="share-contact" href="/contact.vcf" data-card="{{ h.sync.phone_number|contact_card(saved_name, last_name) }}">Share contact card</a></p>{% endif %}
 {% if h.withholds is none %}<p class="warn">Withhold status unavailable.</p>
 {% elif false in h.withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish until the cloud confirms.</p>{% endif %}
 {% if h.caller_messages is none %}<p class="warn">Messages unavailable.</p>
 {% else %}{% for msg in h.caller_messages %}<p>{{ msg.name }}: {% if msg.state == 'no_sound' %}{{ m.caller_state(msg) }}{% else %}{{ 'heard' if msg.rec.heard_at else 'new, not heard yet' }}{% endif %}</p>
 {% else %}<p class="muted">No messages for {{ child_name }}.</p>{% endfor %}{% endif %}
-<p>{{ child_name }}: {% if h.child_review %}{% if h.child_review.in_review %}in review, <span data-ends="{{ h.child_review.ends_at.isoformat() }}">{{ h.child_review.remaining_s|remaining }}</span>{% if h.child_review.paused %} (paused for quiet hours){% endif %}{% elif h.child_review.published %}published{% if h.reply_name %} to {{ h.reply_name }}{% endif %}{% elif h.child_review.awaiting_publish %}review over, waiting for the cloud to publish{% else %}{{ h.child_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
+<p>{{ Child_name }}: {% if h.child_review %}{% if h.child_review.in_review %}in review, <span data-ends="{{ h.child_review.ends_at.isoformat() }}">{{ h.child_review.remaining_s|remaining }}</span>{% if h.child_review.paused %} (paused for quiet hours){% endif %}{% elif h.child_review.published %}published{% if h.reply_name %} to {{ h.reply_name }}{% endif %}{% elif h.child_review.awaiting_publish %}{{ 'approved' if h.child_review.rec.approved else 'review over' }}, waiting for the cloud to publish{% else %}{{ h.child_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
 <a class="btn" href="/recordings">Recordings</a>
 </div>
 <div class="card"><h2>Spend this month</h2>
@@ -352,11 +348,19 @@ Last good sync: {% if h.sync.last_ok_at %}{{ h.sync.last_ok_at|local }}{% else %
 
 APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Approvals</h1>
-{% if approval_until and approval_until > today %}<p>New content requires manual review until {{ approval_until }}. Automatic approval starts that day.</p>
-{% else %}<p class="warn">Manual review is off for new content. Check the date in <a href="/settings">Settings</a>.</p>{% endif %}
-<form method="post" action="/approvals/extend">""" + CSRF + r"""
-<button>Require review for at least """ + str(APPROVAL_PERIOD_DAYS) + r""" days from today</button></form>
-<p class="small muted">Applies to future items only. Existing approvals stay unchanged.</p>
+{% if holds or some_callers %}<p>These wait for your OK: {% if some_callers %}messages from some callers{{ ', ' if holds }}{% endif %}{% for k in holds %}{{ hold_phrases[k] }}{{ ', ' if not loop.last }}{% endfor %}. <a href="/settings">Change in Settings</a></p>
+{% elif holds is not none %}{% if items or held %}<p>New items don't wait for approval. The ones below still need your OK.</p>
+{% elif held is not none %}<p>Nothing waits for approval right now. You can change that in <a href="/settings">Settings</a>.</p>{% endif %}{% endif %}
+{% if held is none %}<p class="warn">Messages unavailable.</p>{% endif %}
+{% if held and held|length > 1 %}<p class="muted">Only the newest approved message from each person plays.</p>{% endif %}
+{% for rec, who in held or [] %}{% set what = 'message from ' ~ who ~ ', ' ~ rec.created_at|local %}<div class="card" id="message-{{ rec.id }}">
+<h2>From {{ who }} <span class="small muted">{{ rec.created_at|local }}</span></h2>
+{{ m.media(rec.media, 'Play the ' ~ what) }}
+<div class="row" style="margin-top:8px">
+<form class="inline" method="post" action="/recordings/{{ rec.id }}/approve">""" + CSRF + r"""<button class="primary" aria-label="Approve the {{ what }}">Approve</button></form>
+<form class="inline" method="post" action="/recordings/{{ rec.id }}/reject">""" + CSRF + r"""<button class="danger" aria-label="Reject the {{ what }}">Reject</button></form>
+</div></div>
+{% endfor %}
 {% for item in items %}<div class="card" id="item-{{ item.id }}">
 <h2>{{ item.kind.value|capitalize }} <span class="small muted">{{ item.created_at|local }}{% if item.for_date %} · for {{ item.for_date }}{% endif %}</span></h2>
 {{ m.content_status(item) }}
@@ -367,7 +371,7 @@ APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block
 <form class="inline" method="post" action="/approvals/{{ item.id }}/approve">""" + CSRF + r"""<button class="primary" {{ 'disabled' if item.safety.value == 'failed' }}>Approve</button></form>
 <form class="inline" method="post" action="/approvals/{{ item.id }}/reject">""" + CSRF + r"""<button class="danger">Reject</button></form>
 </div></div>
-{% else %}<p class="muted">Nothing is waiting for approval.</p>{% endfor %}
+{% else %}{% if held == [] and (holds is none or holds or some_callers) %}<p class="muted">Nothing is waiting for approval.</p>{% endif %}{% endfor %}
 {% endblock %}"""
 
 ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
@@ -388,7 +392,7 @@ ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 {% if e.media %}<form method="post" action="/reprint/{{ e.id }}">""" + CSRF + r"""<button>Reprint</button></form>{% endif %}</div>
 {% else %}<p class="muted">No prints.</p>{% endfor %}</div>
 {% elif kind == 'recordings' %}
-{% for r in items %}<div class="card"><b>{{ m.rec_who(r, callers, child_name) }}</b> <span class="small muted">{{ r.created_at|local }}{% if r.duration_s %} · {{ r.duration_s|round(1) }} s{% endif %}</span>
+{% for r in items %}<div class="card"><b>{{ m.rec_who(r, callers, Child_name) }}</b> <span class="small muted">{{ r.created_at|local }}{% if r.duration_s %} · {{ r.duration_s|round(1) }} s{% endif %}</span>
 {{ m.rec_status(r, callers) }}{{ m.media(r.media) }}
 <details><summary class="small">Purge permanently…</summary>
 <form method="post" action="/archive/purge">""" + CSRF + r"""<input type="hidden" name="target" value="recording"><input type="hidden" name="item_id" value="{{ r.id }}">
@@ -418,7 +422,7 @@ ITEM = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 
 RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Recordings</h1>
-<h2>{{ child_name }}'s message{% if reply %} to {{ reply }}{% endif %}</h2>
+<h2>{{ Child_name }}'s message{% if reply %} to {{ reply }}{% endif %}</h2>
 {% if withholds is none %}<p class="warn">Withhold status unavailable.</p>
 {% elif false in withholds.values() %}<p class="warn">Withholding pending. A reply may still play or publish. Refresh after sync to check confirmation.</p>{% endif %}
 {% if child %}<div class="card">
@@ -426,6 +430,7 @@ RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% bloc
 {{ m.media(child.rec.media) }}
 {% if child.in_review %}<p><b>In review{% if child.paused %} (paused for quiet hours){% endif %}:</b> <span data-ends="{{ child.ends_at.isoformat() }}">{{ child.remaining_s|remaining }}</span>. {% if reply %}{{ reply }} gets it{% else %}It is published{% endif %} around {{ child.ends_at|local }} unless the cloud receives your request to withhold it first. <span class="small muted">(The review clock stops during quiet hours.)</span></p>
 {% elif child.published %}<p>Published{% if reply %} to {{ reply }}'s line{% endif %} {{ child.rec.published_at|local }}. Withholding removes it from the line once the cloud confirms.</p>
+{% elif child.rec.approved %}<p>You approved it, so there is no review delay. The cloud hasn't reported publishing it yet (it publishes outside quiet hours, once the box has synced). You can still withhold it.</p>
 {% else %}<p>The review window is over but the cloud hasn't reported publishing it yet (it publishes outside quiet hours, once the box has synced). You can still withhold it.</p>{% endif %}
 <form method="post" action="/recordings/{{ child.rec.id }}/withhold" data-confirm="Request withholding? The message may still play or publish until the cloud confirms.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
 </div>{% else %}<p class="muted">No live message from {{ child_name }}.</p>{% endif %}
@@ -445,15 +450,15 @@ RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% bloc
 {% if messages is none %}<p class="warn">Messages unavailable.</p>
 {% else %}{% for msg in messages %}<div class="card"><b>{{ msg.name }}</b> <span class="small muted">Received {{ msg.rec.created_at|local }}</span><br>
 {{ m.rec_status(msg.rec, {msg.rec.id: msg}) }}{{ m.media(msg.rec.media) }}
-<form method="post" action="/recordings/{{ msg.rec.id }}/withhold" data-confirm="Remove this message from the box? {{ child_name }} won't hear it.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
+<form method="post" action="/recordings/{{ msg.rec.id }}/withhold" data-confirm="Remove this message from the box? {{ Child_name }} won't hear it.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
 </div>{% else %}<p class="muted">No messages for {{ child_name }}.</p>{% endfor %}{% endif %}
 <h2>History</h2>
 <div class="scroll"><table><tr><th>When</th><th>Who</th><th>Status</th><th>Listen</th><th></th></tr>
-{% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ m.rec_who(r, callers, child_name) }}</td><td>{{ m.rec_status(r, callers) }}
-{% if r.slot.value == 'child_user' and (r.status.value == 'withheld' or (withholds and r.id in withholds)) %}
+{% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ m.rec_who(r, callers, Child_name) }}</td><td>{{ m.rec_status(r, callers) }}
+{% if r.slot.value == 'child_user' and not r.never_approved and (r.status.value == 'withheld' or (withholds and r.id in withholds)) %}
 {% if withholds and r.id in withholds %}{% if withholds[r.id] %}<span class="chip ok">Cloud confirmed withholding</span>{% else %}<span class="chip bad">Withholding pending</span>{% endif %}
 {% else %}<span class="chip">Cloud confirmation unavailable</span>{% endif %}{% endif %}</td><td>{{ m.media(r.media) }}</td>
-<td>{% if r.status.value != 'withheld' %}<form method="post" action="/recordings/{{ r.id }}/withhold" data-confirm="Withhold this recording?">""" + CSRF + r"""<button class="danger">Withhold</button></form>{% endif %}</td></tr>
+<td>{% if r.status.value not in ('withheld', 'held') %}<form method="post" action="/recordings/{{ r.id }}/withhold" data-confirm="Withhold this recording?">""" + CSRF + r"""<button class="danger">Withhold</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">No recordings yet.</td></tr>{% endfor %}</table></div>
 {% endblock %}"""
 
@@ -509,7 +514,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <fieldset><legend>Temperatures on the weather card</legend>
 {% for value, name in (('imperial', 'Imperial (°F)'), ('metric', 'Metric (°C)')) %}<label class="small"><input type="radio" name="units" value="{{ value }}"{{ ' checked' if f.units == value }}> {{ name }}</label>
 {% endfor %}</fieldset>
-<h2>{{ child_name }}'s world</h2>
+<h2>{{ Child_name }}'s world</h2>
 <p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to Microsoft (the voice and, through OpenRouter, the drawings), and kept in your cloud archive.</p>
 <label for="care">Caregivers (one name per line)</label><textarea id="care" name="caregivers" rows="4">
 {{ f.caregivers }}</textarea>
@@ -521,16 +526,23 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 {{ f.places }}</textarea>
 <p><button type="button" id="suggest-places">Suggest places</button> <span id="suggest-places-msg" role="status" class="small muted"></span></p>
 <h2>Box</h2>
-<label for="cn">Child's name (used in stories, on the phone line and here)</label><input id="cn" name="child_name" value="{{ f.child_name }}" maxlength="30" required>
+<label for="cn">Child's name (used in stories, on the phone line and here)</label><input id="cn" name="child_name" value="{{ f.child_name }}" maxlength="30" placeholder="First name or nickname">
 <p class="small muted">Stories that are already made keep the old name. New recordings can take up to a day.</p>
+<label for="cl">Child's last name (only for the contact card you share)</label><input id="cl" name="child_last_name" value="{{ f.child_last_name }}" maxlength="30">
 <label for="rc">Recording cap (seconds, 1–300)</label><input id="rc" type="number" name="rec_cap_s" min="1" max="300" step="1" value="{{ f.rec_cap_s }}" required>
 <label for="vol">Volume (0–1, always under the hearing-safe ceiling)</label><input id="vol" type="number" name="volume" min="0" max="1" step="0.05" value="{{ f.volume }}" required>
 <h2>Cloud</h2>
 <label for="sc">Monthly spend cap (USD)</label><input id="sc" type="number" name="spend_cap_usd" min="0" step="0.5" value="{{ f.spend_cap_usd }}" required>
-<label for="rd">Review delay for {{ child_name }}'s messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
-<label for="au">Automatic approval starts on (blank turns off manual review)</label><input id="au" type="date" name="approval_required_until" value="{{ f.approval_required_until }}">
+<h2>Parental controls</h2>
+<input type="hidden" name="holds_shown" value="1">
+<fieldset><legend>Wait for my OK</legend>
+{% for kind, label in hold_labels.items() %}<label class="small"><input type="checkbox" name="hold_{{ kind }}" value="1"{{ ' checked' if f['hold_' ~ kind] }}> {{ label }}</label>
+{% endfor %}</fieldset>
+<p class="small muted">Messages from callers: choose for each person under <a href="#phone-line">Phone line</a>.</p>
+<p class="small muted">A switch affects what arrives after you save. Anything already waiting stays on Approvals.</p>
+<label for="rd">Review delay for {{ child_name }}'s outgoing messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
 <p><button class="primary">Save settings</button></p></form>
-<form method="post" action="/settings/phone-line" class="card" autocomplete="off"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
+<form method="post" action="/settings/phone-line" class="card" autocomplete="off" id="phone-line"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
 <input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">
 <h2>Phone line</h2>
 {% if phone_number %}<p>Number to call: <a href="tel:{{ phone_number }}">{{ phone_number|phone }}</a></p>{% endif %}
@@ -540,13 +552,15 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <p class="small muted">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
 <p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to Microsoft, which makes the box's voice. Nothing from this list goes to Claude.</p>
 <p class="small muted">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
-{% macro caller_row(n, id="", name="", number="") %}<fieldset><legend>Caller {{ n }}</legend>
+{% macro caller_row(n, id="", name="", number="", hold="", per_day="") %}<fieldset><legend>Caller {{ n }}</legend>
 <input type="hidden" name="caller_id" value="{{ id }}">
 <div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"></div>
 <div><label for="pp{{ n }}">Phone number</label><input id="pp{{ n }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
+<div class="row"><div><label for="ph{{ n }}">Their messages</label><select id="ph{{ n }}" name="caller_hold"><option value=""{{ ' selected' if hold != '1' }}>Play right away</option><option value="1"{{ ' selected' if hold == '1' }}>Wait for my OK</option></select></div>
+<div><label for="pd{{ n }}">Messages per day</label><input id="pd{{ n }}" type="number" name="caller_per_day" value="{{ per_day }}" min="1" max="{{ max_per_day }}" placeholder="No limit"></div></div>
 <label class="small"><input type="radio" name="reply_contact" value="{{ n }}"{{ ' checked' if phone.reply == n|string }}> Hears {{ child_name }}'s messages</label></fieldset>
 {% endmacro %}
-{% for id, name, number in phone.rows %}{{ caller_row(loop.index, id, name, number) }}{% endfor %}
+{% for row in phone.rows %}{{ caller_row(loop.index, *row) }}{% endfor %}
 {% if phone.rows|length < max_callers %}<template id="caller-row" data-max="{{ max_callers }}">{{ caller_row("__N__") }}</template>
 <noscript>{{ caller_row(phone.rows|length + 1) }}</noscript>
 <p><button type="button" id="add-caller">Add another caller</button></p>{% endif %}

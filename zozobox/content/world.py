@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from ..store.settings import Settings
+from ..store.settings import Settings, child_names
 
 SOFT_TOY = "a soft toy"
 GROWN_UP = "a friendly grown-up"
@@ -27,7 +27,7 @@ def world_block(settings: Settings, *, friends: bool = False) -> str:
     )
     sections = ["\n".join([f"{title}:", *(f"- {e}" for e in entries)])
                 for title, entries in lists if entries]
-    return "\n".join([f"{settings.child_name}'s world", *sections]) if sections else ""
+    return "\n".join([f"{child_names(settings.child_name)['Child']}'s world", *sections]) if sections else ""
 
 
 def _key(name: str) -> str:

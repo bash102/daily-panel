@@ -7,6 +7,7 @@ export interface Caller {
   id: string;
   name: string;
   number: string; // E.164
+  per_day?: number | null;
 }
 
 export interface PhoneLine {

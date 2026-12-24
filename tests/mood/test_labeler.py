@@ -54,9 +54,11 @@ def test_request_shape_follows_api_rules():
 
 def test_privacy_only_nickname_and_age():
     params = ClaudeMoodLabeler(client=FakeAnthropic(resp())).request_params("sad")
+    assert "The child is age 2-3." in params["system"]
+    params = ClaudeMoodLabeler(client=FakeAnthropic(resp()),
+                               child_name=lambda: "Ada").request_params("sad")
     text = json.dumps(params)
-    assert "Buddy" in params["system"] and "2-3" in params["system"]
-    assert sha256(params["system"].encode()).hexdigest()[:16] == "d9a123af6dfd85ad"
+    assert sha256(params["system"].encode()).hexdigest()[:16] == "d3beb36c7cab8802"
     for secret in ("location", "audio/wav", "base64"):
         assert secret not in text
 

@@ -208,7 +208,7 @@ class Box:
 
     def add_story(self, n=3, tag="s"):
         media = {f"chunk_{i}": self.media(f"story/{tag}/chunk_{i}.wav") for i in range(n)}
-        return self.add(Kind.STORY, media, {"title": "Buddy and the moon"})
+        return self.add(Kind.STORY, media, {"title": "The moon"})
 
     def add_all_content(self):
         self.add_letter()
@@ -216,10 +216,10 @@ class Box:
         self.add_coloring()
         self.add_story()
 
-    def add_caller_message(self, name="g1", caller_id=None):
+    def add_caller_message(self, name="g1", caller_id=None, held=False):
         rel = self.media(f"grandma/{name}.wav")
         return self.store.recordings.put(Slot.ALLOWED_CALLERS, rel, duration_s=3.0, rec_id=name,
-                                         caller_id=caller_id)
+                                         caller_id=caller_id, held=held)
 
     def set_callers(self, *names):
         """Callers with their lower-case name as id."""

@@ -24,16 +24,17 @@ import threading
 import time
 import zoneinfo
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 
 from ..phone_line import (
-    MAX_CALLERS, Caller, PhoneLine, dump_phone_line, effective, new_caller_id, parse_phone_line,
+    MAX_CALLERS, MAX_PER_DAY, Caller, PhoneLine, dump_phone_line, effective, new_caller_id,
+    parse_phone_line,
 )
 from ..store import RECORD_MESSAGE, Kind, RecStatus, Slot, Store, StoreError
-from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
+from ..store.settings import DEFAULT_CHILD_NAME, HOLD_KINDS, SPECS, SettingsError, child_names
 from ..sync.client import enqueue_withhold
 from ..today import card_image
 from . import queries as Q
@@ -71,13 +72,22 @@ NAV = [
     ("/settings", "Settings"),
 ]
 
+HOLD_LABELS = dict(zip(HOLD_KINDS, (
+    "{Child}'s outgoing messages", "Stories", "Letter cards",
+    "Coloring pages", "Weather cards", "Spoken phrases and names",
+    "Soundboard clips made by the computer voice",
+), strict=True))
+
 # Flash messages are chosen by code so nothing user-supplied is reflected.
-# "{child}" stands for the child's name.
 FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
+    "replaced": ("Approved, but a newer one has already replaced it.", False),
     "rejected": ("Rejected. It won't be served.", False),
+    "approved_message": ("Approved.", False),
+    "rejected_message": ("Rejected. It won't be played.", False),
+    "replaced_message": ("Approved, but a newer message has already replaced it.", False),
     "withheld_child": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
-    "withheld_caller": ("Withheld. {child} won't hear this message.", False),
+    "withheld_caller": ("Withheld. {Child} won't hear this message.", False),
     "withheld": ("Withheld.", False),
     "purged": ("Purged permanently from the box.", False),
     "purge_confirm": (f"Not purged: type {CONFIRM_WORD} to confirm.", True),
@@ -89,11 +99,9 @@ FLASH: dict[str, tuple[str, bool]] = {
     "print_unlogged": ("Printed, but the reprint couldn't be added to the archive.", True),
     "saved": ("Settings saved.", False),
     "phone_line_saved": ("Phone line saved.", False),
-    "phone_line_new_names": ("Phone line saved. New names are usually voiced within a day. While "
-                             "manual review is on (normally the first month), they then wait in "
-                             "Approvals.", False),
-    "review_extended": (f"Manual review now runs until at least {APPROVAL_PERIOD_DAYS} days from today (date below).", False),
-    "review_unchanged": (f"Manual review already runs past {APPROVAL_PERIOD_DAYS} days from today; the date did not change.", False),
+    "phone_line_new_names": ("Phone line saved. New names are usually voiced within a day. If "
+                             "spoken phrases wait for your OK, they then wait in Approvals.",
+                             False),
     "password_changed": ("Password changed. Other devices are logged out.", False),
     "not_found": ("That item no longer exists.", True),
     "error": ("Something went wrong; it has been logged.", True),
@@ -216,11 +224,15 @@ def _fmt_phone(n: str) -> str:
     return "({}) {}-{}".format(*m.groups()) if m else n
 
 
-def _contact_card(number: str, name: str) -> str:
-    """The number to call as a contact file (vCard 3.0) under the child's name."""
-    name = re.sub(r"([\\,;])", r"\\\1", name)
-    return "\r\n".join(["BEGIN:VCARD", "VERSION:3.0", f"N:;{name};;;", f"FN:{name}",
-                        f"TEL;TYPE=VOICE:{number}", "END:VCARD", ""])
+def _contact_card(number: str, name: str, last: str) -> str:
+    """The number to call as a contact file (vCard 3.0) under the child's name. iPhones
+    take the number's label from X-ABLabel, Android from the X- type."""
+    if name == DEFAULT_CHILD_NAME:
+        last = ""
+    first, last = (re.sub(r"([\\,;])", r"\\\1", n) for n in (child_names(name)["Child"], last))
+    return "\r\n".join(["BEGIN:VCARD", "VERSION:3.0", f"N:{last};{first};;;",
+                        f"FN:{first} {last}".rstrip(), f"item1.TEL;TYPE=X-Voicemail:{number}",
+                        "item1.X-ABLabel:Voicemail", "END:VCARD", ""])
 
 
 def _fmt_remaining(s: Any) -> str:
@@ -377,16 +389,20 @@ def create_app(
     def render(request: Request, name: str, status: int = 200, **ctx: Any) -> HTMLResponse:
         s = load_session(request)
         code = request.query_params.get("msg")
-        child_name = Q.safe(lambda: store.settings.child_name, DEFAULT_CHILD_NAME, "settings")
+        saved_name = Q.safe(lambda: store.settings.child_name, DEFAULT_CHILD_NAME, "settings")
+        names = child_names(saved_name, Q.PANEL_CHILD)
         if "flash" not in ctx and code in FLASH:
             text, ctx["flash_bad"] = FLASH[code]
-            ctx["flash"] = text.format(child=child_name)
+            ctx["flash"] = text.format(**names)
         nav_pending = 0
         if s.auth:
-            nav_pending = Q.safe(lambda: len(Q.pending_approvals(store)), 0, "approvals")
+            nav_pending = Q.safe(lambda: Q.waiting_count(store), 0, "approvals")
         html = env.get_template(name).render(
             csrf=s.csrf, authed=s.auth, nav=NAV, active=ctx.pop("active", None),
-            nav_pending=nav_pending, child_name=child_name, **ctx,
+            nav_pending=nav_pending, saved_name=saved_name,
+            child_name=names["child"], Child_name=names["Child"],
+            hold_labels={k: v.format(**names) for k, v in HOLD_LABELS.items()},
+            hold_phrases={k: v.lower().format(**names) for k, v in HOLD_LABELS.items()}, **ctx,
         )
         return HTMLResponse(html, status_code=status)
 
@@ -544,6 +560,7 @@ def create_app(
     @app.get("/")
     def home(request: Request, _s: Session = Depends(authed)):
         return render(request, "home.html", active="/", title="Home", h=Q.home(store),
+                      last_name=Q.safe(lambda: store.settings.child_last_name, "", "settings"),
                       sounds=Q.safe(lambda: Q.sounds(soundboard, phrases), None, "soundboard"))
 
     @app.get("/contact.vcf")
@@ -551,7 +568,8 @@ def create_app(
         number = Q.sync_info(store).phone_number
         if not number:
             raise _NotFound()
-        return Response(_contact_card(number, store.settings.child_name), media_type="text/vcard",
+        s = store.settings
+        return Response(_contact_card(number, s.child_name, s.child_last_name), media_type="text/vcard",
                         headers={"Content-Disposition": 'attachment; filename="contact.vcf"'})
 
     @app.post("/phone-card")
@@ -563,7 +581,7 @@ def create_app(
             return redirect("/", "not_found")
         if not force and store.is_quiet():
             return redirect("/", "print_quiet")
-        img = render_phone_card(store.settings.child_name, _fmt_phone(number))
+        img = render_phone_card(child_names(store.settings.child_name)["Child"], _fmt_phone(number))
         return redirect("/", "reprinted" if print_or_log(store, printer, img, "phone_card_failed",
                                                          lock=print_lock) else "print_failed")
 
@@ -597,20 +615,13 @@ def create_app(
     @app.get("/approvals")
     def approvals(request: Request, _s: Session = Depends(authed)):
         items = Q.safe(lambda: Q.pending_approvals(store), [], "approvals")
-        until = Q.safe(lambda: store.settings.approval_required_until, None, "settings")
+        holds = Q.safe(lambda: store.settings.holds, None, "settings")
+        held = Q.safe(lambda: Q.held_messages(store), None, "held messages")
+        some_callers = Q.safe(
+            lambda: holds is not None and any(c.hold for c in effective(store.settings.phone_line).callers),
+            False, "callers")
         return render(request, "approvals.html", active="/approvals", title="Approvals",
-                      items=items, approval_until=until, today=store.box_day())
-
-    @app.post("/approvals/extend")
-    def extend_approval(_s: Session = Depends(authed_csrf)):
-        with store.db.tx():
-            end = store.box_day() + timedelta(days=APPROVAL_PERIOD_DAYS)
-            current = store.settings.approval_required_until
-            moved = current is None or current < end
-            if moved:
-                store.settings.approval_required_until = end
-                _log_event("settings_changed", {"keys": ["approval_required_until"]})
-        return redirect("/approvals", "review_extended" if moved else "review_unchanged")
+                      items=items, holds=holds, held=held, some_callers=some_callers)
 
     @app.post("/approvals/{item_id}/{action}")
     def approval_action(request: Request, item_id: str, action: str,
@@ -624,11 +635,13 @@ def create_app(
         if action == "approve":
             if item.safety.value == "failed":
                 return redirect("/approvals", "error")
-            store.content.approve(item_id)
+            item = store.content.approve(item_id)
+            msg = "replaced" if item.superseded_at else "approved"
         else:
             store.content.reject(item_id)
+            msg = "rejected"
         _log_event(f"dashboard_{action}", {"content_id": item_id, "kind": item.kind.value})
-        return redirect("/approvals", "approved" if action == "approve" else "rejected")
+        return redirect("/approvals", msg)
 
     def _log_event(type_: str, payload: dict[str, Any]) -> None:
         try:
@@ -726,6 +739,27 @@ def create_app(
         return redirect("/recordings",
                         "withheld_child" if rec.slot is Slot.CHILD_USER else "withheld_caller")
 
+    @app.post("/recordings/{rec_id}/approve")
+    def approve_message(rec_id: str, _s: Session = Depends(authed_csrf)):
+        try:
+            rec = store.recordings.approve(rec_id)
+        except StoreError:
+            return redirect("/approvals", "not_found")
+        _log_event("dashboard_approve", {"rec_id": rec_id, "slot": rec.slot.value})
+        shown = Q.safe(lambda: Q.describe_messages(store, [rec]), {}, "approved message").get(rec.id)
+        replaced = rec.status is RecStatus.SUPERSEDED or (shown and shown.state == "replaced")
+        return redirect("/approvals", "replaced_message" if replaced else "approved_message")
+
+    @app.post("/recordings/{rec_id}/reject")
+    def reject_message(rec_id: str, _s: Session = Depends(authed_csrf)):
+        # One transaction, or another parent could approve it between the check and the withhold.
+        with store.db.tx():
+            rec = store.recordings.find(rec_id)
+            if rec is None or rec.status is not RecStatus.HELD:
+                return redirect("/approvals", "not_found")
+            withhold_recording(store, rec_id)
+        return redirect("/approvals", "rejected_message")
+
     # -- mood / stats -----------------------------------------------------------------
     def _days(v: str, default: int) -> int:
         try:
@@ -773,7 +807,6 @@ def create_app(
         s = store.settings
         loc = s.location
         q = s.quiet_hours
-        until = s.approval_required_until
         return {
             "quiet_start": q.start.strftime("%H:%M"), "quiet_end": q.end.strftime("%H:%M"),
             "timezone": s.timezone, "day_start": s.day_start.strftime("%H:%M"),
@@ -781,11 +814,12 @@ def create_app(
             "location_lat": f"{loc.lat:g}" if loc else "",
             "location_lon": f"{loc.lon:g}" if loc else "",
             "units": s.units,
+            **{f"hold_{k}": "1" if k in s.holds else "" for k in HOLD_KINDS},
             "rec_cap_s": f"{s.rec_cap_s:g}", "volume": f"{s.volume:g}",
             "spend_cap_usd": f"{s.spend_cap_usd:g}",
             "review_delay_min": f"{s.review_delay_s / 60:g}",
-            "approval_required_until": until.isoformat() if until else "",
-            "child_name": s.child_name,
+            "child_name": "" if s.child_name == DEFAULT_CHILD_NAME else s.child_name,
+            "child_last_name": s.child_last_name,
             "caregivers": "\n".join(s.caregivers),
             "friends": "\n".join(s.friends),
             "comfort_things": "\n".join(f"{t.name}: {t.what}" if t.what else t.name
@@ -797,7 +831,8 @@ def create_app(
         """The saved callers, or one empty row; a button adds more. Without a saved list
         nobody is chosen yet (None), so that Nobody is never picked by accident."""
         line = store.settings.phone_line
-        rows = [(c.id, c.name, c.number) for c in line.callers] or [("", "", "")]
+        rows = [(c.id, c.name, c.number, "1" if c.hold else "", str(c.per_day or ""))
+                for c in line.callers] or [("",) * 5]
         reply = next((str(i) for i, c in enumerate(line.callers, 1)
                       if c.id == line.reply_contact), "" if line.callers else None)
         return {"rows": rows, "reply": reply, "seen": phone_line_fingerprint(line)}
@@ -811,7 +846,7 @@ def create_app(
             zl = [form["timezone"], *zl]
         return render(request, "settings.html", status, active="/settings", title="Settings",
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
-                      unsaved=unsaved, max_callers=MAX_CALLERS,
+                      unsaved=unsaved, max_callers=MAX_CALLERS, max_per_day=MAX_PER_DAY,
                       no_callers=not store.settings.phone_line.callers,
                       phone_number=Q.safe(lambda: Q.sync_info(store).phone_number, None, "phone number"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
@@ -838,24 +873,27 @@ def create_app(
                 errors.append(str(e))
         shown = settings_form()
         shown.update({k: v for k, v in form.items() if k in shown})
+        if "holds_shown" in form:
+            shown.update({f"hold_{k}": form.get(f"hold_{k}", "") for k in HOLD_KINDS})
         return render_settings(request, shown, errors, 400, unsaved="settings")
 
     @app.post("/settings/phone-line")
     async def phone_line_submit(request: Request, _s: Session = Depends(authed_csrf)):
         form = await request.form()
-        ids, names, numbers = ([str(v) for v in form.getlist(k)]
-                               for k in ("caller_id", "caller_name", "caller_number"))
+        columns = [[str(v) for v in form.getlist(f"caller_{k}")]
+                   for k in ("id", "name", "number", "hold", "per_day")]
         reply, seen = form.get("reply_contact"), str(form.get("phone_line_seen"))
         # Rows are matched by position, so with a field missing a name could end
         # up on someone else's number.
-        if not len(ids) == len(names) == len(numbers) > 0:
+        if not columns[0] or len({len(c) for c in columns}) != 1:
             return render_settings(request, settings_form(), [
                 "Phone line: the form arrived incomplete, so nothing was saved. "
                 "Please try again"], 400)
-        rows = list(zip(ids, names, numbers))
+        rows = list(zip(*columns))
         with store.db.tx():
             saved = store.settings.phone_line
-            line, errors = parse_phone_form(rows, reply, saved, store.settings.child_name)
+            child = child_names(store.settings.child_name, Q.PANEL_CHILD)["child"]
+            line, errors = parse_phone_form(rows, reply, saved, child)
             if line == saved:  # also the same form sent twice, however old its page is
                 return redirect("/settings", "saved")
             outdated = seen != phone_line_fingerprint(saved)
@@ -1017,8 +1055,8 @@ SETTINGS_LABELS = {
     "quiet_hours": "Quiet hours", "timezone": "Time zone", "day_start": "Day start",
     "location": "Weather location", "units": "Weather units", "rec_cap_s": "Recording cap", "volume": "Volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
-    "approval_required_until": "Approval required until", "child_name": "Child's name",
-    "caregivers": "Caregivers", "friends": "Friends",
+    "child_name": "Child's name", "child_last_name": "Child's last name",
+    "holds": "Parental controls", "caregivers": "Caregivers", "friends": "Friends",
     "comfort_things": "Comfort things", "places": "Places",
 }
 
@@ -1049,8 +1087,7 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         "quiet_hours": {"start": g("quiet_start"), "end": g("quiet_end")},
         "timezone": g("timezone"),
         "day_start": g("day_start"),
-        "approval_required_until": g("approval_required_until") or None,
-        "child_name": g("child_name"),
+        "child_name": g("child_name") or (DEFAULT_CHILD_NAME if "child_name" in form else ""),
     }
     for key, field, label in (("rec_cap_s", "rec_cap_s", "Recording cap"),
                               ("volume", "volume", "Volume"),
@@ -1071,8 +1108,11 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
             raw["location"] = {"name": name, "lat": la, "lon": lo}
     # A page opened before these fields existed doesn't send them: keep what is saved.
     # Every line is passed on, so the store's "entry 3" is the third line.
-    if "units" in form:
-        raw["units"] = form["units"]
+    for key in ("units", "child_last_name"):
+        if key in form:
+            raw[key] = form[key]
+    if "holds_shown" in form:
+        raw["holds"] = [k for k in HOLD_KINDS if f"hold_{k}" in form]
     for key in ("caregivers", "friends", "places"):
         if key in form:
             raw[key] = form[key].splitlines()
@@ -1118,9 +1158,9 @@ def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
     return tuple(out)
 
 
-def parse_phone_form(rows: list[tuple[str, str, str]], reply: str | None, saved: PhoneLine,
-                     child: str) -> tuple[PhoneLine | None, list[str]]:
-    """Turn the (id, name, number) rows into a phone line; `reply` is a row's
+def parse_phone_form(rows: list[tuple[str, str, str, str, str]], reply: str | None,
+                     saved: PhoneLine, child: str) -> tuple[PhoneLine | None, list[str]]:
+    """Turn the (id, name, number, hold, per_day) rows into a phone line; `reply` is a row's
     position counted from 1, or "" for nobody. Empty rows are dropped, and with
     no callers left the choice doesn't matter. Returns (line, error messages);
     the errors count rows as the page does and never quote a number."""
@@ -1128,11 +1168,17 @@ def parse_phone_form(rows: list[tuple[str, str, str]], reply: str | None, saved:
     filled = [(pos, row) for pos, row in enumerate(rows, 1) if row[1].strip() or row[2].strip()]
     if not filled:
         return PhoneLine((), None), []
-    for pos, (_, name, number) in filled:
+    limits: list[int | None] = []
+    for pos, (_, name, number, _, per_day) in filled:
         if not name.strip():
             errors.append(f"Caller {pos}: add a name")
         elif not number.strip():
             errors.append(f"Caller {pos}: add a phone number")
+        text = per_day.strip()
+        limit = int(text) if re.fullmatch(r"[0-9]{1,2}", text) else None
+        if text and not (limit and limit <= MAX_PER_DAY):
+            errors.append(f"Caller {pos}: messages per day must be 1 to {MAX_PER_DAY}, or empty")
+        limits.append(limit)
     positions = [str(pos) for pos, _ in filled]
     if reply not in ("", *positions):
         if reply in map(str, range(1, len(rows) + 1)):
@@ -1144,8 +1190,9 @@ def parse_phone_form(rows: list[tuple[str, str, str]], reply: str | None, saved:
         return None, errors
     try:
         callers = parse_phone_line({"reply_contact": None, "callers": [
-            {"id": new_caller_id(), "name": name, "number": number}
-            for _, (_, name, number) in filled]}).callers
+            {"id": new_caller_id(), "name": name, "number": number, "hold": hold == "1",
+             "per_day": limit}
+            for (_, (_, name, number, hold, _)), limit in zip(filled, limits)]}).callers
     except SettingsError as e:
         return None, [re.sub(r"^caller (\d+)", lambda m: f"Caller {positions[int(m[1]) - 1]}",
                              str(e))]

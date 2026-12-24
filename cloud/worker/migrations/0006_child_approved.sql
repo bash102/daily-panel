@@ -1,0 +1,1 @@
+ALTER TABLE child_messages ADD COLUMN approved INTEGER NOT NULL DEFAULT 0;

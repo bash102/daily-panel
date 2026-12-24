@@ -2,10 +2,12 @@
 
 Two slots:
 - `child_user`: the child's live reply to callers (reviewed, then published by the cloud).
-- `allowed_callers`: each caller's latest message, played without review.
+- `allowed_callers`: each caller's latest message, played without review
+  unless held.
 
 `put()` makes a new recording live and marks the same person's previous live
-one superseded. `withhold()` is the parent 'delete': the recording stops being
+one superseded. With `held=True` it instead waits, changing nothing else, until
+`approve()` does that. `withhold()` is the parent 'delete': the recording stops being
 live/published but stays in the archive. Nothing is hard-deleted except by
 `purge()`.
 """
@@ -36,6 +38,7 @@ class Slot(str, Enum):
 
 class RecStatus(str, Enum):
     LIVE = "live"
+    HELD = "held"
     SUPERSEDED = "superseded"
     WITHHELD = "withheld"
 
@@ -59,6 +62,16 @@ class Recording:
     @property
     def live(self) -> bool:
         return self.status is RecStatus.LIVE
+
+    @property
+    def approved(self) -> bool:
+        """It was held, and a parent approved it."""
+        return bool(self.meta.get("approved"))
+
+    @property
+    def never_approved(self) -> bool:
+        """Held, and no parent has approved it, so it was never announced to the cloud."""
+        return bool(self.meta.get("held")) and not self.approved
 
     @classmethod
     def from_row(cls, r) -> "Recording":
@@ -114,48 +127,77 @@ class RecordingSlots:
         meta: dict[str, Any] | None = None,
         rec_id: str | None = None,
         caller_id: str | None = None,
+        held: bool = False,
     ) -> Recording:
         """Make a new recording live in `slot`; the old live one from the same
         caller becomes superseded. A recording older than that live one (e.g. a
-        late sync) is archived as superseded instead of replacing it. No caller
-        and the fallback caller count as the same person."""
+        late sync), or than one already superseded, is archived as superseded
+        instead. No caller and the fallback caller count as the same person. A
+        `held` recording only waits for `approve`, and remembers in `meta` that
+        it was held."""
         slot = Slot(slot)
         media = check_rel_path(media)
         created = created_at or self._clock()
         rec_id = rec_id or uuid.uuid4().hex
-        now = ts_str(self._clock())
+        meta = {**(meta or {}), **({"held": True} if held else {})}
         with self._db.tx() as c:
             if c.execute("SELECT 1 FROM recordings WHERE id=?", (rec_id,)).fetchone():
                 raise StoreError(f"recording {rec_id!r} already exists")
-            cur = c.execute(
-                "SELECT id, created_at FROM recordings WHERE slot=? AND status='live' "
-                "AND COALESCE(caller_id, ?)=?",
-                (slot.value, DEFAULT_ID, caller_id or DEFAULT_ID),
-            ).fetchone()
-            newer = cur is None or ts_str(created) >= cur["created_at"]
             c.execute(
                 "INSERT INTO recordings(id, slot, media, created_at, duration_s, meta, status, "
-                "superseded_at, superseded_by, caller_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "caller_id) VALUES (?,?,?,?,?,?,?,?)",
                 (
                     rec_id,
                     slot.value,
                     media,
                     ts_str(created),
                     duration_s,
-                    json.dumps(meta or {}),
-                    RecStatus.LIVE.value if newer else RecStatus.SUPERSEDED.value,
-                    None if newer else now,
-                    None if newer else cur["id"],
+                    json.dumps(meta),
+                    RecStatus.HELD.value,
                     caller_id or None,
                 ),
             )
-            if newer and cur is not None:
-                c.execute(
-                    "UPDATE recordings SET status='superseded', superseded_at=?, superseded_by=? "
-                    "WHERE id=?",
-                    (now, rec_id, cur["id"]),
-                )
+            if not held:
+                self._go_live(c, rec_id)
         return self.get(rec_id)
+
+    def approve(self, rec_id: str) -> Recording:
+        """The parent's OK for a held recording: it goes live as in `put`, or is
+        superseded if a newer one from the same person is live or was replaced."""
+        with self._db.tx() as c:
+            rec = self.get(rec_id)
+            if rec.status is not RecStatus.HELD:
+                raise StoreError(f"recording {rec_id!r} is not held")
+            self._update(rec_id, "meta=?", (json.dumps({**rec.meta, "approved": True}),))
+            self._go_live(c, rec_id)
+        return self.get(rec_id)
+
+    def held(self) -> list[Recording]:
+        """What waits for a parent's OK, oldest first."""
+        rows = self._db.query(
+            "SELECT * FROM recordings WHERE status=? ORDER BY created_at, rowid",
+            (RecStatus.HELD.value,),
+        )
+        return [Recording.from_row(r) for r in rows]
+
+    def _go_live(self, c, rec_id: str) -> None:
+        """Inside a transaction: make `rec_id` live in place of the same person's
+        live recording, unless a newer one of theirs is live or superseded."""
+        rec = self.get(rec_id)
+        same = "slot=? AND COALESCE(caller_id, ?)=?"
+        person = (rec.slot.value, DEFAULT_ID, rec.caller_id or DEFAULT_ID)
+        newer = c.execute(
+            f"SELECT id FROM recordings WHERE {same} AND status IN ('live', 'superseded') "
+            "AND created_at>? ORDER BY status='live' DESC, created_at DESC, rowid DESC LIMIT 1",
+            (*person, ts_str(rec.created_at)),
+        ).fetchone()
+        supersede = "UPDATE recordings SET status='superseded', superseded_at=?, superseded_by=? WHERE "
+        now = ts_str(self._clock())
+        if newer is not None:
+            c.execute(supersede + "id=?", (now, newer["id"], rec_id))
+        else:
+            c.execute(supersede + f"{same} AND status='live'", (now, rec_id, *person))
+            c.execute("UPDATE recordings SET status='live' WHERE id=?", (rec_id,))
 
     def get(self, rec_id: str) -> Recording:
         r = self._db.query_one("SELECT * FROM recordings WHERE id=?", (rec_id,))
