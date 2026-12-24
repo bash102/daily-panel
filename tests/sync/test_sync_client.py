@@ -25,11 +25,12 @@ from zozobox.sync.fake import fake_normalizer
 TOKEN = "box-token-for-tests"
 
 
-def save_child_take(store, name="a", created_at=None, data=b"RIFFchild"):
+def save_child_take(store, name="a", created_at=None, data=b"RIFFchild", held=False):
     """What the engine does when the child's reply is saved."""
     rel = f"recordings/child_user/2026/11/25/{name}.wav"
     path = store.write_media(rel, data)
-    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at)
+    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at,
+                               held=held)
     store.outbox.enqueue(rel, path=path, content_type="audio/wav")
     return rec
 
@@ -773,7 +774,7 @@ def test_unexpected_exception_in_a_step_is_contained(client, cloud, store, monke
     def boom(*a, **k):
         raise RuntimeError("db on fire")
 
-    monkeypatch.setattr(store.recordings, "history", boom)
+    monkeypatch.setattr(store.recordings, "live", boom)
     rep = client.run_once()
     assert not rep.ok and any("announce" in e for e in rep.errors)
     assert CONFIG_KEY in cloud.objects  # other steps still ran
@@ -1007,20 +1008,11 @@ def test_import_holds_messages_by_the_rule(client, cloud, store):
     assert len(store.events.query(types=["recording"])) == 2
 
 
-def save_held_take(store, name="held", created_at=None):
-    rel = f"recordings/child_user/2026/11/25/{name}.wav"
-    path = store.write_media(rel, b"RIFFheld")
-    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at,
-                               held=True)
-    store.outbox.enqueue(rel, path=path, content_type="audio/wav")
-    return rec
-
-
 def test_held_child_message_is_announced_only_once_approved(client, cloud, store, clock):
-    rec = save_held_take(store)
+    rec = save_child_take(store, held=True)
     for i in range(25):
         clock.advance(minutes=1)
-        save_held_take(store, f"later{i}")
+        save_child_take(store, f"later{i}", held=True)
     assert client.run_once().announced == []
     assert cloud.puts("control/") == [CONFIG_KEY]
     assert rec.media in cloud.puts()  # the archive still gets the audio
@@ -1038,7 +1030,7 @@ def test_approving_a_held_child_message_cancels_the_older_pending_one(client, cl
     client.run_once()
     assert cloud.child[old.id].status == "pending"
     clock.advance(minutes=5)
-    new = save_held_take(store)
+    new = save_child_take(store, held=True)
     client.run_once()
     store.recordings.approve(new.id)
     assert client.run_once().announced == [new.id]
@@ -1056,7 +1048,7 @@ def test_unheld_child_message_carries_no_approved_key(client, cloud, store):
 
 
 def test_held_child_message_that_was_withheld_is_never_announced(client, cloud, store):
-    rec = save_held_take(store)
+    rec = save_child_take(store, held=True)
     client.run_once()
     store.recordings.withhold(rec.id)
     assert client.run_once().announced == []

@@ -1,5 +1,5 @@
 import json
-from datetime import date, time, timedelta
+from datetime import date, time
 
 import pytest
 

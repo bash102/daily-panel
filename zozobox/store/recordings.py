@@ -64,9 +64,14 @@ class Recording:
         return self.status is RecStatus.LIVE
 
     @property
+    def approved(self) -> bool:
+        """It was held, and a parent approved it."""
+        return bool(self.meta.get("approved"))
+
+    @property
     def never_approved(self) -> bool:
         """Held, and no parent has approved it, so it was never announced to the cloud."""
-        return bool(self.meta.get("held")) and not self.meta.get("approved")
+        return bool(self.meta.get("held")) and not self.approved
 
     @classmethod
     def from_row(cls, r) -> "Recording":
@@ -127,9 +132,9 @@ class RecordingSlots:
         """Make a new recording live in `slot`; the old live one from the same
         caller becomes superseded. A recording older than that live one (e.g. a
         late sync), or than one already superseded, is archived as superseded
-        instead. No caller
-        and the fallback caller count as the same person. A `held` recording
-        only waits for `approve`, and remembers in `meta` that it was held."""
+        instead. No caller and the fallback caller count as the same person. A
+        `held` recording only waits for `approve`, and remembers in `meta` that
+        it was held."""
         slot = Slot(slot)
         media = check_rel_path(media)
         created = created_at or self._clock()
@@ -163,8 +168,7 @@ class RecordingSlots:
             rec = self.get(rec_id)
             if rec.status is not RecStatus.HELD:
                 raise StoreError(f"recording {rec_id!r} is not held")
-            c.execute("UPDATE recordings SET meta=? WHERE id=?",
-                      (json.dumps({**rec.meta, "approved": True}), rec_id))
+            self._update(rec_id, "meta=?", (json.dumps({**rec.meta, "approved": True}),))
             self._go_live(c, rec_id)
         return self.get(rec_id)
 
@@ -182,28 +186,18 @@ class RecordingSlots:
         rec = self.get(rec_id)
         same = "slot=? AND COALESCE(caller_id, ?)=?"
         person = (rec.slot.value, DEFAULT_ID, rec.caller_id or DEFAULT_ID)
-        cur = c.execute(
-            f"SELECT id, created_at FROM recordings WHERE {same} AND status='live'", person
+        newer = c.execute(
+            f"SELECT id FROM recordings WHERE {same} AND status IN ('live', 'superseded') "
+            "AND created_at>? ORDER BY status='live' DESC, created_at DESC, rowid DESC LIMIT 1",
+            (*person, ts_str(rec.created_at)),
         ).fetchone()
-        if cur is not None and ts_str(rec.created_at) < cur["created_at"]:
-            newer = cur
-        else:
-            newer = c.execute(
-                f"SELECT id FROM recordings WHERE {same} AND status='superseded' "
-                "AND created_at>? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                (*person, ts_str(rec.created_at)),
-            ).fetchone()
+        supersede = "UPDATE recordings SET status='superseded', superseded_at=?, superseded_by=? WHERE "
+        now = ts_str(self._clock())
         if newer is not None:
-            new, old = newer["id"], rec_id
+            c.execute(supersede + "id=?", (now, newer["id"], rec_id))
         else:
-            new, old = rec_id, cur["id"] if cur else None
-            c.execute("UPDATE recordings SET status='live' WHERE id=?", (new,))
-        if old is not None:
-            c.execute(
-                "UPDATE recordings SET status='superseded', superseded_at=?, superseded_by=? "
-                "WHERE id=?",
-                (ts_str(self._clock()), new, old),
-            )
+            c.execute(supersede + f"{same} AND status='live'", (now, rec_id, *person))
+            c.execute("UPDATE recordings SET status='live' WHERE id=?", (rec_id,))
 
     def get(self, rec_id: str) -> Recording:
         r = self._db.query_one("SELECT * FROM recordings WHERE id=?", (rec_id,))

@@ -189,7 +189,7 @@ class ReviewInfo:
     @property
     def in_review(self) -> bool:
         return (self.remaining_s > 0 and self.rec.status is RecStatus.LIVE and not self.published
-                and not self.rec.meta.get("held"))
+                and not self.rec.approved)
 
     @property
     def paused(self) -> bool:
@@ -352,13 +352,13 @@ def withhold_status(store: Store) -> dict[str, bool]:
     here and never shows as a parent's pending withhold. So is a held message
     that was never approved: the cloud has nothing to publish."""
     rows = store.db.query(
-        "SELECT r.id, o.status FROM outbox o JOIN recordings r "
+        "SELECT r.*, o.status AS sent FROM outbox o JOIN recordings r "
         "ON o.remote_key = ? || r.id || '-withhold.json' "
         "WHERE r.status = ? ORDER BY o.id",
         (CONTROL_PREFIX, RecStatus.WITHHELD.value),
     )
-    return {r["id"]: r["status"] == "done" for r in rows
-            if not store.recordings.get(r["id"]).never_approved}
+    return {r["id"]: r["sent"] == "done" for r in rows
+            if not Recording.from_row(r).never_approved}
 
 
 @dataclass(frozen=True)

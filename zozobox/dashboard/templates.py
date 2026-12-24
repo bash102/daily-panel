@@ -305,7 +305,7 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% if h.caller_messages is none %}<p class="warn">Messages unavailable.</p>
 {% else %}{% for msg in h.caller_messages %}<p>{{ msg.name }}: {% if msg.state == 'no_sound' %}{{ m.caller_state(msg) }}{% else %}{{ 'heard' if msg.rec.heard_at else 'new, not heard yet' }}{% endif %}</p>
 {% else %}<p class="muted">No messages for {{ child_name }}.</p>{% endfor %}{% endif %}
-<p>{{ Child_name }}: {% if h.child_review %}{% if h.child_review.in_review %}in review, <span data-ends="{{ h.child_review.ends_at.isoformat() }}">{{ h.child_review.remaining_s|remaining }}</span>{% if h.child_review.paused %} (paused for quiet hours){% endif %}{% elif h.child_review.published %}published{% if h.reply_name %} to {{ h.reply_name }}{% endif %}{% elif h.child_review.awaiting_publish %}{{ 'approved' if h.child_review.rec.meta.held else 'review over' }}, waiting for the cloud to publish{% else %}{{ h.child_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
+<p>{{ Child_name }}: {% if h.child_review %}{% if h.child_review.in_review %}in review, <span data-ends="{{ h.child_review.ends_at.isoformat() }}">{{ h.child_review.remaining_s|remaining }}</span>{% if h.child_review.paused %} (paused for quiet hours){% endif %}{% elif h.child_review.published %}published{% if h.reply_name %} to {{ h.reply_name }}{% endif %}{% elif h.child_review.awaiting_publish %}{{ 'approved' if h.child_review.rec.approved else 'review over' }}, waiting for the cloud to publish{% else %}{{ h.child_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
 <a class="btn" href="/recordings">Recordings</a>
 </div>
 <div class="card"><h2>Spend this month</h2>
@@ -347,7 +347,7 @@ Last good sync: {% if h.sync.last_ok_at %}{{ h.sync.last_ok_at|local }}{% else %
 
 APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Approvals</h1>
-{% if holds or some_callers %}<p>These wait for your OK: {% if some_callers %}messages from some callers{{ ', ' if holds }}{% endif %}{% for k in holds %}{{ hold_labels[k]|replace(Child_name, child_name, 1) if k == 'child' else hold_labels[k][0]|lower ~ hold_labels[k][1:] }}{{ ', ' if not loop.last }}{% endfor %}. <a href="/settings">Change in Settings</a></p>
+{% if holds or some_callers %}<p>These wait for your OK: {% if some_callers %}messages from some callers{{ ', ' if holds }}{% endif %}{% for k in holds %}{{ hold_phrases[k] }}{{ ', ' if not loop.last }}{% endfor %}. <a href="/settings">Change in Settings</a></p>
 {% elif holds is not none %}{% if items or held %}<p>New items don't wait for approval. The ones below still need your OK.</p>
 {% elif held is not none %}<p>Nothing waits for approval right now. You can change that in <a href="/settings">Settings</a>.</p>{% endif %}{% endif %}
 {% if held is none %}<p class="warn">Messages unavailable.</p>{% endif %}
@@ -429,7 +429,7 @@ RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% bloc
 {{ m.media(child.rec.media) }}
 {% if child.in_review %}<p><b>In review{% if child.paused %} (paused for quiet hours){% endif %}:</b> <span data-ends="{{ child.ends_at.isoformat() }}">{{ child.remaining_s|remaining }}</span>. {% if reply %}{{ reply }} gets it{% else %}It is published{% endif %} around {{ child.ends_at|local }} unless the cloud receives your request to withhold it first. <span class="small muted">(The review clock stops during quiet hours.)</span></p>
 {% elif child.published %}<p>Published{% if reply %} to {{ reply }}'s line{% endif %} {{ child.rec.published_at|local }}. Withholding removes it from the line once the cloud confirms.</p>
-{% elif child.rec.meta.held %}<p>You approved it, so there is no review delay. The cloud hasn't reported publishing it yet (it publishes outside quiet hours, once the box has synced). You can still withhold it.</p>
+{% elif child.rec.approved %}<p>You approved it, so there is no review delay. The cloud hasn't reported publishing it yet (it publishes outside quiet hours, once the box has synced). You can still withhold it.</p>
 {% else %}<p>The review window is over but the cloud hasn't reported publishing it yet (it publishes outside quiet hours, once the box has synced). You can still withhold it.</p>{% endif %}
 <form method="post" action="/recordings/{{ child.rec.id }}/withhold" data-confirm="Request withholding? The message may still play or publish until the cloud confirms.">""" + CSRF + r"""<button class="danger">Withhold</button></form>
 </div>{% else %}<p class="muted">No live message from {{ child_name }}.</p>{% endif %}
@@ -553,7 +553,7 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"></div>
 <div><label for="pp{{ n }}">Phone number</label><input id="pp{{ n }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
 <div class="row"><div><label for="ph{{ n }}">Their messages</label><select id="ph{{ n }}" name="caller_hold"><option value=""{{ ' selected' if hold != '1' }}>Play right away</option><option value="1"{{ ' selected' if hold == '1' }}>Wait for my OK</option></select></div>
-<div><label for="pd{{ n }}">Messages per day</label><input id="pd{{ n }}" type="number" name="caller_per_day" value="{{ per_day }}" min="1" max="20" placeholder="No limit"></div></div>
+<div><label for="pd{{ n }}">Messages per day</label><input id="pd{{ n }}" type="number" name="caller_per_day" value="{{ per_day }}" min="1" max="{{ max_per_day }}" placeholder="No limit"></div></div>
 <label class="small"><input type="radio" name="reply_contact" value="{{ n }}"{{ ' checked' if phone.reply == n|string }}> Hears {{ child_name }}'s messages</label></fieldset>
 {% endmacro %}
 {% for row in phone.rows %}{{ caller_row(loop.index, *row) }}{% endfor %}

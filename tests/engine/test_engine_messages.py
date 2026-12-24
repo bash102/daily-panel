@@ -890,8 +890,7 @@ def test_held_reply_is_saved_and_still_archived(make_box):
 
 
 def test_red_does_not_pulse_for_a_held_message(box):
-    rel = box.media("grandma/g1.wav")
-    box.store.recordings.put(Slot.ALLOWED_CALLERS, rel, duration_s=3.0, rec_id="g1", held=True)
+    box.add_caller_message("g1", held=True)
     box.refresh()
     assert box.led(Role.MESSAGES) is LedState.DIM
     box.press(Role.MESSAGES)

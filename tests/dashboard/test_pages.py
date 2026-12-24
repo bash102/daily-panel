@@ -5,6 +5,7 @@ import re
 import sys
 from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 from hashlib import sha256
 from types import SimpleNamespace
 
@@ -1739,12 +1740,13 @@ REMOVED = "from someone no longer on the list, so it doesn't play"
 NO_SOUND = "can't play: its sound file is missing"
 
 
-def _message(dash, rec_id, caller_id, stored=None, *, sound=True, **ago):
-    rel = f"recordings/allowed_callers/{rec_id}.wav"
+def _message(dash, rec_id, caller_id=None, stored=None, *, sound=True, held=False,
+             slot=Slot.ALLOWED_CALLERS, **ago):
+    rel = f"recordings/{slot.value}/{rec_id}.wav"
     if sound:
         dash.media(rel, b"RIFF")
     return dash.store.recordings.put(
-        Slot.ALLOWED_CALLERS, rel, rec_id=rec_id, caller_id=caller_id,
+        slot, rel, rec_id=rec_id, caller_id=caller_id, held=held,
         created_at=dash.clock() - timedelta(**ago), meta={"caller_name": stored})
 
 
@@ -1986,12 +1988,7 @@ def test_pages_render_with_a_held_message(dash, client, items, slot):
 WAITS = '<a class="chip warn" href="/approvals">waiting for approval</a>'
 
 
-def _held(dash, rec_id, caller_id=None, stored=None, *, slot=Slot.ALLOWED_CALLERS, **ago):
-    rel = f"recordings/{slot.value}/{rec_id}.wav"
-    dash.media(rel, b"RIFF")
-    return dash.store.recordings.put(
-        slot, rel, rec_id=rec_id, caller_id=caller_id, held=True,
-        created_at=dash.clock() - timedelta(**ago), meta={"caller_name": stored})
+_held = partial(_message, held=True)
 
 
 def test_approvals_lists_held_messages_first(dash, client, items):

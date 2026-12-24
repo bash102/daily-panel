@@ -397,7 +397,8 @@ def create_app(
             csrf=s.csrf, authed=s.auth, nav=NAV, active=ctx.pop("active", None),
             nav_pending=nav_pending, saved_name=saved_name,
             child_name=names["child"], Child_name=names["Child"],
-            hold_labels={k: v.format(**names) for k, v in HOLD_LABELS.items()}, **ctx,
+            hold_labels={k: v.format(**names) for k, v in HOLD_LABELS.items()},
+            hold_phrases={k: v.lower().format(**names) for k, v in HOLD_LABELS.items()}, **ctx,
         )
         return HTMLResponse(html, status_code=status)
 
@@ -834,7 +835,7 @@ def create_app(
             zl = [form["timezone"], *zl]
         return render(request, "settings.html", status, active="/settings", title="Settings",
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
-                      unsaved=unsaved, max_callers=MAX_CALLERS,
+                      unsaved=unsaved, max_callers=MAX_CALLERS, max_per_day=MAX_PER_DAY,
                       no_callers=not store.settings.phone_line.callers,
                       phone_number=Q.safe(lambda: Q.sync_info(store).phone_number, None, "phone number"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
