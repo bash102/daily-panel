@@ -817,7 +817,7 @@ describe("daily message limit", () => {
   });
 
   it("does not record when the count cannot be read", async () => {
-    w.deps.repo.ingestTimesSince = async () => {
+    w.deps.repo.messageTimesSince = async () => {
       throw new Error("D1 down");
     };
     const res = await send("/twilio/voice", AVA_CALL);

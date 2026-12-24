@@ -6,8 +6,9 @@ import type { BoxConfig } from "./time";
 export interface Caller {
   id: string;
   name: string;
-  number: string; // E.164
+  number: string; // E.164, or "" for someone who only uses their link
   per_day?: number | null;
+  link?: string | null; // SHA-256 of their private link's secret, in hex
 }
 
 export interface PhoneLine {
@@ -53,6 +54,11 @@ export function isHidden(from: string): boolean {
 export function findCaller(line: PhoneLine, from: string): Caller | null {
   if (isHidden(from)) return null;
   return line.callers.find((c) => isCaller(c.number, from)) ?? null;
+}
+
+/** Whose private link this is; `hash` is the SHA-256 of its secret, in hex. */
+export function findByLink(line: PhoneLine, hash: string): Caller | null {
+  return line.callers.find((c) => c.link === hash) ?? null;
 }
 
 export function replyContact(line: PhoneLine): Caller | null {

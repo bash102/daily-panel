@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { effectiveLine, findCaller, replyContact, type PhoneLine } from "../src/phoneLine";
+import { ControlError, parsePhoneLine } from "../src/control";
+import { effectiveLine, findByLink, findCaller, replyContact, type PhoneLine } from "../src/phoneLine";
 import { DEFAULT_CONFIG } from "../src/time";
 
 const JO = { id: "a_1", name: "Aunt Jo", number: "+15551234567" };
@@ -76,5 +77,38 @@ describe("replyContact", () => {
   it("is the chosen caller, or null when none is chosen", () => {
     expect(replyContact(LINE)).toEqual(BO);
     expect(replyContact({ ...LINE, reply_contact: null })).toBeNull();
+  });
+});
+
+describe("private links", () => {
+  const HASH = "0123456789abcdef".repeat(4);
+  const parse = (...callers: object[]) => parsePhoneLine({ callers, reply_contact: null }).callers;
+
+  it("keeps link as sent, and a list from before links still parses", () => {
+    expect(parse({ ...JO, link: HASH }, { ...BO, link: null })).toStrictEqual([{ ...JO, link: HASH }, { ...BO, link: null }]);
+    expect(parse(JO, BO)).toStrictEqual([JO, BO]);
+  });
+
+  it("refuses any other link, or one used twice, without quoting it", () => {
+    for (const link of ["", HASH.slice(1), HASH + "0", HASH.toUpperCase(), HASH + "\n", "g".repeat(64), 5, true, {}]) {
+      expect(() => parse({ ...JO, link }), String(link)).toThrow(new ControlError("phone_line caller 1: link must be 64 lowercase hex characters or null"));
+    }
+    expect(() => parse({ ...JO, link: HASH }, { ...BO, link: HASH })).toThrow(new ControlError("phone_line caller 2: same link as another caller"));
+    expect(parse({ ...JO, link: null }, { ...BO, link: null })).toHaveLength(2);
+  });
+
+  it("callers may have no number, and then no call is theirs", () => {
+    const callers = parse({ ...JO, number: "" }, { ...BO, number: "" });
+    expect(callers.map((c) => c.number)).toEqual(["", ""]);
+    for (const from of ["", "anonymous", "+266696687", "+15555550123"]) {
+      expect(findCaller({ callers, reply_contact: null }, from), from).toBeNull();
+    }
+  });
+
+  it("findByLink finds the caller, and nobody for an unknown link", () => {
+    const line: PhoneLine = { callers: [JO, { ...BO, link: HASH }], reply_contact: null };
+    expect(findByLink(line, HASH)?.id).toBe("b_2");
+    expect(findByLink(line, "f".repeat(64))).toBeNull();
+    expect(findByLink({ callers: [JO, { ...BO, link: null }], reply_contact: null }, HASH)).toBeNull();
   });
 });

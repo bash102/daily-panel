@@ -135,7 +135,11 @@ describe("control commands", () => {
     expect(JSON.parse(w.r2.text("control/config.json")!)).toEqual(sent);
     expect(await w.deps.repo.getConfig()).toEqual(cfg);
     const g = await call(apiRequest("GET", "/api/config"));
-    expect(await g.json()).toEqual({ ...cfg, phone_number: TEST_SETTINGS.fromNumber });
+    expect(await g.json()).toEqual({
+      ...cfg,
+      phone_number: TEST_SETTINGS.fromNumber,
+      message_page: "https://box.example.test/messages/",
+    });
   });
 
   it("config from an older box has no child_name: the child", async () => {
@@ -171,6 +175,7 @@ describe("control commands", () => {
         { callers: [caller(1, { id: "x".repeat(64), name: "🦆".repeat(30) })], reply_contact: null },
         { callers: [], reply_contact: null },
         { callers: [caller(1, { per_day: 1 }), caller(2, { per_day: 20 }), caller(3, { per_day: null })], reply_contact: null },
+        { callers: [caller(1, { number: "", link: "0a".repeat(32) }), caller(2, { number: "", link: null })], reply_contact: "c_1" },
       ]) {
         expect((await put(line)).status).toBe(200);
         expect(await served()).toEqual(line);
@@ -199,7 +204,7 @@ describe("control commands", () => {
         ["no callers", { reply_contact: null }],
         ["21 callers", { callers: callers(21), reply_contact: null }],
         ["caller not an object", { callers: ["+15551234567"], reply_contact: null }],
-        ...["5551234567", "+0551234567", "+155512", "+1234567890123456", "+1 555 123 4567", "+15551234567\n", "", null, 15551234567,
+        ...["5551234567", "+0551234567", "+155512", "+1234567890123456", "+1 555 123 4567", "+15551234567\n", null, 15551234567,
           // Twilio's stand-ins for hidden callers
           "+266696687", "+7378742833", "+2562533", "+8656696", "+86282452253"].map(
           (number): [string, unknown] => [`number ${number}`, one({ number })],

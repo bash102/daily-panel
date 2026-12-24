@@ -42,6 +42,11 @@ export async function hmacSha256(key: string, msg: string | Uint8Array): Promise
   return hmac("SHA-256", key, msg);
 }
 
+export async function sha256Hex(s: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)));
+  return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /**
  * Constant-time string comparison: both sides are hashed first, so neither
  * the content nor the length of the secret leaks through timing.

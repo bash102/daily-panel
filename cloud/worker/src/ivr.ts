@@ -31,7 +31,7 @@ const DAY_LOOKBACK_MS = 26 * 3600_000;
 const HEARD_NOTHING_GOODBYE = "I didn't hear anything. Thank you for calling. Goodbye!";
 const RECORDING_SID_RE = /^RE[0-9a-fA-F]{32}$/;
 
-function base(d: Deps): string {
+export function base(d: Deps): string {
   return d.settings.publicBaseUrl.replace(/\/+$/, "");
 }
 
@@ -111,14 +111,17 @@ export function menuTwiml(d: Deps, child: string, intro?: string, repeat = false
   return twiml(...verbs);
 }
 
-/** Whether the caller has recorded `per_day` messages since midnight in the box's time zone. */
-async function atDailyLimit(d: Deps, line: Line): Promise<boolean> {
-  const { caller, timezone } = line;
-  if (!caller?.per_day) return false;
+/** How many messages the caller has left since midnight in `timezone`, by phone and from the page. */
+export async function messagesToday(d: Deps, callerId: string, timezone: string): Promise<number> {
   const now = d.now();
   const today = localDatePath(now, timezone);
-  const times = await d.repo.ingestTimesSince(caller.id, iso(new Date(now.getTime() - DAY_LOOKBACK_MS)));
-  return times.filter((t) => localDatePath(parseIso(t)!, timezone) === today).length >= caller.per_day;
+  const times = await d.repo.messageTimesSince(callerId, iso(new Date(now.getTime() - DAY_LOOKBACK_MS)));
+  return times.filter((t) => localDatePath(parseIso(t)!, timezone) === today).length;
+}
+
+/** Whether the caller has a daily limit and has reached it. */
+async function atDailyLimit(d: Deps, { caller, timezone }: Line): Promise<boolean> {
+  return !!caller?.per_day && (await messagesToday(d, caller.id, timezone)) >= caller.per_day;
 }
 
 /**
