@@ -20,7 +20,7 @@ def world_block(settings: Settings) -> str:
     """The section for the system prompts; "" when every list is empty."""
     lists = (
         ("Caregivers", settings.caregivers),
-        ("Friends", settings.friends),
+        ("Friends (other children)", settings.friends),
         ("Comfort things",
          [f"{t.name}: {t.what}" if t.what else t.name for t in settings.comfort_things]),
         ("Places", settings.places),
@@ -47,6 +47,14 @@ def _name_forms(name: str) -> str:
         return "(?:" + "|".join(re.escape(form) for form in dict.fromkeys((c, c.upper()))) + ")"
 
     return "".join(map(char, name))
+
+
+def _friend_names(friend: str) -> list[str]:
+    """The whole name and, if it has 2 or more letters, its first word. Each word is
+    spelled like "Mckenzie", so that `_name_forms` also matches "McKenzie"."""
+    words = [w[:1].upper() + w[1:].lower() for w in _key(friend).split()]
+    whole, first = " ".join(words), words[0]
+    return [whole, first] if sum(map(str.isalpha, first)) >= 2 else [whole]
 
 
 def _name_pattern(names: list[str]) -> re.Pattern[str]:
@@ -78,22 +86,22 @@ def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
     things = {_key(t.name): t.what or SOFT_TOY for t in settings.comfort_things}
     private_things = {_key(t.name) for t in settings.comfort_things
                       if not _is_everyday_word(_key(t.name), t.what)}
-    caregivers = [_key(n) for n in settings.caregivers]
-    names = [*private_things, *caregivers, *map(_key, settings.friends)]
+    names = [*private_things, *map(_key, settings.caregivers)]
+    friends = [n for f in settings.friends for n in _friend_names(f)]
     wanted = _key(comfort_thing).casefold()
-    if not names:
+    if not names and not friends:
         return next((w for key, w in things.items() if key.casefold() == wanted), subject)
-    pattern = _name_pattern(names)
+    pattern = _name_pattern(names + friends)
 
     def replace_names(text: str, descriptions: dict[str, str]) -> str:
         def replacement(m: re.Match[str]) -> str:
             found = _key(m["name"])
             # A name typed exactly like this wins over another name's capitalized form.
             name = found if found in names else next(
-                n for n in names if re.fullmatch(_name_forms(n), found))
+                (n for n in names if re.fullmatch(_name_forms(n), found)), None)
             if name in private_things:
                 return descriptions.get(name, SOFT_TOY)
-            return (GROWN_UP if name in caregivers else CHILD) + (m["s"] or "").lower()
+            return (GROWN_UP if name else CHILD) + (m["s"] or "").lower()
 
         return pattern.sub(replacement, unicodedata.normalize("NFC", text))
 

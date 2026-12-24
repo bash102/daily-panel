@@ -254,6 +254,21 @@ def test_caregivers_are_one_name_each(store, line):
     store.settings.comfort_things = [thing("Bun, the bunny", "gray; very soft")]
 
 
+@pytest.mark.parametrize("line", [
+    "Mia, Omar", "Mia;Omar", "Mia: a friend", "Mia (3)", "Mia)", "Mia & Omar", "Mia/Omar",
+    "Mia and Omar", "Mia AND Omar", "Mia, " * 10])
+def test_friends_are_one_first_name_each(store, line):
+    with pytest.raises(SettingsError, match="^entry 2: use one first name per line$"):
+        store.settings.friends = ["Omar", line]
+    assert not store.settings.is_set("friends")
+
+
+def test_friends_are_saved_with_capitals(store):
+    s = store.settings
+    s.friends = ["mia", "Mia", "DeShawn", " mary  jane ", "\u00e9lodie", "Andy", "MIA", ""]
+    assert s.friends == ("Mia", "DeShawn", "Mary Jane", "\u00c9lodie", "Andy")
+
+
 @pytest.mark.parametrize("key, lo_hi, make", [
     ("caregivers", 30, lambda v: v),
     ("friends", 30, lambda v: v),

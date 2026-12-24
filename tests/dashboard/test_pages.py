@@ -756,7 +756,7 @@ def test_world_lists_clear_or_stay_when_absent(dash, client):
     ("caregivers", "Mama\n\n<b>Dad</b>", "Caregivers: line 3: no &lt; &gt;"),
     ("caregivers", "Priya, Omar", "Caregivers: line 1: put each name on its own line"),
     ("friends", "\n".join("abcdefghijk"), "Friends: at most 10 entries"),
-    ("friends", "Mia, Omar", "Friends: line 1: put each name on its own line"),
+    ("friends", "Mia, Omar", "Friends: line 1: use one first name per line"),
     ("comfort_things", "Bunny\n\n\n: a gray rabbit", "Comfort things: line 4 name:"),
     ("comfort_things", "\nBunny\n<i>: soft", "Comfort things: line 3 name:"),
     ("places", "</textarea><script>x</script>", "Places: line 1:"),

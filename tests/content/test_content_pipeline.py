@@ -1106,7 +1106,7 @@ def test_coloring_draws_a_comfort_thing_by_its_description(store, clients, clock
 
 
 def test_no_private_name_reaches_the_image_model(store, clients, clock, media, world):
-    subject = "Nana Jo and Papi with Bunny and Lovey"
+    subject = "Nana Jo, Papi and Mia with Bunny and Lovey"
     clients.claude = FakeClaude(responder({
         "coloring_theme": [coloring(subject, comfort_thing="")] * 2,
         "coloring page theme_review": [FAIL],

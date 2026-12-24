@@ -57,7 +57,8 @@ def test_world_block_lists_every_entry(settings):
 
 
 @pytest.mark.parametrize("name, heading", [
-    ("caregivers", "Caregivers:"), ("friends", "Friends:"), ("comfort_things", "Comfort things:"), ("places", "Places:"),
+    ("caregivers", "Caregivers:"), ("friends", "Friends (other children):"),
+    ("comfort_things", "Comfort things:"), ("places", "Places:"),
 ])
 def test_a_missing_list_has_no_heading(settings, name, heading):
     assert heading in world_block(settings).splitlines()
@@ -65,6 +66,13 @@ def test_a_missing_list_has_no_heading(settings, name, heading):
     block = world_block(settings)
     assert heading not in block
     assert block.count(":\n") == 3
+
+
+def test_friends_are_not_mentioned_without_any(settings):
+    settings.friends = []
+    world = world_block(settings)
+    assert world and "friend" not in world.lower()
+    assert "friend" not in P.story_prompt([], "sharing", "Ada", world).lower()
 
 
 def test_rules_with_a_world(settings):
@@ -87,8 +95,8 @@ def test_rules_with_a_world(settings):
 def test_story_and_coloring_prompts_with_a_world(settings):
     world = world_block(settings)
     assert (
-        "You may include one caregiver, one friend (another child), one comfort thing or one place "
-        "from Ada's world when it fits naturally. Most stories use one or none; never all of them."
+        "You may include one person, one comfort thing or one place from Ada's world when it fits "
+        "naturally. Most stories use one or none; never all of them."
     ) in P.story_prompt([], "sharing", "Ada", world)
     assert (
         "Now and then the subject can be one of Ada's comfort things or places. If it is a "
@@ -158,13 +166,35 @@ def test_longer_names_win_across_both_lists(store):
     assert image_subject("Nana Bear and Bear Junior", "", s) == "a friendly grown-up and a cub"
 
 
-def test_friends_are_drawn_as_children(store):
+@pytest.mark.parametrize("friend, subject, expected", [
+    ("Mia", "Mia and MIA\u2019s kite", "a friendly child and a friendly child\u2019s kite"),
+    ("Mia Johnson", "Mia flying a kite", "a friendly child flying a kite"),
+    ("Mia Johnson", "Mia Johnson flying a kite", "a friendly child flying a kite"),
+    ("MIA", "Mia with a red balloon", "a friendly child with a red balloon"),
+    ("McKenzie", "McKenzie, Mckenzie, MCKENZIE",
+     "a friendly child, a friendly child, a friendly child"),
+    ("rose", "a rose in a vase", "a rose in a vase"),
+    ("rose", "Rose on a swing", "a friendly child on a swing"),
+    ("J. Lee", "J. Lee and the letter J.", "a friendly child and the letter J."),
+])
+def test_friends_are_drawn_as_children(store, friend, subject, expected):
+    store.settings.friends = [friend]
+    assert image_subject(subject, "", store.settings) == expected
+
+
+@pytest.mark.parametrize("subject, expected", [
+    ("Nana on a swing", "a friendly grown-up on a swing"),
+    ("Nana Rose on a swing", "a friendly child on a swing"),
+    ("Sam on a swing", "a friendly grown-up on a swing"),
+    ("Bear on a swing", "a brown cub on a swing"),
+])
+@pytest.mark.parametrize("typed", [str, str.lower])
+def test_friends_come_last_when_a_name_is_on_several_lists(store, typed, subject, expected):
     s = store.settings
-    s.caregivers, s.friends = ["Nana", "Sam"], ["Mia", "Nana Rose", "Sam"]
-    assert image_subject("Nana and MIA\u2019s kite", "", s) == (
-        "a friendly grown-up and a friendly child\u2019s kite")
-    assert image_subject("Nana Rose on a swing", "", s) == "a friendly child on a swing"
-    assert image_subject("Sam", "", s) == "a friendly grown-up"
+    s.caregivers = [typed("Nana"), typed("Sam")]
+    s.comfort_things = [ComfortThing(typed("Bear"), "a brown cub")]
+    s.friends = ["Nana Rose", "Sam", "Bear"]
+    assert image_subject(subject, "", s) == expected
 
 
 def test_replacement_text_is_not_a_template(store):

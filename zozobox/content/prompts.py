@@ -151,9 +151,8 @@ VALUES = ("kindness", "sharing", "trying again", "gratitude", "helping", "patien
 def story_prompt(recent: list[str], value: str, child: str, world: str = "") -> str:
     avoid = "\n".join(f"- {t}" for t in recent) or "- (none yet)"
     from_world = (
-        "- You may include one caregiver, one friend (another child), one comfort thing or one "
-        f"place from {child}'s world when it fits naturally. Most stories use one or "
-        "none; never all of them.\n"
+        f"- You may include one person, one comfort thing or one place from {child}'s world "
+        "when it fits naturally. Most stories use one or none; never all of them.\n"
     ) if world else ""
     return f"""\
 Write today's bedtime-length story (about 60 seconds read aloud: 130 to 160 words in total).
