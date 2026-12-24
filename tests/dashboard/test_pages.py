@@ -1849,3 +1849,5 @@ def test_contact_card(dash, client):
         "TEL;TYPE=VOICE:+15555550123", "END:VCARD", ""]
     page = client.get("/").text
     assert 'href="/contact.vcf"' in page and f'data-card="{escape(r.text)}"' in page
+    # The browser would save the login page as contact.vcf once the session has ended.
+    assert 'download="contact.vcf"' not in page
