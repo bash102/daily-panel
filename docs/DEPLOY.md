@@ -55,6 +55,42 @@ Before you start:
 - **Clock:** `timedatectl` should show `System clock synchronized: yes`. The Pi 3 has no RTC. Plain Debian has no `fake-hwclock`; `systemd-timesyncd` saves the time in `/var/lib/systemd/timesync/clock` and restores it at boot, so after a power cut the clock starts at the last saved time until NTP syncs (Raspberry Pi OS also has `fake-hwclock`). Make sure an NTP client runs (`systemd-timesyncd` or `chrony`): the supervisor holds the nightly run, its catch-up and the bootstrap until the clock is synchronized.
 - **Ports:** the box uses `127.0.0.1:8791` and serves the dashboard on tailnet port `8792`. On the pi-ops Pi, `8000`/`8443` (dsdigest) and `8787`/`8788` (emporia-data) are already taken; `443` is the public Funnel for `/hooks` and is never used for apps.
 
+### Wi-Fi
+
+`raspberryfly` has two Wi-Fi radios: a TP-Link Archer T3U USB adapter (preferred; the kernel's own `rtw88_8822bu` driver, nothing to install) and the Pi's built-in one as a backup. pi-ops sets up neither, so after a rebuild do this by hand:
+
+1. Find each radio's address. The USB adapter is the one that `nmcli device` lists only while it is plugged in.
+
+   ```bash
+   nmcli -g GENERAL.HWADDR device show wlan0
+   nmcli -g GENERAL.HWADDR device show wlan1
+   ```
+
+2. Add two profiles per network, one for each radio. Tie them to the radio's address, because `wlan0` and `wlan1` can swap. Give the USB adapter's profile route metric `100` and the built-in radio's `600`, so traffic uses the USB adapter while both are connected.
+
+   ```bash
+   sudo nmcli con add type wifi ifname '*' con-name home-usb ssid '<network>' \
+     802-11-wireless.mac-address <USB address> 802-11-wireless.powersave 2 \
+     wifi-sec.key-mgmt wpa-psk ipv4.route-metric 100 connection.autoconnect-priority 30
+   sudo nmcli con add type wifi ifname '*' con-name home-builtin ssid '<network>' \
+     802-11-wireless.mac-address <built-in address> 802-11-wireless.powersave 2 \
+     wifi-sec.key-mgmt wpa-psk ipv4.route-metric 600 connection.autoconnect-priority 30
+   ```
+
+   `powersave 2` turns Wi-Fi power saving off. A network with a higher priority is preferred; the other saved networks on this Pi use `20` and `10`.
+
+3. Enter each profile's password with `sudo nmtui` ("Edit a connection"), which keeps it out of the shell history.
+
+4. Install the watchdog. NetworkManager can give up on a network after a few failed tries; every minute, this reconnects any radio that is not connected.
+
+   ```bash
+   sudo install -m 755 deploy/wifi/wifi-watchdog /usr/local/sbin/
+   sudo install -m 644 deploy/wifi/wifi-watchdog.service deploy/wifi/wifi-watchdog.timer /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now wifi-watchdog.timer
+   ```
+
+   Its log: `journalctl -u wifi-watchdog`.
+
 ## 2. Deploy key and ssh alias
 
 As in pi-ops' "Add an app", step 2. On the Pi, as the service user:
