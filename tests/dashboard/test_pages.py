@@ -2271,3 +2271,26 @@ def test_approving_an_already_replaced_message_says_so(dash, client):
     assert r.headers["location"] == "/approvals?msg=replaced_message"
     t = client.get(r.headers["location"]).text
     assert "Approved, but a newer message has already replaced it." in t
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_approval_colors_are_readable(theme):
+    """WCAG AA: Approve, the "waiting for approval" link and the placeholders."""
+    themes = re.findall(r":root\{(.*?)\}", CSS, re.S)
+    colors = dict(re.findall(r"--(\w+):(#\w+)", themes[theme == "dark"]))
+
+    def luminance(color):
+        digits = color.lstrip("#")
+        digits = digits if len(digits) == 6 else "".join(2 * d for d in digits)
+        channels = [int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), linear, strict=True))
+
+    def value(selector):
+        color = re.search(re.escape(selector) + r"\{[^}]*?(?<![-\w])color:([^;}]+)", CSS)[1]
+        return colors[color[6:-1]] if color.startswith("var(") else color
+
+    for selector, background in (("button.primary", "accent"), (".warn", "bg"),
+                                 (".warn", "card"), ("::placeholder", "card")):
+        dark, light = sorted((luminance(value(selector)), luminance(colors[background])))
+        assert (light + 0.05) / (dark + 0.05) >= 4.5, (selector, background)

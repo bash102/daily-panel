@@ -8,7 +8,7 @@ from hashlib import sha256
 
 CSS = r"""
 :root{--bg:#fbfaf7;--fg:#222;--muted:#6b6b6b;--card:#fff;--line:#e4e1da;--accent:#2f6fdf;
---ok:#1e8a4c;--warn:#b26a00;--bad:#c0392b;--chip:#f0eee8}
+--ok:#1e8a4c;--warn:#a46200;--bad:#c0392b;--chip:#f0eee8}
 @media (prefers-color-scheme:dark){:root{--bg:#16171a;--fg:#e8e6e1;--muted:#a0a0a0;
 --card:#202226;--line:#34363b;--accent:#7aa7ff;--ok:#4cc28a;--warn:#e0a040;--bad:#ff7a6b;
 --chip:#2a2c31}}
@@ -44,12 +44,13 @@ th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertic
 [hidden]{display:none!important}
 button,.btn{font:inherit;border:1px solid var(--line);background:var(--chip);color:var(--fg);
 border-radius:8px;padding:6px 12px;cursor:pointer;text-decoration:none;display:inline-block}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--card)}
 button.danger{background:transparent;border-color:var(--bad);color:var(--bad)}
 form.inline{display:inline}
 label{display:block;margin:8px 0 2px;font-weight:600}
 input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;
 background:var(--card);color:var(--fg);width:100%;max-width:360px}
+::placeholder{color:var(--muted);opacity:1}
 input[type=checkbox],input[type=radio]{width:auto}
 fieldset{border:0;border-top:1px solid var(--line);margin:0 0 8px;padding:8px 0 0;min-width:0}
 legend{padding:0 8px 0 0;font-weight:600}
