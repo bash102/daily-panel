@@ -18,6 +18,7 @@ const TEXT = {
     review: "Listen to your message, then press Send.",
     sending: "Sending. Please keep this page open.",
     sent: (child) => `Sent! It's on its way to ${child}'s box. If you send another one, it replaces this one.`,
+    sentLast: (child) => `Sent! It's on its way to ${child}'s box. That was your last message for today. Please come back tomorrow!`,
     refused: "This link isn't working. If you just got it, wait a few minutes and press Try again. Otherwise, ask for a new one.",
     dead: "This link doesn't work any more. Please ask for a new one.",
     limit: "You've already sent your messages for today. Please come back tomorrow!",
@@ -47,6 +48,7 @@ const TEXT = {
     review: "Ascolta il tuo messaggio, poi premi Invia.",
     sending: "Invio in corso. Tieni aperta questa pagina.",
     sent: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Se ne mandi un altro, sostituisce questo.`,
+    sentLast: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Per oggi hai già inviato i tuoi messaggi. Torna domani!`,
     refused: "Questo link non funziona. Se l'hai appena ricevuto, aspetta qualche minuto e premi Riprova. Altrimenti, chiedine uno nuovo.",
     dead: "Questo link non funziona più. Chiedine uno nuovo.",
     limit: "Per oggi hai già inviato i tuoi messaggi. Torna domani!",
@@ -309,7 +311,10 @@ async function send() {
     keep(null);
     show("sent");
     const now = await askMe();
-    if (me && now.content) me.can_send = now.content.can_send;
+    if (me && now.content) {
+      me.can_send = now.content.can_send;
+      if (!me.can_send) show("sentLast");
+    }
   } else if (error === "limit") {
     if (me) me.can_send = false;
     show("limit");

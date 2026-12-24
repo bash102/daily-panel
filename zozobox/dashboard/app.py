@@ -1187,10 +1187,11 @@ def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
     """Give each caller the id and link of the saved person they are; the others
     keep their new id and have no link. The rules go in order, each for all rows,
     and a saved person is given out once. With a number, changing both the name
-    and the number means someone else typed over the row. Without one, a new name
-    is a rename and keeps the link, unless it is the name of another saved caller
-    without a number whose own row was cleared or renamed in the same save: then
-    the row is that caller."""
+    and the number means someone else typed over the row, and a saved caller's
+    number in any other row is that caller. Without one, a new name is a rename
+    and keeps the link, unless it is the name of another saved caller without a
+    number whose own row was cleared or renamed in the same save: then the row
+    is that caller."""
     unused = {c.id: c for c in saved.callers}
     ids = set(unused)
     out = list(callers)

@@ -257,7 +257,7 @@ Weather, letter words and the fixed phrases never use the lists.
 
 **Settings → Phone line** decides who can leave messages and who hears the child's.
 
-- **Only listed numbers can call.** Up to 20 callers, each with a name and a number. Someone who only uses a private link needs no number, and can't call. A number without a country code is read as a US one. Everyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." Nothing is recorded. **Recent unknown callers** on the same page shows who was turned away, for the last 90 days and at most 20 numbers.
+- **Only listed numbers can call.** Up to 20 callers, each with a name and a number. Someone who only uses a private link needs no number, and can't call. Settings warns about a caller who has neither a number nor a link. A number without a country code is read as a US one. Everyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." Nothing is recorded. **Recent unknown callers** on the same page shows who was turned away, for the last 90 days and at most 20 numbers.
 - **While the list is empty**, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La, and she hears the child's messages. The first list you save replaces that, so include her. Emptying the list brings it back.
 - **One message is kept per caller.** A new one replaces only that caller's older one. The archive keeps them all.
 - **Their messages** can **Wait for my OK**: they play on the box only after you approve them in **Approvals**.
@@ -598,14 +598,14 @@ Daily limits work only after this. If the box gets the new version first, then w
 
 Update the worker **before** the box gets this version, that is, before it is merged to the branch the box deploys. The old worker has no message page, and it refuses a caller list that has a caller without a number, together with every other setting sent with it. The old box works with the new worker. There is no migration.
 
-From `cloud/worker` on the computer you deploy from, on this version:
+From `cloud/worker` on the computer you deploy from, with the branch that is about to be merged checked out:
 
 ```bash
 npm ci
 npm run deploy
 ```
 
-Then merge. The box updates within about ten minutes, and after its next sync **Settings → Private links** offers **Create link**. Until the worker is updated, that section says that private links need an updated phone line.
+Open `<PUBLIC_BASE_URL>/messages/` in a browser. It says "This link doesn't work any more. Please ask for a new one.", because the address has no link's code. If it says "not found", the page isn't deployed. Then merge. The box updates within about ten minutes, and after its next sync **Settings → Private links** offers **Create link**. Until the worker is updated, that section says that private links need an updated phone line.
 
 ### Going back from private links
 

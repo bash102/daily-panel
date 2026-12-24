@@ -1719,7 +1719,7 @@ def test_phone_line_card_explains_itself(dash, client):
     assert ('Someone who only uses a <a href="#private-links">private link</a> doesn\'t need a '
             "phone number.") in t
     assert ("Clearing only the number keeps the person and their link. To replace someone, turn "
-            "off their link first. Then clear their row and add the new person in a new row. If you "
+            "off their link first. Then clear their row, save, and add the new person in a new row. If you "
             "only type a new name over the old one, the old link keeps working.") in t
     assert "Messages left with a private link go to the Cloudflare account, not to Twilio." in t
     assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
