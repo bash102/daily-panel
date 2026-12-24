@@ -559,7 +559,7 @@ class Pipeline:
         value = self.rng.choice(values)
 
         def attempt(n: int) -> None:
-            world = world_block(self._saved_world())
+            world = world_block(self._saved_world(), friends=True)
             data = self._claude("story", P.generation_system(self.child, world),
                                 P.story_prompt(recent, value, self.child, world),
                                 P.STORY_SCHEMA, effort=self.config.gen_effort)

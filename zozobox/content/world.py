@@ -13,14 +13,14 @@ from ..store.settings import Settings
 
 SOFT_TOY = "a soft toy"
 GROWN_UP = "a friendly grown-up"
-CHILD = "a friendly child"
 
 
-def world_block(settings: Settings) -> str:
-    """The section for the system prompts; "" when every list is empty."""
+def world_block(settings: Settings, *, friends: bool = False) -> str:
+    """The section for the system prompts; "" when every list is empty. `friends`
+    adds the child's friends: only for text that is never used for a drawing."""
     lists = (
         ("Caregivers", settings.caregivers),
-        ("Friends (other children)", settings.friends),
+        ("Friends (other children)", settings.friends if friends else ()),
         ("Comfort things",
          [f"{t.name}: {t.what}" if t.what else t.name for t in settings.comfort_things]),
         ("Places", settings.places),
@@ -49,14 +49,6 @@ def _name_forms(name: str) -> str:
     return "".join(map(char, name))
 
 
-def _friend_names(friend: str) -> list[str]:
-    """The whole name and, if it has 2 or more letters, its first word. Each word is
-    spelled like "Mckenzie", so that `_name_forms` also matches "McKenzie"."""
-    words = [w.capitalize() for w in _key(friend).split()]
-    whole, first = " ".join(words), words[0]
-    return [whole, first] if sum(map(str.isalpha, first)) >= 2 else [whole]
-
-
 def _name_pattern(names: list[str]) -> re.Pattern[str]:
     """Any form of `names` (keys) as a whole word, with an article or possessive
     before it and a possessive 's after it."""
@@ -77,9 +69,8 @@ def _is_everyday_word(name: str, what: str) -> bool:
 
 
 def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
-    """`subject` with no saved caregiver, friend or comfort-thing name (see `_name_forms`
-    and `_friend_names`) in it, apart from comfort things named with an everyday word
-    (see `_is_everyday_word`).
+    """`subject` with no saved caregiver, friend or comfort-thing name (see `_name_forms`) in it,
+    apart from comfort things named with an everyday word (see `_is_everyday_word`).
 
     If `comfort_thing` is a saved one, its description replaces the whole subject.
     The result can be empty if a saved name is itself general wording ("soft toy").
@@ -87,22 +78,21 @@ def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
     things = {_key(t.name): t.what or SOFT_TOY for t in settings.comfort_things}
     private_things = {_key(t.name) for t in settings.comfort_things
                       if not _is_everyday_word(_key(t.name), t.what)}
-    names = [*private_things, *map(_key, settings.caregivers)]
-    friends = [n for f in settings.friends for n in _friend_names(f)]
+    names = [*private_things, *map(_key, (*settings.caregivers, *settings.friends))]
     wanted = _key(comfort_thing).casefold()
-    if not names and not friends:
+    if not names:
         return next((w for key, w in things.items() if key.casefold() == wanted), subject)
-    pattern = _name_pattern(names + friends)
+    pattern = _name_pattern(names)
 
     def replace_names(text: str, descriptions: dict[str, str]) -> str:
         def replacement(m: re.Match[str]) -> str:
             found = _key(m["name"])
             # A name typed exactly like this wins over another name's capitalized form.
             name = found if found in names else next(
-                (n for n in names if re.fullmatch(_name_forms(n), found)), None)
+                n for n in names if re.fullmatch(_name_forms(n), found))
             if name in private_things:
                 return descriptions.get(name, SOFT_TOY)
-            return (GROWN_UP if name else CHILD) + (m["s"] or "").lower()
+            return GROWN_UP + (m["s"] or "").lower()
 
         return pattern.sub(replacement, unicodedata.normalize("NFC", text))
 

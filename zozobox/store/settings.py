@@ -35,8 +35,7 @@ MAX_CAREGIVERS = 6
 MAX_FRIENDS = 10
 MAX_COMFORT_THINGS = 6
 MAX_PLACES = 8
-CAREGIVER_MAX = 30
-FRIEND_MAX = 30
+PERSON_MAX = 30
 COMFORT_NAME_MAX = 30
 COMFORT_WHAT_MAX = 60
 PLACE_MAX = 40
@@ -212,18 +211,11 @@ def _parse_list(limit: int, entry: Callable[[Any, str], Any], key: Callable[[Any
     return parse
 
 
-def _parse_caregiver(v: Any, name: str) -> str | None:
+def _parse_person(v: Any, name: str) -> str | None:
     # Two names saved as one would not be recognized in a drawing request (content/world.py).
     if isinstance(v, str) and ("," in v or ";" in v):
         raise SettingsError(f"{name}: put each name on its own line")
-    return _parse_phrase(v, name, 0, CAREGIVER_MAX) or None
-
-
-def _parse_friend(v: Any, name: str) -> str | None:
-    if isinstance(v, str) and re.search(r"[,;:()&/]|(?<!\S)and(?!\S)", v, re.IGNORECASE):
-        raise SettingsError(f"{name}: use one first name per line")
-    words = _parse_phrase(v, name, 0, FRIEND_MAX).split(" ")
-    return " ".join(w[:1].upper() + w[1:] for w in words) or None
+    return _parse_phrase(v, name, 0, PERSON_MAX) or None
 
 
 def _parse_place(v: Any, name: str) -> str | None:
@@ -297,9 +289,9 @@ SPECS: dict[str, _Spec] = {
     ),
     "child_name": _Spec(DEFAULT_CHILD_NAME, _parse_child_name, _ident),
     "caregivers": _Spec(
-        (), _parse_list(MAX_CAREGIVERS, _parse_caregiver, _ident), list, private=True
+        (), _parse_list(MAX_CAREGIVERS, _parse_person, _ident), list, private=True
     ),
-    "friends": _Spec((), _parse_list(MAX_FRIENDS, _parse_friend, _ident), list, private=True),
+    "friends": _Spec((), _parse_list(MAX_FRIENDS, _parse_person, _ident), list, private=True),
     "comfort_things": _Spec(
         (),
         _parse_list(MAX_COMFORT_THINGS, _parse_comfort_thing, lambda t: t.name),

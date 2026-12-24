@@ -2,7 +2,8 @@
 
 Privacy: prompts name the child's first name (settings.child_name) and the age
 range 2-3. No surname, no location, no recordings. `world` (world.world_block) adds
-the caregivers, friends, comfort things and places parents entered; "" changes nothing.
+the caregivers, comfort things, places and, for stories, friends parents entered; ""
+changes nothing.
 The one exception is places_prompt: it has the town's name and nothing else.
 """
 
