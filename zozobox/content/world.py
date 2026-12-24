@@ -52,7 +52,7 @@ def _name_forms(name: str) -> str:
 def _friend_names(friend: str) -> list[str]:
     """The whole name and, if it has 2 or more letters, its first word. Each word is
     spelled like "Mckenzie", so that `_name_forms` also matches "McKenzie"."""
-    words = [w[:1].upper() + w[1:].lower() for w in _key(friend).split()]
+    words = [w.capitalize() for w in _key(friend).split()]
     whole, first = " ".join(words), words[0]
     return [whole, first] if sum(map(str.isalpha, first)) >= 2 else [whole]
 
@@ -77,8 +77,9 @@ def _is_everyday_word(name: str, what: str) -> bool:
 
 
 def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
-    """`subject` with no saved caregiver, friend or comfort-thing name (see `_name_forms`) in it,
-    apart from comfort things named with an everyday word (see `_is_everyday_word`).
+    """`subject` with no saved caregiver, friend or comfort-thing name (see `_name_forms`
+    and `_friend_names`) in it, apart from comfort things named with an everyday word
+    (see `_is_everyday_word`).
 
     If `comfort_thing` is a saved one, its description replaces the whole subject.
     The result can be empty if a saved name is itself general wording ("soft toy").
