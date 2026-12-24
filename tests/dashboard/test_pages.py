@@ -3,7 +3,9 @@ import io
 import logging
 import re
 import sys
+from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 from hashlib import sha256
 from types import SimpleNamespace
 
@@ -14,11 +16,12 @@ from markupsafe import escape
 
 from zozobox.content import ClaudeError
 from zozobox.dashboard import create_app
-from zozobox.dashboard.queries import withhold_status
+from zozobox.dashboard.queries import describe_messages, withhold_status
 from zozobox.dashboard.templates import CSS, JS
 from zozobox.phone_line import Caller, PhoneLine
 from zozobox.store import PRINT_ROTATION, RECORD_MESSAGE, Kind, RecStatus, RequestStatus, Slot
-from zozobox.store.settings import ComfortThing
+from zozobox.store.settings import HOLD_KINDS, ComfortThing
+from zozobox.sync.client import child_withhold_key
 
 
 @pytest.fixture
@@ -66,7 +69,7 @@ def test_home_previews_approved_story_and_coloring(dash, client, items):
         s.content.approve(items[k].id)
     s.write_media(items["coloring"].media["art"], png_bytes((400, 400)))
     rows = today_rows(client)
-    assert "Once upon a time Buddy shared." in rows["story"] and "heard today" in rows["story"]
+    assert "Once upon a time a bear shared." in rows["story"] and "heard today" in rows["story"]
     assert items["story"].media["chunk_0"] in rows["story"]
     assert "A happy whale" in rows["coloring"] and "not printed yet" in rows["coloring"]
     for k in ("story", "letter", "weather", "coloring"):
@@ -201,7 +204,7 @@ def test_phone_card_prints_the_name_and_number(dash, client, items, monkeypatch)
     assert 'action="/phone-card"' not in client.get("/").text
     assert "not_found" in client.post("/phone-card").headers["location"]
     set_phone_number(dash, "+15555550123")
-    dash.store.settings.child_name = "Buddy"
+    dash.store.settings.child_name = "Ada"
     assert 'action="/phone-card"' in client.get("/").text
     drawn = []
     real = printer.render_phone_card
@@ -209,7 +212,7 @@ def test_phone_card_prints_the_name_and_number(dash, client, items, monkeypatch)
     before = dash.store.daily.snapshot(), len(dash.store.events.query("print"))
     r = client.post("/phone-card")
     assert r.status_code == 303 and "msg=reprinted" in r.headers["location"]
-    assert drawn == [("Buddy", "(555) 555-0123")] and dash.printer.count == 1
+    assert drawn == [("Ada", "(555) 555-0123")] and dash.printer.count == 1
     assert (dash.store.daily.snapshot(), len(dash.store.events.query("print"))) == before
 
 
@@ -258,8 +261,8 @@ def test_empty_store_pages_render(client):
 
 def test_approvals_page_lists_pending(client, items):
     t = client.get("/approvals").text
-    assert "Buddy and the Kind Cloud" in t
-    assert "Once upon a time Buddy shared." in t
+    assert "The Kind Cloud" in t
+    assert "Once upon a time a bear shared." in t
     assert '<audio controls' in t and items["story"].media["chunk_0"] in t
     assert '<img class="preview"' in t
     assert f"/approvals/{items['story'].id}/approve" in t
@@ -274,7 +277,7 @@ def test_approve_and_reject(dash, client, items):
     assert r.status_code == 303
     assert dash.store.content.get(items["coloring"].id).approval.value == "rejected"
     t = client.get("/approvals").text
-    assert "Buddy and the Kind Cloud" not in t and "A happy whale" not in t
+    assert "The Kind Cloud" not in t and "A happy whale" not in t
     types = [e.type for e in dash.store.events.query(["dashboard_approve", "dashboard_reject"])]
     assert types == ["dashboard_approve", "dashboard_reject"]
 
@@ -353,9 +356,9 @@ def test_archive_tabs(client, items, kind):
 
 def test_archive_content_by_day(client, items):
     t = client.get("/archive?kind=story&day=2026-03-10").text
-    assert "Buddy and the Kind Cloud" in t
+    assert "The Kind Cloud" in t
     t = client.get("/archive?kind=story&day=2026-03-01").text
-    assert "Buddy and the Kind Cloud" not in t and "Nothing here" in t
+    assert "The Kind Cloud" not in t and "Nothing here" in t
     assert client.get("/archive?kind=story&day=garbage").status_code == 200
     assert client.get("/archive?kind=bogus").status_code == 200
 
@@ -447,7 +450,7 @@ def test_withhold_child_enqueues_control_record(dash, client, items):
     assert dash.store.events.query("dashboard_withhold")[0].payload == {
         "rec_id": rid, "slot": "child_user"}
     t = client.get("/recordings").text
-    assert "No live message from Buddy" in t and "withheld" in t
+    assert "No live message from your child" in t and "withheld" in t
 
 
 def test_withhold_after_review_window_still_sends_control(dash, client, items):
@@ -613,8 +616,7 @@ def _form(**over):
     f = {"quiet_start": "19:30", "quiet_end": "07:00", "timezone": "America/Chicago",
          "day_start": "06:30", "location_name": "Home", "location_lat": "41.88",
          "location_lon": "-87.63", "rec_cap_s": "45", "volume": "0.5", "spend_cap_usd": "25",
-         "review_delay_min": "90", "approval_required_until": "2026-04-01",
-         "child_name": "Ada"}
+         "review_delay_min": "90", "child_name": "Ada"}
     f.update(over)
     return f
 
@@ -633,7 +635,6 @@ def test_settings_save(dash, client):
     assert s.location.name == "Home" and s.location.lat == pytest.approx(41.88)
     assert s.rec_cap_s == 45 and s.volume == 0.5 and s.spend_cap_usd == 25
     assert s.review_delay_s == 5400 and s.child_name == "Ada"
-    assert s.approval_required_until.isoformat() == "2026-04-01"
     ev = dash.store.events.query("settings_changed")[-1]
     assert "rec_cap_s" in ev.payload["keys"]
 
@@ -654,13 +655,53 @@ def test_weather_units_switch_the_card(dash, client, items):
     assert client.get(url).content == celsius.content
 
 
-def test_settings_clear_location_and_approval(dash, client):
+def test_settings_clear_location(dash, client):
     client.post("/settings", _form())
-    r = client.post("/settings", _form(location_name="", location_lat="", location_lon="",
-                                       approval_required_until=""))
+    r = client.post("/settings", _form(location_name="", location_lat="", location_lon=""))
     assert r.status_code == 303
     assert dash.store.settings.location is None
-    assert dash.store.settings.approval_required_until is None
+
+
+def _ticked(page):
+    return re.findall(r'name="hold_(\w+)" value="1" checked', page)
+
+
+def test_settings_shows_parental_controls(dash, client):
+    dash.store.settings.child_name = "Ada"
+    t = client.get("/settings").text
+    assert "Parental controls" in t and "Wait for my OK" in t
+    assert 'name="holds_shown"' in t
+    assert ("A switch affects what arrives after you save. Anything already waiting "
+            "stays on Approvals.") in t
+    for kind, label in zip(HOLD_KINDS, (
+            "Ada&#39;s outgoing messages", "Stories", "Letter cards",
+            "Coloring pages", "Weather cards", "Spoken phrases and names",
+            "Soundboard clips made by the computer voice"), strict=True):
+        assert re.search(rf'name="hold_{kind}"[^>]*> {label}</label>', t), kind
+    assert _ticked(t) == ["story", "letter", "coloring", "phrase", "soundboard"]
+    assert "hold_callers" not in t
+    assert "Review delay for Ada's outgoing messages (minutes)" in t
+    helper = ('Messages from callers: choose for each person under '
+              '<a href="#phone-line">Phone line</a>.')
+    assert t.index('name="hold_soundboard"') < t.index(helper) < t.index('name="review_delay_min"')
+    assert re.search(r'<form [^>]*action="/settings/phone-line"[^>]* id="phone-line"', t)
+
+
+def test_settings_save_holds(dash, client):
+    client.post("/settings", _form(holds_shown="1", hold_callers="1", hold_weather="1"))
+    assert dash.store.settings.holds == ("weather",)
+    assert "holds" in dash.store.events.query("settings_changed")[-1].payload["keys"]
+    client.post("/settings", _form())
+    assert dash.store.settings.holds == ("weather",)
+    client.post("/settings", _form(holds_shown="1"))
+    assert dash.store.settings.holds == ()
+
+
+def test_refused_settings_keep_the_switches_as_typed(dash, client):
+    r = client.post("/settings", _form(rec_cap_s="0", holds_shown="1", hold_child="1"))
+    assert r.status_code == 400 and _ticked(r.text) == ["child"]
+    r = client.post("/settings", _form(rec_cap_s="0"))
+    assert _ticked(r.text) == ["story", "letter", "coloring", "phrase", "soundboard"]
 
 
 @pytest.mark.parametrize("over,needle", [
@@ -678,8 +719,6 @@ def test_settings_clear_location_and_approval(dash, client):
     ({"location_lat": ""}, "Latitude"),
     ({"location_name": ""}, "Weather location"),
     ({"review_delay_min": "-5"}, "Review delay"),
-    ({"approval_required_until": "soon"}, "Approval required until"),
-    ({"child_name": " "}, "Child&#39;s name"),
     ({"child_name": "x" * 31}, "Child&#39;s name"),
 ])
 def test_settings_validation_rejects(dash, client, over, needle):
@@ -992,9 +1031,6 @@ def test_flash_codes_are_not_reflected(client):
     assert "<b>hi</b>" not in t and "&lt;b&gt;" not in t
 
 
-# -- regression: purge of Buddy's message must reach the cloud ---------------------------
-
-
 def _ctl_keys(dash):
     return [i.remote_key for i in dash.store.outbox.pending() if i.remote_key.startswith("control/")]
 
@@ -1173,18 +1209,29 @@ def test_withhold_confirmation_tracks_delivery(dash, client, items):
     assert "Cloud confirmation unavailable" in client.get("/recordings").text
 
 
-def test_extend_review_only_moves_deadline_forward(dash, client):
-    settings = dash.store.settings
-    today = dash.store.box_day()
-    settings.approval_required_until = today
-    assert "Manual review is off" in client.get("/approvals").text
-    assert client.post("/approvals/extend", token="bad").status_code == 403
-    assert settings.approval_required_until == today
-    assert client.post("/approvals/extend", page="/approvals").status_code == 303
-    assert settings.approval_required_until == today + timedelta(days=30)
-    settings.approval_required_until = today + timedelta(days=90)
-    client.post("/approvals/extend")
-    assert settings.approval_required_until == today + timedelta(days=90)
+def test_approvals_names_the_kinds_that_wait(dash, client):
+    dash.store.settings.holds = ["child", "story"]
+    dash.store.settings.child_name = "Ada"
+    t = client.get("/approvals").text
+    assert "These wait for your OK: Ada&#39;s outgoing messages, stories." in t
+    assert "Nothing waits for approval right now." not in t
+    dash.store.settings.holds = []
+    t = client.get("/approvals").text
+    assert "Nothing waits for approval right now." in t and 'href="/settings">Settings</a>' in t
+    assert "Nothing is waiting for approval." not in t
+
+
+def test_approvals_with_nothing_held_but_items_left(dash, client):
+    dash.store.content.add("story", safety="passed", approval="pending")
+    dash.store.settings.holds = []
+    t = client.get("/approvals").text
+    assert "New items don't wait for approval. The ones below still need your OK." in t
+    assert "Nothing waits for approval right now." not in t
+
+
+def test_home_has_no_approval_end_date(client):
+    t = client.get("/").text
+    assert "Manual review" not in t and "Extend review" not in t
 
 
 def test_stale_supervisor_data_is_not_shown_as_current(dash, client):
@@ -1220,28 +1267,6 @@ def test_live_published_reply_is_not_called_previous(dash, client, items):
     assert "previously published" in client.get("/recordings").text
 
 
-def test_unreadable_review_deadline_is_not_reported_as_off(dash, client, monkeypatch):
-    def boom(self):
-        raise RuntimeError("settings unreadable")
-
-    monkeypatch.setattr(type(dash.store.settings), "approval_required_until", property(boom))
-    t = client.get("/").text
-    assert "Manual review may be off" not in t and "Review status unavailable" in t
-
-
-def test_extend_review_flash_says_whether_the_deadline_moved(dash, client):
-    from zozobox.store.settings import APPROVAL_PERIOD_DAYS
-
-    settings, today = dash.store.settings, dash.store.box_day()
-    assert f"at least {APPROVAL_PERIOD_DAYS} days" in client.get("/approvals").text
-    settings.approval_required_until = today
-    r = client.post("/approvals/extend", page="/approvals")
-    assert "msg=review_extended" in r.headers["location"]
-    settings.approval_required_until = today + timedelta(days=90)
-    r = client.post("/approvals/extend", page="/approvals")
-    assert "msg=review_unchanged" in r.headers["location"]
-
-
 # -- the child's name ------------------------------------------------------------------------
 
 
@@ -1253,10 +1278,10 @@ def _name_pages(client):
 
 def test_pages_show_the_childs_name(dash, client, items):
     for page, t in _name_pages(client).items():
-        assert "Buddy" in t, page
+        assert "our child" in t, page
     dash.store.settings.child_name = "Ada"
     for page, t in _name_pages(client).items():
-        assert "Ada" in t and "Buddy" not in t, page
+        assert "Ada" in t and "our child" not in t, page
     assert "Withheld. Ada won&#39;t hear this message." in t
 
 
@@ -1279,7 +1304,7 @@ LA = Caller("la1", "Grandma-La", "+15552345678")
 EMPTY = ("", "", "")
 EMPTY_LIST_WARNING = "Once you save a list, only these numbers can call. Include Grandma-La."
 FALLBACK = ("Until then, Grandma-La can call from the number set up with the phone line, and she "
-            "hears Buddy's messages.")
+            "hears your child's messages.")
 
 
 def _row(c):
@@ -1287,9 +1312,10 @@ def _row(c):
 
 
 def _phone(*rows, reply=""):
-    ids, names, numbers = zip(*rows)
+    """Rows are (id, name, number), or with hold and messages per day after those."""
+    ids, names, numbers, holds, per_day = zip(*((*r, "", "")[:5] for r in rows))
     return {"caller_id": ids, "caller_name": names, "caller_number": numbers,
-            "reply_contact": reply}
+            "caller_hold": holds, "caller_per_day": per_day, "reply_contact": reply}
 
 
 def _save_line(dash, *callers, reply=None):
@@ -1311,6 +1337,18 @@ def _phone_rows(t):
     assert len(checked) <= 1
     return list(zip(values("caller_id"), values("caller_name"), values("caller_number"),
                     strict=True)), (checked[0] if checked else None)
+
+
+def _phone_settings(t):
+    """(hold, messages per day) of each row, as a browser would send them back."""
+    t = re.sub(r"<(template|noscript)\b.*?</\1>", "", t, flags=re.S)
+    holds = []
+    for options in re.findall(r'<select[^>]*name="caller_hold"[^>]*>(.*?)</select>', t, re.S):
+        (picked,) = re.findall(r'<option value="([^"]*)" selected>', options)
+        holds.append(picked)
+    per_day = [html.unescape(re.search(r'value="([^"]*)"', tag)[1])
+               for tag in re.findall(r'<input[^>]*name="caller_per_day"[^>]*>', t)]
+    return list(zip(holds, per_day, strict=True))
 
 
 def _post_phone(client, data, seen=None):
@@ -1374,6 +1412,68 @@ def test_phone_line_rename_change_number_and_remove(dash, client):
     assert len(line.callers) == 3 and line.reply_contact == "la1"
 
 
+def test_phone_line_saves_hold_and_messages_per_day(dash, client):
+    r = _post_phone(client, _phone(("", "Ben", "5553456789", "1", "3"),
+                                   ("", "Cleo", "5554567890", "", " "), reply=""))
+    assert r.status_code == 303
+    callers = dash.store.settings.phone_line.callers
+    assert [(c.hold, c.per_day) for c in callers] == [(True, 3), (False, None)]
+    assert _phone_settings(client.get("/settings").text) == [("1", "3"), ("", "")]
+
+
+def test_phone_line_rows_offer_hold_and_messages_per_day(client):
+    """The empty row, the script's row and the no-JavaScript row all have both."""
+    t = client.get("/settings").text
+    for kind in ("template", "noscript"):
+        row = re.search(rf"<{kind}\b[^>]*>(.*?)</{kind}>", t[t.index('id="caller-row"') - 40:],
+                        re.S)[1]
+        assert 'name="caller_hold"' in row and 'name="caller_per_day"' in row
+    assert _phone_settings(t) == [("", "")]
+    assert re.search(r'<label for="ph1">Their messages</label><select id="ph1"', t)
+    assert re.search(r'<label for="pd1">Messages per day</label><input id="pd1" type="number" '
+                     r'name="caller_per_day" value="" min="1" max="20" placeholder="No limit"', t)
+    assert ">Play right away</option>" in t and ">Wait for my OK</option>" in t
+
+
+@pytest.mark.parametrize("hold", [False, True])
+def test_phone_line_every_hold_choice_marks_one_option(dash, client, hold):
+    """With none marked, the script takes an untouched select for an unsaved change."""
+    _save_line(dash, replace(AVA, hold=hold))
+    selects = re.findall(r'<select[^>]*name="caller_hold"[^>]*>(.*?)</select>',
+                         client.get("/settings").text, re.S)
+    assert len(selects) == 3
+    assert [s.count(" selected") for s in selects] == [1, 1, 1]
+
+
+@pytest.mark.parametrize("typed", ["0", "21", "abc", "2.5", "9" * 5000])
+def test_phone_line_refuses_a_bad_daily_limit(dash, client, typed):
+    _save_line(dash, AVA)
+    rows = [(*_row(AVA), "", "2"), ("", "Ben", "5553456789", "1", typed)]
+    t = _phone_error(client, dash, _phone(*rows, reply=""),
+                     "Caller 2: messages per day must be 1 to 20, or empty")
+    assert _phone_rows(t)[0] == [r[:3] for r in rows]
+    assert _phone_settings(t) == [("", "2"), ("1", typed)]
+
+
+def test_phone_line_settings_follow_the_person(dash, client):
+    ben = Caller("ben1", "Ben", "+15553456789", hold=False, per_day=5)
+    _save_line(dash, AVA, replace(LA, hold=True), ben)
+    _post_phone(client, _phone(("ava1", "", ""), (*_row(LA), "1", ""), (*_row(ben), "", "5")))
+    assert dash.store.settings.phone_line.callers == (replace(LA, hold=True), ben)
+    _post_phone(client, _phone(("la1", "Nana", LA.number, "1", ""), (*_row(ben), "", "5")))
+    assert dash.store.settings.phone_line.callers == (
+        replace(LA, name="Nana", hold=True), ben)
+
+
+@pytest.mark.parametrize("saved", [(), (replace(AVA, hold=True, per_day=2),)])
+def test_phone_line_page_from_before_the_settings_clears_nothing(dash, client, saved):
+    _save_line(dash, *saved)
+    data = _phone(("ava1", AVA.name, AVA.number), ("", "Ben", "5553456789"))
+    del data["caller_hold"], data["caller_per_day"]
+    _phone_error(client, dash, data,
+                 "the form arrived incomplete, so nothing was saved. Please try again")
+
+
 def test_phone_line_ids_come_only_from_the_saved_list(dash, client):
     _save_line(dash, AVA)
     _post_phone(client, _phone(_row(AVA), ("ava1", "Ben", "5553456789"),
@@ -1433,7 +1533,7 @@ def test_phone_line_errors_name_the_row_and_keep_input(dash, client, caplog, row
 def test_phone_line_chosen_row_must_be_filled(dash, client, last):
     _save_line(dash, AVA, LA, reply="la1")
     t = _phone_error(client, dash, _phone(_row(AVA), last, reply="2"),
-                     "Caller 2 is chosen for Buddy's messages, but that row is empty. "
+                     "Caller 2 is chosen for your child's messages, but that row is empty. "
                      "Choose someone else, or Nobody.")
     assert _phone_rows(t) == ([_row(AVA), last], "2")
 
@@ -1456,7 +1556,7 @@ def test_phone_line_needs_a_choice_of_who_hears_the_messages(dash, client, reply
     assert chosen is None
     rows.append(("", "Ben", "5553456789"))
     t = _phone_error(client, dash, _phone(*rows, reply=reply),
-                     "choose who hears Buddy's messages, or Nobody")
+                     "choose who hears your child's messages, or Nobody")
     assert _phone_rows(t) == (rows, None)
 
 
@@ -1530,8 +1630,8 @@ def test_phone_line_mentions_voicing_only_for_new_names(dash, client, rows, msg)
     _save_line(dash, AVA, LA)
     r = _post_phone(client, _phone(*rows))
     assert r.headers["location"] == f"/settings?msg={msg}"
-    note = ("New names are usually voiced within a day. While manual review is on "
-            "(normally the first month), they then wait in Approvals.")
+    note = ("New names are usually voiced within a day. If spoken phrases wait for your OK, "
+            "they then wait in Approvals.")
     t = client.get(r.headers["location"]).text
     assert "Phone line saved." in t and (note in t) == (msg == "phone_line_new_names")
 
@@ -1562,7 +1662,7 @@ def test_phone_line_card_explains_itself(dash, client):
             "messages stop playing but stay in the archive.") in t
     assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
             "phone service. They are used to recognize callers, greet them by name and text "
-            "whoever hears Buddy's messages. Names also go to Microsoft, which makes the box's "
+            "whoever hears your child's messages. Names also go to Microsoft, which makes the box's "
             "voice. Nothing from "
             "this list goes to Claude.") in t
     _save_line(dash, AVA)
@@ -1637,12 +1737,13 @@ REMOVED = "from someone no longer on the list, so it doesn't play"
 NO_SOUND = "can't play: its sound file is missing"
 
 
-def _message(dash, rec_id, caller_id, stored=None, *, sound=True, **ago):
-    rel = f"recordings/allowed_callers/{rec_id}.wav"
+def _message(dash, rec_id, caller_id=None, stored=None, *, sound=True, held=False,
+             slot=Slot.ALLOWED_CALLERS, **ago):
+    rel = f"recordings/{slot.value}/{rec_id}.wav"
     if sound:
         dash.media(rel, b"RIFF")
     return dash.store.recordings.put(
-        Slot.ALLOWED_CALLERS, rel, rec_id=rec_id, caller_id=caller_id,
+        slot, rel, rec_id=rec_id, caller_id=caller_id, held=held,
         created_at=dash.clock() - timedelta(**ago), meta={"caller_name": stored})
 
 
@@ -1676,7 +1777,7 @@ def test_messages_show_who_left_them_and_which_ones_play(dash, client):
         ("Ava's mom", PLAYS), ("Ben", "withheld"), ("Cleo", REMOVED),
         ("Someone not on the list", REMOVED), ("Ava's mom", REPLACED)]
     t = client.get("/recordings").text
-    section = t[t.index("<h2>Messages for Buddy"):t.index("<h2>History")]
+    section = t[t.index("<h2>Messages for your child"):t.index("<h2>History")]
     assert "Ava&#39;s mom" in section and "Cleo" not in section
     assert "/recordings/ava_new/withhold" in section and "ava_old" not in section
 
@@ -1694,7 +1795,7 @@ def test_old_messages_belong_to_the_reply_contact_or_grandma_la(dash, client):
 
 
 def test_home_covers_every_callers_message(dash, client):
-    assert "No messages for Buddy." in _home_messages(client)
+    assert "No messages for your child." in _home_messages(client)
     _save_line(dash, AVA, BEN)
     _message(dash, "ava", "ava1", hours=2)
     _message(dash, "ben", "ben1", hours=1)
@@ -1801,18 +1902,18 @@ def test_record_button_needs_someone_to_hear_it(dash, client):
     _save_line(dash, AVA)
     t = _recordings(client)
     assert BUTTON not in t and "Record a message for" not in t
-    assert "Nobody is chosen to hear Buddy's messages." in t
+    assert "Nobody is chosen to hear your child's messages." in t
     assert '<a href="/settings">Choose someone in Settings</a>' in t
 
 
 @pytest.mark.parametrize("status,shown", [
-    (RequestStatus.STARTED, "The box started at 10:01. If Buddy left a message, it's on this page."),
+    (RequestStatus.STARTED, "The box started at 10:01. If your child left a message, it's on this page."),
     (RequestStatus.DROPPED_STALE, "The box couldn't start the recording you asked for at 10:00. "
                                   "It may have been busy or restarted, or the parent buttons were held. "
                                   "You can ask again."),
     (RequestStatus.DROPPED_QUIET, "The request from 10:00 was dropped because of quiet hours."),
     (RequestStatus.DROPPED_NO_CONTACT, "The request from 10:00 was dropped because nobody was "
-                                       "chosen to hear Buddy's messages."),
+                                       "chosen to hear your child's messages."),
 ])
 def test_record_request_outcome(dash, client, status, shown):
     req = dash.store.requests.add(RECORD_MESSAGE)
@@ -1868,3 +1969,349 @@ def test_contact_card(dash, client):
     assert 'href="/contact.vcf"' in page and f'data-card="{escape(r.text)}"' in page
     # The browser would save the login page as contact.vcf once the session has ended.
     assert 'download="contact.vcf"' not in page
+
+
+@pytest.mark.parametrize("slot", [Slot.ALLOWED_CALLERS, Slot.CHILD_USER])
+def test_pages_render_with_a_held_message(dash, client, items, slot):
+    rec = dash.store.recordings.put(slot, "recordings/held.wav", held=True)
+    for p in ("/", "/approvals", "/recordings", "/archive?kind=recordings", "/mood", "/stats",
+              "/reprint", "/settings"):
+        assert client.get(p).status_code == 200, p
+    assert rec.media in client.get("/recordings").text
+
+
+WAITS = '<a class="chip warn" href="/approvals">waiting for approval</a>'
+
+
+_held = partial(_message, held=True)
+
+
+def test_approvals_lists_held_messages_first(dash, client, items):
+    _save_line(dash, AVA, reply="ava1")
+    _held(dash, "ava_msg", "ava1", "Old name", hours=3)
+    _held(dash, "cleo_msg", "cleo1", "Cleo", hours=2)
+    _held(dash, "own_msg", slot=Slot.CHILD_USER, hours=1)
+    t = html.unescape(client.get("/approvals").text)
+    order = ["From Ava's mom", "From Cleo", "From your child to Ava's mom", "The Kind Cloud"]
+    assert [t.index(s) for s in order] == sorted(t.index(s) for s in order)
+    for rec_id, who, at in (("ava_msg", "Ava's mom", "07:00"), ("cleo_msg", "Cleo", "08:00"),
+                            ("own_msg", "your child to Ava's mom", "09:00")):
+        card = t[t.index(f'id="message-{rec_id}"'):]
+        card = card[:card.index("</div></div>")]
+        label = re.search(r'aria-label="Play the (message from [^"]+)"', card).group(1)
+        assert label.startswith(f"message from {who}, ") and at in label and at in card
+        assert f"/{rec_id}.wav" in card
+        for action in ("approve", "reject"):
+            assert f'action="/recordings/{rec_id}/{action}"' in card
+            assert f'aria-label="{action.capitalize()} the {label}"' in card
+    assert "5551234567" not in t
+
+
+def test_held_child_message_with_nobody_to_hear_it(dash, client):
+    _save_line(dash, AVA)
+    _held(dash, "own_msg", slot=Slot.CHILD_USER)
+    assert "From your child <span" in client.get("/approvals").text
+
+
+def test_held_messages_are_counted_as_waiting(dash, client, items):
+    _held(dash, "one")
+    _held(dash, "two", slot=Slot.CHILD_USER)
+    assert 'Approvals <span class="chip warn">4</span>' in client.get("/settings").text
+    assert "4 item(s) waiting" in client.get("/").text
+
+
+def test_approvals_text_with_only_a_held_message(dash, client):
+    dash.store.settings.holds = []
+    _held(dash, "one")
+    t = client.get("/approvals").text
+    assert "New items don't wait for approval. The ones below still need your OK." in t
+    assert "Nothing waits for approval" not in t and "Nothing is waiting" not in t
+
+
+def test_approvals_says_when_only_some_callers_wait(dash, client):
+    _save_line(dash, replace(AVA, hold=True))
+    dash.store.settings.holds = []
+    t = client.get("/approvals").text
+    assert "These wait for your OK: messages from some callers." in t
+    assert "Nothing waits for approval right now." not in t
+    assert "wait for approval. The ones below" not in t
+    dash.store.settings.holds = ["child", "story", "letter"]
+    assert ("These wait for your OK: messages from some callers, your child&#39;s outgoing "
+            "messages, stories, letter cards." in client.get("/approvals").text)
+
+
+@pytest.mark.parametrize("slot", [Slot.ALLOWED_CALLERS, Slot.CHILD_USER])
+def test_approve_a_held_message(dash, client, slot):
+    _held(dash, "one", slot=slot)
+    r = client.post("/recordings/one/approve", page="/approvals")
+    assert r.status_code == 303
+    assert r.headers["location"] == "/approvals?msg=approved_message"
+    assert dash.store.recordings.get("one").live
+    assert dash.store.events.query("dashboard_approve")[0].payload == {
+        "rec_id": "one", "slot": slot.value}
+    t = client.get(r.headers["location"]).text
+    assert "Approved." in t and "From " not in t
+
+
+@pytest.mark.parametrize("slot", [Slot.ALLOWED_CALLERS, Slot.CHILD_USER])
+def test_reject_a_held_message(dash, client, slot):
+    _held(dash, "one", slot=slot)
+    r = client.post("/recordings/one/reject", page="/approvals")
+    assert r.status_code == 303 and r.headers["location"] == "/approvals?msg=rejected_message"
+    assert "Rejected. It won&#39;t be played." in client.get(r.headers["location"]).text
+    assert dash.store.recordings.get("one").status is RecStatus.WITHHELD
+    assert dash.store.events.query("dashboard_withhold")[0].payload == {
+        "rec_id": "one", "slot": slot.value}
+    keys = [i.remote_key for i in dash.store.outbox.pending()]
+    assert keys == ([child_withhold_key("one")] if slot is Slot.CHILD_USER else [])
+
+
+def test_a_stale_approvals_page_changes_nothing(dash, client):
+    _held(dash, "approved", "a1")
+    _held(dash, "rejected", "b1", slot=Slot.CHILD_USER)
+    client.post("/recordings/approved/approve")
+    client.post("/recordings/rejected/reject")
+
+    def state():
+        return ([(r.id, r.status) for r in dash.store.recordings.history()],
+                len(dash.store.events.query()), len(dash.store.outbox.pending()))
+
+    before = state()
+    for rec_id in ("approved", "rejected", "nope", "bad%20id"):
+        for action in ("approve", "reject"):
+            r = client.post(f"/recordings/{rec_id}/{action}")
+            assert r.headers["location"] == "/approvals?msg=not_found", (rec_id, action)
+    assert state() == before
+
+
+@pytest.mark.parametrize("action", ["approve", "reject"])
+def test_held_message_actions_need_login_and_csrf(dash, client, action):
+    _held(dash, "one")
+    url = f"/recordings/one/{action}"
+    anon = dash.client()
+    r = anon.post(url, token="x", page="/login")
+    assert r.status_code == 303 and "/login" in r.headers["location"]
+    assert client.post(url, token="wrong").status_code == 403
+    assert dash.store.recordings.get("one").status is RecStatus.HELD
+
+
+def test_recordings_and_archive_link_held_messages_to_approvals(dash, client):
+    _save_line(dash, AVA, reply="ava1")
+    _held(dash, "ava_msg", "ava1")
+    _held(dash, "own_msg", slot=Slot.CHILD_USER)
+    for page in ("/recordings", "/archive?kind=recordings"):
+        t = client.get(page).text
+        assert t.count(WAITS) == 2, page
+        assert REPLACED not in t, page
+    for page in ("/", "/recordings", "/archive?kind=recordings"):
+        t = client.get(page).text
+        assert "_msg/withhold" not in t, page
+    recs = dash.store.recordings.held()
+    assert [m.state for m in describe_messages(dash.store, recs).values()] == ["held"]
+
+
+def test_message_approved_early_shows_no_review_countdown(dash, client):
+    _held(dash, "one", slot=Slot.CHILD_USER)
+    dash.store.recordings.approve("one")
+    for page in ("/recordings", "/"):
+        t = client.get(page).text
+        assert "data-ends" not in t and "in review" not in t.lower(), page
+    t = client.get("/recordings").text
+    assert "You approved it" in t and "review window is over" not in t
+
+
+PENDING_WARNING = "A reply may still play or publish"
+
+
+def test_rejected_held_child_message_raises_no_withholding_warning(dash, client):
+    _held(dash, "one", slot=Slot.CHILD_USER)
+    client.post("/recordings/one/reject")
+    assert withhold_status(dash.store) == {}
+    for page in ("/", "/recordings"):
+        t = client.get(page).text
+        assert PENDING_WARNING not in t, page
+        assert "Withholding pending" not in t and "Cloud confirmation unavailable" not in t, page
+
+
+def test_withholding_an_approved_message_still_warns(dash, client):
+    _held(dash, "one", slot=Slot.CHILD_USER)
+    client.post("/recordings/one/approve")
+    client.post("/recordings/one/withhold")
+    assert withhold_status(dash.store) == {"one": False}
+    for page in ("/", "/recordings"):
+        assert PENDING_WARNING in client.get(page).text, page
+
+
+def test_home_says_an_approved_message_was_approved(dash, client):
+    _held(dash, "one", slot=Slot.CHILD_USER)
+    dash.store.recordings.approve("one")
+    t = client.get("/").text
+    assert "approved, waiting for the cloud to publish" in t and "review over" not in t
+
+
+def test_approvals_does_not_call_an_unread_queue_empty(dash, client, monkeypatch):
+    def boom():
+        raise RuntimeError("db gone")
+
+    dash.store.settings.holds = []
+    monkeypatch.setattr(dash.store.recordings, "held", boom)
+    t = client.get("/approvals").text
+    assert "Messages unavailable." in t and "Nothing waits" not in t
+
+
+def test_unreadable_holds_are_reported_once(dash, client, monkeypatch, caplog):
+    def boom(self):
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr(type(dash.store.settings), "holds", property(boom))
+    assert client.get("/approvals").status_code == 200
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == [
+        "dashboard: could not load settings"]
+
+
+NO_NAME_PAGES = ("/", "/approvals", "/recordings", "/settings", "/mood", "/stats", "/reprint",
+                 *(f"/archive?kind={k}" for k in ("story", "recordings", "soundboard")),
+                 "/?msg=withheld_caller")
+
+
+def _assert_reads_without_a_name(t: str, page: str) -> None:
+    for word in ("the child", "The child"):
+        assert word not in t, (page, word)
+    assert not re.findall(r'(?:>|="|[.!?] )\s*your child.{0,40}', t), page
+
+
+def test_every_page_without_a_name(dash, client):
+    pages = {f"{p} when empty": html.unescape(client.get(p).text) for p in NO_NAME_PAGES}
+    dash.populate()
+    pages.update({p: html.unescape(client.get(p).text) for p in NO_NAME_PAGES})
+    _save_line(dash, AVA, reply="ava1")
+    _held(dash, "own_msg", slot=Slot.CHILD_USER)
+    dash.store.settings.holds = ["child", "story"]
+    pages.update({f"{p} with a line": html.unescape(client.get(p).text) for p in NO_NAME_PAGES})
+    r = _post_phone(client, _phone(("", "Ben", "5553456789"), reply=[]))
+    pages["phone line error"] = html.unescape(r.text)
+    _save_line(dash, AVA)
+    pages["nobody hears"] = html.unescape(client.get("/recordings").text)
+    for page, t in pages.items():
+        _assert_reads_without_a_name(t, page)
+    everything = "".join(pages.values())
+    for sentence in ("What your child gets today", "Your child's outgoing messages",
+                     "Messages for your child", "No messages for your child.",
+                     "<h2>Your child's message", "<h2>Your child's world",
+                     "Nobody is chosen to hear your child's messages.",
+                     "Nobody hears your child's messages", "From your child to Ava's mom",
+                     "Withheld. Your child won't hear this message.",
+                     "your child's outgoing messages, stories",
+                     "choose who hears your child's messages, or Nobody"):
+        assert sentence in everything, sentence
+
+
+def test_child_name_field_is_empty_until_one_is_saved(dash, client):
+    def field():
+        return re.search(r'<input id="cn"[^>]*>', client.get("/settings").text).group(0)
+
+    assert 'value=""' in field() and 'placeholder="First name or nickname"' in field()
+    assert "required" not in field()
+    for typed, saved, shown in (("", "the child", ""), ("Ada", "Ada", "Ada"),
+                                ("   ", "the child", "")):
+        assert client.post("/settings", _form(child_name=typed)).status_code == 303
+        assert dash.store.settings.child_name == saved
+        assert f'value="{shown}"' in field()
+
+
+def test_contact_card_and_phone_card_without_a_name(dash, client, monkeypatch):
+    from zozobox import printer
+
+    set_phone_number(dash, "+15555550123")
+    assert "FN:The child" in client.get("/contact.vcf").text
+    drawn = []
+    real = printer.render_phone_card
+    monkeypatch.setattr(printer, "render_phone_card",
+                        lambda *a: drawn.append(a[0]) or real(*a))
+    client.post("/phone-card", page="/")
+    assert drawn == ["The child"]
+
+
+def test_a_form_without_the_name_field_keeps_the_saved_name(dash, client):
+    dash.store.settings.child_name = "Ada"
+    form = _form()
+    del form["child_name"]
+    r = client.post("/settings", page="/settings", data=form)
+    assert r.status_code == 400 and dash.store.settings.child_name == "Ada"
+
+
+def test_an_emptied_name_field_goes_back_to_no_name(dash, client):
+    dash.store.settings.child_name = "Ada"
+    r = client.post("/settings", page="/settings", data=_form(child_name=""))
+    assert r.status_code == 303 and dash.store.settings.child_name == "the child"
+
+
+ONLY_NEWEST = '<p class="muted">Only the newest approved message from each person plays.</p>'
+
+
+def test_approvals_says_only_the_newest_plays(dash, client):
+    _held(dash, "one", hours=2)
+    assert ONLY_NEWEST not in client.get("/approvals").text
+    _held(dash, "two", hours=1)
+    t = client.get("/approvals").text
+    assert t.index(ONLY_NEWEST) < t.index('id="message-one"')
+
+
+def test_approving_an_already_replaced_message_says_so(dash, client):
+    _held(dash, "old", hours=2)
+    _held(dash, "new", hours=1)
+    client.post("/recordings/new/approve", page="/approvals")
+    r = client.post("/recordings/old/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=replaced_message"
+    t = client.get(r.headers["location"]).text
+    assert "Approved, but a newer message has already replaced it." in t
+
+
+def test_approving_a_message_from_nobody_known_says_when_a_newer_one_plays_instead(dash, client):
+    mom, ana = Caller("m1", "Mom", "+15555550101"), Caller("a1", "Ana", "+15555550102", hold=True)
+    dash.store.settings.phone_line = PhoneLine((mom, ana), "m1")
+    now = dash.store.now()
+    for rec_id, hours in (("old", 3), ("new", 1)):
+        dash.store.recordings.put(Slot.ALLOWED_CALLERS, f"{rec_id}.wav", rec_id=rec_id, held=True,
+                                  created_at=now - timedelta(hours=hours), caller_id="default")
+    dash.store.recordings.put(Slot.ALLOWED_CALLERS, "mom.wav", rec_id="mom", caller_id="m1",
+                              created_at=now - timedelta(hours=2))
+    r = client.post("/recordings/old/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=replaced_message"
+    r = client.post("/recordings/new/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=approved_message"
+
+
+def test_approving_a_replaced_weather_card_says_so(dash, client):
+    dash.store.settings.holds = ["weather"]
+    old = dash.store.content.add("weather", safety="passed")
+    page = client.get("/approvals").text
+    assert old.id in page
+    dash.store.settings.holds = []
+    dash.store.content.add("weather", safety="passed")
+    r = client.post(f"/approvals/{old.id}/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=replaced"
+    assert "Approved, but a newer one has already replaced it." in client.get(r.headers["location"]).text
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_approval_colors_are_readable(theme):
+    """WCAG AA: Approve, the "waiting for approval" link and the placeholders."""
+    themes = re.findall(r":root\{(.*?)\}", CSS, re.S)
+    colors = dict(re.findall(r"--(\w+):(#\w+)", themes[theme == "dark"]))
+
+    def luminance(color):
+        digits = color.lstrip("#")
+        digits = digits if len(digits) == 6 else "".join(2 * d for d in digits)
+        channels = [int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), linear, strict=True))
+
+    def value(selector):
+        color = re.search(re.escape(selector) + r"\{[^}]*?(?<![-\w])color:([^;}]+)", CSS)[1]
+        return colors[color[6:-1]] if color.startswith("var(") else color
+
+    for selector, background in (("button.primary", "accent"), (".warn", "bg"),
+                                 (".warn", "card"), ("::placeholder", "card")):
+        dark, light = sorted((luminance(value(selector)), luminance(colors[background])))
+        assert (light + 0.05) / (dark + 0.05) >= 4.5, (selector, background)

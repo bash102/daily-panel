@@ -35,6 +35,7 @@ from ..store import (
     Slot,
     Store,
 )
+from ..store.settings import child_names
 from ..sync.client import CONTROL_PREFIX
 from ..today import (card_content, letter_words, media_file, next_card, sound_keys,
                      story_content)
@@ -48,6 +49,7 @@ SPEND_EVENT = "spend"
 SPEND_CAP_EVENT = "spend_cap_reached"
 SAFETY_FAILED_EVENT = "safety_failed"
 WITHHOLD_EVENT = "dashboard_withhold"
+PANEL_CHILD = "your child"
 
 AUDIO_EXTS = {".wav": "audio/wav", ".opus": "audio/ogg", ".ogg": "audio/ogg",
               ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4"}
@@ -173,7 +175,8 @@ class ReviewInfo:
     """The child's live message as the parent should see it. `ends_at` is the
     effective publish time (review clock paused in quiet hours, like the
     cloud). The cloud is authoritative: `published` comes from the
-    published_at the sync client copies back."""
+    published_at the sync client copies back. A message a parent approved from
+    hold has no review delay."""
     rec: Recording
     ends_at: datetime
     remaining_s: float
@@ -185,7 +188,8 @@ class ReviewInfo:
 
     @property
     def in_review(self) -> bool:
-        return self.remaining_s > 0 and self.rec.status is RecStatus.LIVE and not self.published
+        return (self.remaining_s > 0 and self.rec.status is RecStatus.LIVE and not self.published
+                and not self.rec.approved)
 
     @property
     def paused(self) -> bool:
@@ -221,7 +225,7 @@ def review_info(store: Store, rec: Recording | None) -> ReviewInfo | None:
 class CallerMessage:
     rec: Recording
     name: str
-    state: str  # plays | no_sound | replaced | withheld | removed
+    state: str
 
 
 def caller_messages(store: Store) -> list[CallerMessage]:
@@ -245,6 +249,8 @@ def describe_messages(store: Store, recs: list[Recording]) -> dict[str, CallerMe
         caller = current.get(rec.id) or line.caller(line.reply_contact if old else rec.caller_id)
         if rec.status is RecStatus.WITHHELD:
             state = "withheld"
+        elif rec.status is RecStatus.HELD:
+            state = "held"
         elif rec.id in current:
             state = "plays" if store.has_sound(rec) else "no_sound"
         elif rec.status is RecStatus.LIVE and caller is None and not old:
@@ -262,6 +268,16 @@ def reply_name(store: Store) -> str | None:
     line = effective(store.settings.phone_line)
     contact = line.caller(line.reply_contact)
     return contact.name if contact else None
+
+
+def held_messages(store: Store) -> list[tuple[Recording, str]]:
+    """What waits for a parent's OK, oldest first, with whom each is from (and,
+    for the child's own, to)."""
+    recs = store.recordings.held()
+    callers = describe_messages(store, recs)
+    child, to = child_names(store.settings.child_name, PANEL_CHILD)["child"], reply_name(store)
+    own = f"{child} to {to}" if to else child
+    return [(r, callers[r.id].name if r.id in callers else own) for r in recs]
 
 
 def record_request(store: Store) -> tuple[BoxRequest | None, bool]:
@@ -333,14 +349,16 @@ def withhold_status(store: Store) -> dict[str, bool]:
     history) is unknown. Sync also sends withholds on its own, to cancel a
     superseded reply the cloud still holds as pending; that recording stays
     `superseded` (a parent withhold makes it `withheld`), so it is left out
-    here and never shows as a parent's pending withhold."""
+    here and never shows as a parent's pending withhold. So is a held message
+    that was never approved: the cloud has nothing to publish."""
     rows = store.db.query(
-        "SELECT r.id, o.status FROM outbox o JOIN recordings r "
+        "SELECT r.*, o.status AS sent FROM outbox o JOIN recordings r "
         "ON o.remote_key = ? || r.id || '-withhold.json' "
         "WHERE r.status = ? ORDER BY o.id",
         (CONTROL_PREFIX, RecStatus.WITHHELD.value),
     )
-    return {r["id"]: r["status"] == "done" for r in rows}
+    return {r["id"]: r["sent"] == "done" for r in rows
+            if not Recording.from_row(r).never_approved}
 
 
 @dataclass(frozen=True)
@@ -431,8 +449,6 @@ class Home:
     sync: SyncInfo | None = None
     withholds: dict[str, bool] | None = None
     processes: dict[str, str] | None = None
-    approval_until: date | None = None
-    approval_unknown: bool = False  # the deadline (or the box day) could not be read
     disk: dict[str, int] | None = None
     spend: Spend | None = None
     safety_events: list[Event] = field(default_factory=list)
@@ -446,7 +462,7 @@ def home(store: Store) -> Home:
     h.quiet = safe(store.is_quiet, None, "quiet hours")
 
     pending = safe(lambda: pending_approvals(store), None, "approvals")
-    h.pending_approvals = None if pending is None else len(pending)
+    h.pending_approvals = safe(lambda: waiting_count(store), None, "approvals")
     h.items = safe(lambda: today_items(store, pending or []), None, "today's content")
     h.caller_messages = safe(lambda: caller_messages(store), None, "caller messages")
     h.reply_name = safe(lambda: reply_name(store), None, "phone line")
@@ -455,10 +471,6 @@ def home(store: Store) -> Home:
     h.outbox = safe(store.outbox.stats, None, "outbox")
     h.sync = safe(lambda: sync_info(store), None, "sync status")
     h.processes = process_status(store)
-    _err = object()
-    until = safe(lambda: store.settings.approval_required_until, _err, "approval deadline")
-    h.approval_unknown = until is _err or h.today is None
-    h.approval_until = None if until is _err else until
     h.withholds = safe(lambda: withhold_status(store), None, "withholds")
     h.disk = safe(store.disk_usage, None, "disk usage")
     h.spend = safe(lambda: spend(store), None, "spend")
@@ -637,3 +649,8 @@ def pending_approvals(store: Store) -> list[ContentItem]:
     (failed ones are never servable and show under safety checks instead)."""
     return [i for i in store.content.pending_approval()
             if i.approval is Approval.PENDING and i.safety is not Safety.FAILED]
+
+
+def waiting_count(store: Store) -> int:
+    """Generated items and voice messages that wait for a parent's OK."""
+    return len(pending_approvals(store)) + len(store.recordings.held())

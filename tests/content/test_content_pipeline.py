@@ -6,7 +6,6 @@ import random
 import re
 import threading
 import time
-from datetime import date
 from hashlib import sha256
 
 import pytest
@@ -68,7 +67,6 @@ FAIL = {"verdict": "fail", "reasons": ["too scary"]}
 def test_nightly_generates_all_items_in_contract_shape(pipeline, store, claude, media):
     res = pipeline.run_nightly()
     assert res == {k: "generated" for k in ("weather", "story", "letter", "coloring")}
-    # first month: approval pending, nothing servable yet except weather (never needs approval)
     assert servable(store, "weather") is not None
     assert all(servable(store, k) is None for k in KINDS if k != "weather")
     assert len(store.content.pending_approval()) == 3
@@ -78,7 +76,7 @@ def test_nightly_generates_all_items_in_contract_shape(pipeline, store, claude, 
     assert story.safety is Safety.PASSED
     keys = [f"chunk_{i}" for i in range(4)]
     assert list(story.media) == keys and story.meta["chunks"] == keys
-    assert story.meta["title"] == "Buddy and the Sharing Picnic"
+    assert story.meta["title"] == "The child and the Sharing Picnic"
     assert all(store.media_exists(r) and r.endswith(".wav") for r in story.media.values())
 
     letter = servable(store, "letter")
@@ -121,8 +119,8 @@ def test_letter_item_shape(b_letter, store, media):
     assert not any("a banana" in p for p in media.image_prompts)
 
 
-def test_after_auto_approval_items_are_servable(store, pipeline):
-    store.settings.approval_required_until = date(2026, 3, 1)
+def test_when_not_held_items_are_servable(store, pipeline):
+    store.settings.holds = []
     pipeline.run_nightly()
     for k in KINDS:
         it = servable(store, k)
@@ -160,7 +158,7 @@ def test_privacy_only_nickname_and_age(pipeline, claude, store):
     for c in claude.calls:
         blob = c.system + c.text()
         assert "Home" not in blob and "40.7" not in blob and "-74" not in blob
-    assert any("Buddy" in c.system and "2-3" in c.system for c in claude.calls)
+    assert any("the child" in c.system.lower() and "2-3" in c.system for c in claude.calls)
 
 
 def test_rerun_is_idempotent(pipeline, store, claude, media):
@@ -172,7 +170,7 @@ def test_rerun_is_idempotent(pipeline, store, claude, media):
 
 
 def test_only_served_kinds_regenerate(pipeline, store, clock, claude):
-    store.settings.approval_required_until = date(2026, 3, 1)
+    store.settings.holds = []
     pipeline.run_nightly()
     story = servable(store, "story")
     store.content.mark_served(story.id)
@@ -185,11 +183,11 @@ def test_only_served_kinds_regenerate(pipeline, store, clock, claude):
 
 
 def test_story_avoids_recent_titles(pipeline, store, claude, clock):
-    store.content.add("story", meta={"title": "Buddy Goes to the Zoo"}, safety="passed")
+    store.content.add("story", meta={"title": "A Trip to the Zoo"}, safety="passed")
     store.content.mark_served(store.content.list("story")[0].id)
     pipeline.job_story()
     call = next(c for c in claude.calls if c.purpose == "story")
-    assert "Buddy Goes to the Zoo" in call.text()
+    assert "A Trip to the Zoo" in call.text()
 
 
 # ------------------------------------------------------------ safety gate ----
@@ -209,7 +207,7 @@ def test_story_rejected_once_then_passes(store, clients, clock):
     assert ev[0].payload["reasons"] == ["too scary"] and ev[0].payload["attempt"] == 1
     # the retry was told to avoid the rejected title
     second = [c for c in clients.claude.calls if c.purpose == "story"][1]
-    assert "Buddy and the Sharing Picnic" in second.text()
+    assert "The child and the Sharing Picnic" in second.text()
 
 
 def test_story_rejected_twice_falls_back_to_evergreen(store, clients, clock):
@@ -224,15 +222,14 @@ def test_story_rejected_twice_falls_back_to_evergreen(store, clients, clock):
     assert all(store.media_exists(r) for r in it.media.values())
     assert not any(r.startswith("evergreen/") for r in it.media.values())  # a copy
     assert len(events(store, SAFETY_FAILED)) == 2
-    # SPEC 7.1: in the first month evergreen copies need parent approval too
     assert it.approval is Approval.PENDING and servable(store, "story") is None
     store.content.approve(it.id)
     assert servable(store, "story").id == it.id
 
 
-def test_evergreen_copy_after_first_month_is_auto(store, clients, clock):
+def test_evergreen_copy_when_not_held_is_auto(store, clients, clock):
     Pipeline(store, clients, clock).bootstrap()
-    store.settings.approval_required_until = date(2026, 3, 1)
+    store.settings.holds = []
     clients.claude = FakeClaude(responder({"story_review": [FAIL, FAIL]}))
     assert Pipeline(store, clients, clock).job_story() == "fallback"
     it = servable(store, "story")
@@ -324,7 +321,7 @@ def test_coloring_all_images_rejected_falls_back(store, clients, clock):
     clients.claude = FakeClaude(responder({"coloring_image_review": [FAIL] * 4}))
     p = Pipeline(store, clients, clock)
     assert p.job_coloring() == "fallback"
-    assert servable(store, "coloring") is None  # first month: pending approval
+    assert servable(store, "coloring") is None
     approve_all(store)
     it = servable(store, "coloring")
     assert it.meta["source"] == "evergreen" and store.media_exists(it.media["art"])
@@ -414,7 +411,7 @@ def test_weather_without_location_or_forecast(store, clients, clock):
 
 
 def test_weather_force_refresh(store, clients, clock):
-    store.settings.approval_required_until = date(2026, 3, 1)
+    store.settings.holds = []
     p = Pipeline(store, clients, clock)
     assert p.job_weather() == "generated"
     assert p.job_weather() == "skipped"
@@ -435,7 +432,7 @@ def test_weather_prompt_lists_recent_sentences_to_avoid(store, clients, clock):
     assert "(none yet)" in prompts[0]
     assert f"- {heard.meta['sentence']}" in prompts[-1]
     assert "A rejected sentence." not in prompts[-1]
-    assert servable(store, "weather").approval is Approval.AUTO  # no first-month approval
+    assert servable(store, "weather").approval is Approval.AUTO
 
 
 # ------------------------------------------------------------ robustness ----
@@ -661,7 +658,6 @@ def test_bootstrap_phrases_and_evergreen(store, clients, clock, media):
     out = p.bootstrap()
     assert set(out["phrases"]) == set(ALL_PHRASES)
     assert set(out["phrases"].values()) == {"generated"}
-    # SPEC 7.1: first month -> phrases wait for parent approval like every item
     assert all(store.content.phrase(name) is None for name in PHRASES)
     st = p.status()
     assert set(st["phrases_missing"]) == set(ALL_PHRASES)
@@ -693,8 +689,8 @@ def test_bootstrap_rerun_skips_pending_phrases(store, clients, clock, media):
     assert len(store.content.list("phrase")) == len(ALL_PHRASES)
 
 
-def test_phrases_after_first_month_are_auto(store, clients, clock):
-    store.settings.approval_required_until = date(2026, 3, 1)
+def test_phrases_when_not_held_are_auto(store, clients, clock):
+    store.settings.holds = []
     Pipeline(store, clients, clock).bootstrap_phrases()
     assert store.content.phrase("sleepy").approval is Approval.AUTO
 
@@ -718,8 +714,8 @@ def test_bootstrap_force_supersedes_phrases(store, clients, clock):
     assert store.content.phrase("sleepy").id == pending2[0].id
 
 
-def test_bootstrap_force_supersedes_phrases_after_first_month(store, clients, clock):
-    store.settings.approval_required_until = date(2026, 3, 1)
+def test_bootstrap_force_supersedes_phrases_when_not_held(store, clients, clock):
+    store.settings.holds = []
     p = Pipeline(store, clients, clock)
     p.bootstrap_phrases()
     old = store.content.phrase("sleepy")
@@ -829,7 +825,7 @@ def test_parse_words():
 
 def test_parse_story_checks_length(pipeline):
     with pytest.raises(GenerationError):
-        pipeline.parse_story({"title": "t", "chunks": ["Buddy ran."] * 4})
+        pipeline.parse_story({"title": "t", "chunks": ["The child ran."] * 4})
     with pytest.raises(GenerationError):
         pipeline.parse_story({"title": "t", "chunks": ["word " * 40] * 4})
     with pytest.raises(GenerationError):
@@ -838,7 +834,7 @@ def test_parse_story_checks_length(pipeline):
 
 def test_rechunk():
     assert rechunk(["a.", "b.", "c."]) == ["a.", "b.", "c."]
-    one = " ".join(f"Buddy hops {i} times." for i in range(12))
+    one = " ".join(f"The child hops {i} times." for i in range(12))
     out = rechunk([one])
     assert len(out) == 4 and " ".join(out) == one
     many = [f"Part {i}." for i in range(9)]
@@ -884,7 +880,7 @@ def test_story_item_plays_in_engine_builder(store, pipeline):
     """The engine's story builder accepts what the pipeline stores."""
     from zozobox.today import sound_keys
 
-    store.settings.approval_required_until = date(2026, 3, 1)
+    store.settings.holds = []
     pipeline.job_story()
     item = servable(store, "story")
     keys = sound_keys(item)
@@ -942,20 +938,20 @@ def child_texts(child):
     }
 
 
-def test_default_name_texts_are_unchanged():
+def test_saved_name_texts_are_unchanged():
     """Hashes of the texts that say the name."""
-    assert {k: sha256(t.encode()).hexdigest()[:16] for k, t in child_texts("Buddy").items()} == {
-        "generation": "b44f3d1a909443b7",
-        "review": "f28176229c8ddd4a",
-        "story": "87aa9dbff0038da7",
-        "coloring": "c204647d17c025cb",
-        "evergreen": "c4ced7fc1373bf25",
+    assert {k: sha256(t.encode()).hexdigest()[:16] for k, t in child_texts("Ada").items()} == {
+        "generation": "22c670afb50ccabb",
+        "review": "6b0c0017b4fa8977",
+        "story": "45ddef7670765678",
+        "coloring": "a6f333a606b1385b",
+        "evergreen": "a8c8a8de0112ba2c",
     }
 
 
 def test_other_name_replaces_the_default_everywhere():
     for t in child_texts("Ada {x}").values():
-        assert "Ada {x}" in t and "Buddy" not in t and "{child}" not in t
+        assert "Ada {x}" in t and "the child" not in t.lower() and "{child}" not in t
 
 
 def test_jobs_use_the_name_set_when_they_run(pipeline, store, claude, media):
@@ -963,7 +959,7 @@ def test_jobs_use_the_name_set_when_they_run(pipeline, store, claude, media):
     assert set(pipeline.run_nightly().values()) == {"generated"}
     assert store.content.list("story")[0].meta["title"] == "Ada and the Sharing Picnic"
     for sent in [c.system + c.text() for c in claude.calls] + media.tts_texts:
-        assert "Buddy" not in sent
+        assert "the child" not in sent.lower()
     assert all("Ada" in c.system for c in claude.calls)
 
 
@@ -971,7 +967,7 @@ def test_parse_story_uses_the_name(pipeline, store):
     store.settings.child_name = "Ada"
     assert pipeline.parse_story({"chunks": ["Ada ran. " + "word " * 30] * 4}).title == "Ada's Story"
     with pytest.raises(GenerationError, match="Ada is not in it"):
-        pipeline.parse_story({"title": "t", "chunks": ["Buddy ran. " + "word " * 30] * 4})
+        pipeline.parse_story({"title": "t", "chunks": ["The child ran. " + "word " * 30] * 4})
 
 
 @pytest.mark.parametrize("name", ["D'Angelo", "D\u2019Angelo"])
@@ -986,7 +982,7 @@ def test_parse_story_accepts_either_apostrophe(pipeline, store, name):
 
 def test_evergreen_media_paths_per_name():
     s = eg.STORIES[0]
-    names = ["Buddy", "Ada", "ada", "Zoë", "Zoe", "A/B", "A B", "../..", "🦆"]
+    names = ["the child", "Ada", "ada", "Zoë", "Zoe", "A/B", "A B", "../..", "🦆"]
     rels = {Pipeline.eg_story_media(s, n)["chunk_0"] for n in names}
     assert len(rels) == len(names)
     for rel in rels:
@@ -1009,9 +1005,9 @@ def test_name_change_makes_new_evergreen_audio_and_never_plays_the_old(store, cl
     assert p.status()["evergreen_stories_missing"] == []
     assert p.job_story() == "fallback"
     it = next(i for i in store.content.list("story") if i.meta["source"] == "evergreen")
-    assert "Ada" in it.meta["text"] and "Buddy" not in json.dumps(it.meta)
+    assert "Ada" in it.meta["text"] and "the child" not in json.dumps(it.meta).lower()
 
-    store.settings.child_name = "Buddy"
+    store.settings.child_name = "the child"
     assert p.status()["evergreen_stories_missing"] == []
 
 
@@ -1045,6 +1041,7 @@ def digest(requests):
 
 def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
     """Hashes of every request when the child's world is empty."""
+    store.settings.child_name = "Ada"
     long_subject = "a  smiling turtle\n" + "with one more balloon " * 12  # cut at 200 characters
     clients.claude = FakeClaude(responder({"coloring_theme": [coloring(long_subject)]}))
     p = Pipeline(store, clients, clock, rng=random.Random(0))
@@ -1057,20 +1054,20 @@ def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
     sent = {**claude, "image": media.image_prompts,
             "tts": [media.tts_texts, media.tts_styles]}
     assert {k: digest(v) for k, v in sent.items()} == {
-        "weather": "789efc32e4537af6",
-        "weather sentence_review": "b4060a36af081413",
-        "story": "0c4b6ffb09d83dfa",
-        "story_review": "bc068f13bef09355",
-        "letter_words": "39279e87373f67df",
-        "letter_review": "86c8f418943dbaf7",
-        "letter_image_review": "238c0956d38e6130",
-        "coloring_theme": "89c4ddfba17cc99c",
-        "coloring page theme_review": "99bef5445a981324",
-        "coloring_image_review": "d0845cea5bec0452",
-        "evergreen_coloring_image_review": "e9d15a7a04ef2deb",
-        "evergreen_letter_image_review": "03ededb4e040f2b9",
+        "weather": "62c69da7a9d954ed",
+        "weather sentence_review": "56731a4f4a01601b",
+        "story": "3037cae71d529fc4",
+        "story_review": "8273073c6e4d2063",
+        "letter_words": "872276918ddf3035",
+        "letter_review": "46b2570e15ec6d56",
+        "letter_image_review": "c40d02b5b59643b2",
+        "coloring_theme": "506848e3e53ede49",
+        "coloring page theme_review": "d9a780b7ab6e750a",
+        "coloring_image_review": "3ff1b7c3ba38f6cb",
+        "evergreen_coloring_image_review": "1f55513bc9071d29",
+        "evergreen_letter_image_review": "b8a464e8366561b2",
         "image": "9d0709fa0974792c",
-        "tts": "e0b2c1f2e8ec4aee",
+        "tts": "41d9a8a6c98d4871",
     }
 
 
@@ -1085,7 +1082,7 @@ def test_only_story_and_coloring_requests_contain_the_world(pipeline, claude, wo
             sent = c.system + c.text()
             assert not [n for n in (*PRIVATE_NAMES, PLACE) if n in sent], c.purpose
     prompts = {c.purpose: c.text() for c in claude.calls}
-    assert "one place from Buddy's world" in prompts["story"]
+    assert "one place from the child's world" in prompts["story"]
     assert "put its name in comfort_thing" in prompts["coloring_theme"]
 
 
@@ -1254,3 +1251,23 @@ def test_a_clear_background_is_reviewed_as_white(pipeline, px):
     assert (media_type, seen.mode) == ("image/png", "RGB")
     assert seen.getpixel((0, 0)) == (0, 0, 0)
     assert seen.getpixel((seen.width - 1, 0)) == (255, 255, 255)
+
+
+def test_texts_without_a_name():
+    texts = child_texts("the child")
+    for t in texts.values():
+        assert '"the child", a' not in t and 'first name "the child"' not in t
+        assert "named the child" not in t and "{" not in t.replace("{x}", "")
+        assert not re.findall(r"(?:^|[.!?|] |\n- )the child", t, re.M)
+    assert "The Garden Helper" in texts["evergreen"]
+    assert "Wow, you kept trying!" in texts["evergreen"]
+    assert "the child the" not in texts["evergreen"].lower()
+
+
+def test_stories_pass_their_checks_without_a_name(pipeline, store):
+    for story in eg.stories(store.settings.child_name):
+        data = {"title": story.title, "chunks": list(story.chunks)}
+        assert pipeline.parse_story(data).title == story.title
+    words = "Hop, hop, hop went the little frog. " * 4
+    untitled = pipeline.parse_story({"chunks": ["The child ran. " + words] * 4})
+    assert untitled.title == "The child's Story"

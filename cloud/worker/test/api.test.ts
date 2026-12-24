@@ -138,10 +138,10 @@ describe("control commands", () => {
     expect(await g.json()).toEqual({ ...cfg, phone_number: TEST_SETTINGS.fromNumber });
   });
 
-  it("config from an older box has no child_name: Buddy", async () => {
+  it("config from an older box has no child_name: the child", async () => {
     const old = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800 };
     expect((await putJson("control/config.json", old)).status).toBe(200);
-    expect((await w.deps.repo.getConfig()).child_name).toBe("Buddy");
+    expect((await w.deps.repo.getConfig()).child_name).toBe("the child");
   });
 
   it("child_name is limited like on the box: 1 to 30 characters, trimmed, no control characters", async () => {
@@ -158,7 +158,7 @@ describe("control commands", () => {
   });
 
   describe("phone_line", () => {
-    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800, child_name: "Buddy" };
+    const cfg = { quiet_hours: { start: "20:00", end: "06:30" }, timezone: "UTC", review_delay_s: 1800, child_name: "the child" };
     const caller = (i: number, extra: object = {}) => ({ id: `c_${i}`, name: `Caller ${i}`, number: `+1555123${1000 + i}`, ...extra });
     const callers = (n: number) => Array.from({ length: n }, (_, i) => caller(i));
     const put = (phone_line: unknown) => putJson("control/config.json", { ...cfg, phone_line });
@@ -170,10 +170,16 @@ describe("control commands", () => {
         { callers: callers(20), reply_contact: null },
         { callers: [caller(1, { id: "x".repeat(64), name: "🦆".repeat(30) })], reply_contact: null },
         { callers: [], reply_contact: null },
+        { callers: [caller(1, { per_day: 1 }), caller(2, { per_day: 20 }), caller(3, { per_day: null })], reply_contact: null },
       ]) {
         expect((await put(line)).status).toBe(200);
         expect(await served()).toEqual(line);
       }
+    });
+
+    it("ignores the box's hold", async () => {
+      await put({ callers: [caller(1, { hold: true, per_day: 3 })], reply_contact: null });
+      expect(await served()).toEqual({ callers: [caller(1, { per_day: 3 })], reply_contact: null });
     });
 
     it("is cleared by a box that sends none", async () => {
@@ -204,6 +210,7 @@ describe("control commands", () => {
         ["duplicate ids", { callers: [caller(1), caller(2, { id: "c_1" })], reply_contact: null }],
         ["unlisted reply_contact", { callers: [caller(1)], reply_contact: "c_2" }],
         ["no reply_contact", { callers: [caller(1)] }],
+        ...[0, 21, 2.5, "3", true].map((per_day): [string, unknown] => [`per_day ${per_day}`, one({ per_day })]),
       ];
       for (const [what, line] of bad) {
         const res = await putJson("control/config.json", { ...cfg, timezone: "Europe/Berlin", phone_line: line });
@@ -262,6 +269,28 @@ describe("control commands", () => {
     }
     expect((await putJson("control/child_user/r1.json", { ...NEW, recorded_at: "2026-11-25T15:15:00" })).status).toBe(422);
     expect((await putJson("control/child_user/r1-withhold.json", { ...NEW })).status).toBe(422);
+    for (const approved of ["true", 1, null]) {
+      expect((await putJson("control/child_user/r1.json", { ...NEW, approved })).status, JSON.stringify(approved)).toBe(422);
+    }
+  });
+
+  it("remembers a parent's approval, also when repeated, and a withhold still wins", async () => {
+    const approved = async (id: string) => await w.deps.repo.getChildMessage(id);
+    for (const result of ["registered", "exists"]) {
+      const res = await putJson("control/child_user/r1.json", { ...NEW, approved: true });
+      expect(await res.json()).toMatchObject({ result });
+    }
+    expect(await approved("r1")).toMatchObject({ approved: 1, status: "pending" });
+
+    await putJson("control/child_user/r2-withhold.json", { action: "withhold", rec_id: "r2" });
+    const late = await putJson("control/child_user/r2.json", { ...NEW, rec_id: "r2", approved: true });
+    expect(await late.json()).toMatchObject({ result: "withheld" });
+    expect((await approved("r2"))?.status).toBe("withheld");
+
+    await putJson("control/child_user/r3.json", { ...NEW, rec_id: "r3" });
+    const again = await putJson("control/child_user/r3.json", { ...NEW, rec_id: "r3", approved: true });
+    expect(await again.json()).toMatchObject({ result: "exists" });
+    expect(await approved("r3")).toMatchObject({ approved: 0, status: "pending" });
   });
 
   it("withhold works before or after new", async () => {

@@ -31,6 +31,7 @@ function parseName(v: unknown, what: string): string {
 }
 
 const MAX_CALLERS = 20;
+const MAX_PER_DAY = 20;
 const CALLER_ID_RE = /^[A-Za-z0-9_]{1,64}$/;
 const E164_RE = /^\+[1-9]\d{6,14}$/;
 
@@ -42,13 +43,17 @@ export function parsePhoneLine(v: unknown): PhoneLine {
   const callers: Caller[] = [];
   o.callers.forEach((entry: unknown, i) => {
     const where = `phone_line caller ${i + 1}`;
-    const { id, name, number } = obj(entry);
+    const { id, name, number, per_day } = obj(entry);
     if (typeof id !== "string" || !CALLER_ID_RE.test(id) || id === DEFAULT_ID) throw new ControlError(`${where}: bad id`);
     if (typeof number !== "string" || !E164_RE.test(number)) throw new ControlError(`${where}: number must be E.164`);
     if (HIDDEN_NUMBERS.has(number)) throw new ControlError(`${where}: number stands for hidden callers`);
     if (callers.some((c) => c.id === id)) throw new ControlError(`${where}: same id as another caller`);
     if (callers.some((c) => c.number === number)) throw new ControlError(`${where}: same number as another caller`);
-    callers.push({ id, name: parseName(name, `${where} name`), number });
+    if (per_day != null && (typeof per_day !== "number" || !Number.isInteger(per_day) || per_day < 1 || per_day > MAX_PER_DAY)) {
+      throw new ControlError(`${where}: per_day must be a whole number 1..${MAX_PER_DAY} or null`);
+    }
+    // Kept as sent: the box compares GET /api/config with its own list.
+    callers.push({ id, name: parseName(name, `${where} name`), number, ...(per_day !== undefined && { per_day }) });
   });
   const reply = o.reply_contact;
   if (reply !== null && !callers.some((c) => c.id === reply)) {
@@ -98,6 +103,7 @@ export function validateControl(key: string, body: unknown): void {
   if (o.duration_s !== undefined && o.duration_s !== null && typeof o.duration_s !== "number") {
     throw new ControlError("duration_s must be a number");
   }
+  if (o.approved !== undefined && typeof o.approved !== "boolean") throw new ControlError("approved must be a boolean");
 }
 
 /** Apply a validated control object. Idempotent. */
@@ -120,6 +126,7 @@ export async function applyControl(repo: Repo, key: string, body: unknown, now: 
           media_key: o.media_key as string,
           recorded_at: iso(parseIso(o.recorded_at)!),
           duration_s: typeof o.duration_s === "number" ? o.duration_s : null,
+          approved: o.approved === true,
         },
         nowIso,
       );

@@ -158,7 +158,6 @@ def test_newer_schema_closes_connection(tmp_path, monkeypatch):
 
 # -- finding 4: pending/failed weather refresh never displaces servable weather
 def test_pending_weather_refresh_keeps_approved_item(store):
-    assert store.settings.approval_required(store.box_day())
     d = date(2026, 3, 10)
     first = store.content.add("weather", for_date=d, safety=Safety.PASSED,
                               approval=Approval.PENDING)

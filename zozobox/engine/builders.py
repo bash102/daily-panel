@@ -318,7 +318,10 @@ def _reply_saved(eng: "Engine", step: RecordStep, rec, error) -> None:
             "duration_s": rec.duration_s})
         return
     rel = store.rel_media(rec.path)
-    r = store.recordings.put(Slot.CHILD_USER, rel, duration_s=rec.duration_s, created_at=step.started_at)
+    with store.db.tx():
+        r = store.recordings.put(Slot.CHILD_USER, rel, duration_s=rec.duration_s,
+                                 created_at=step.started_at,
+                                 held="child" in store.settings.holds)
     eng.enqueue_upload(rel, rec.path)
     store.events.append(EventType.RECORDING, {
         "slot": Slot.CHILD_USER.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},

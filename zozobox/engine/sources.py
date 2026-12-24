@@ -219,7 +219,7 @@ class DirSoundboard:
 
 class StoreSoundboard:
     """The soundboard the engine process uses: the TTS starter clips from the
-    content store that are servable (approved in the first month, SPEC 7.1),
+    content store that are servable (approved, or auto when the kind isn't held),
     plus every audio file the owner imported into `directory` (no approval:
     the parent chose them). The legacy `starter/` subdirectory is ignored, so
     ungated TTS clips from an older bootstrap are never played."""

@@ -107,15 +107,16 @@ The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, wi
 
 | Key | Body | Effect |
 |---|---|---|
-| `control/config.json` | `{"quiet_hours": {"start": "HH:MM", "end": "HH:MM"}, "timezone": "<IANA>", "review_delay_s": <int 0..604800>, "child_name": "<name>", "phone_line": {"callers": [{"id", "name", "number"}], "reply_contact": "<id>" or null}}` | Replaces the worker's config. `child_name` and `phone_line` are optional (see below). Defaults until the first push: 19:00–07:00, `America/New_York`, 3600, `Buddy`. |
-| `control/child_user/<rec_id>.json` | `{"action": "new", "rec_id", "media_key", "recorded_at", "duration_s"}` | Registers a pending message from the child. `rec_id` must match the key and be `[A-Za-z0-9_]{1,100}` (the store uses uuid hex). `media_key` must be under `recordings/child_user/`. `duration_s` is a number or null. |
+| `control/config.json` | `{"quiet_hours": {"start": "HH:MM", "end": "HH:MM"}, "timezone": "<IANA>", "review_delay_s": <int 0..604800>, "child_name": "<name>", "phone_line": {"callers": [{"id", "name", "number", "hold", "per_day"}], "reply_contact": "<id>" or null}}` | Replaces the worker's config. `child_name` and `phone_line` are optional (see below). Defaults until the first push: 19:00–07:00, `America/New_York`, 3600, `the child`. |
+| `control/child_user/<rec_id>.json` | `{"action": "new", "rec_id", "media_key", "recorded_at", "duration_s", "approved"}` | Registers a pending message from the child. `approved` is optional: the box sends `true` for a message a parent approved on the box and omits it otherwise. An `approved` that is not a boolean is refused with 422, and a worker from before the field ignores it. `rec_id` must match the key and be `[A-Za-z0-9_]{1,100}` (the store uses uuid hex). `media_key` must be under `recordings/child_user/`. `duration_s` is a number or null. |
 | `control/child_user/<rec_id>-withhold.json` | `{"action": "withhold", "rec_id"}` | Never publish it. If it is already published, unpublish it. Final. |
 | any other `control/...` | any JSON | Stored, not applied (`applied: false`). |
 
-`child_name` is what the phone line and the text call the child. When it is absent (a box from before the setting) the name is `Buddy`. When present it must be a string of 1 to 30 characters after trimming, with no control characters or line breaks, or the whole config is refused with a 422. The Pi also normalizes it to Unicode NFC and collapses runs of spaces before saving it.
+`child_name` is what the phone line and the text call the child. When it is absent (a box from before the setting) the name is `the child`, which is also what the box sends while no name is saved. When present it must be a string of 1 to 30 characters after trimming, with no control characters or line breaks, or the whole config is refused with a 422. The Pi also normalizes it to Unicode NFC and collapses runs of spaces before saving it.
 
 `phone_line` is who may call and who hears the child's messages:
 - At most 20 `callers`. An `id` is `[A-Za-z0-9_]{1,64}` and never `default`. A `name` follows the rules of `child_name`. A `number` is E.164 (`+` and 7 to 15 digits) and not one of the numbers Twilio reports for hidden callers. Ids and numbers are unique.
+- The box also sends each caller's `hold` (a boolean: their messages wait for a parent's OK) and `per_day` (a whole number 1 to 20, or `null` for no limit). The worker ignores `hold`. It keeps `per_day`, returns it on `GET /api/config`, and refuses a config with any other value with a 422; a caller without the field has no limit. At the limit the phone line records nothing from that caller until the next day in `timezone`.
 - `reply_contact` is a listed caller's id, or `null` for nobody.
 - Anything else, an explicit `"phone_line": null` included, refuses the whole config with a 422. The error never quotes a number.
 - When it is absent (a box from before the caller list) or the list is empty, the worker uses `REPLY_CONTACT_NUMBER` as the only caller and the reply contact, under the name Grandma-La.
@@ -131,6 +132,7 @@ The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, wi
   - A message recorded during quiet hours starts its clock when they end.
   - A window that runs out exactly at the start of quiet hours publishes when they end.
 - `publish_at` is recomputed on every run, so a config change applies to messages still pending.
+- A message registered with `"approved": true` has a review delay of 0: it is due at once, and still never publishes during quiet hours.
 - A message publishes when all of these hold:
   - `now >= publish_at`
   - it is not quiet hours now
@@ -151,9 +153,10 @@ Each pass:
    - `media_key` is the recording's media path, which the engine already queued for upload.
    - `recorded_at` is the recording's `created_at`.
    - Superseded or withheld recordings are not announced.
+   - A held recording (`child` in the `holds` setting) is not announced either, but its audio still uploads for the archive. Once a parent approves it, the next pass announces it with `"approved": true`, however old it is by then, unless a newer one is live or was itself replaced.
    - Each id is announced once (tracked in `sync_state.json`).
 3. **Upload.**
-   - **Withholds first.** Every pending `control/child_user/<id>-withhold.json` is sent before anything else, ignoring its backoff. A withhold must reach the cloud before the review window can end (SPEC 2.2.4), even right after a long outage.
+   - **Withholds first.** Every pending `control/child_user/<id>-withhold.json` is sent before anything else, ignoring its backoff. A withhold must reach the cloud before the review window can end (SPEC 2.2.4), even right after a long outage. While the withhold of a newer (or purged) message from the child is unconfirmed, an older one is not announced to the cloud: it would be filed as superseded for good.
    - **Stale "new" commands are dropped.** Just before a `control/child_user/<id>.json` "new" command is sent, the client looks the recording up. Only the current live reply can be announced. Replaced, withheld and purged replies are dropped on retry. Audio uploads for archival are separate.
    - Then the client claims outbox batches:
    - File items are sent with `PUT` as raw bytes, with the item's `content_type`, or a type guessed from the file name.
@@ -162,11 +165,11 @@ Each pass:
    - When the box is offline, only the item that was actually tried is marked failed. The rest of the batch goes back to the queue, due now, with its attempt count unchanged, and the pass skips its remaining network steps.
    - A 401/403 stops the batch the same way.
    - A file that no longer exists locally is closed out with a warning, because it can never upload.
-4. **Config check.** `GET /api/config`. When the worker reports another config than the box's, the client queues it again: never while one is still waiting to upload, and at most once an hour. A worker that does not report `phone_line` is too old to store it, so the check is skipped.
+4. **Config check.** `GET /api/config`. When the worker reports another config than the box's (a caller's `hold` doesn't count, because only the box uses it), the client queues it again: never while one is still waiting to upload, and at most once an hour. A worker that does not report `phone_line` is too old to store it, so the check is skipped.
 5. **Caller messages.** `GET /api/allowed_callers/messages?since=<watermark minus 2 hours>`, in pages of 50. `recorded_at` is when a recording started, so a long message, or one the worker had to copy again (it retries for about an hour), can appear after a newer one. Such a message is still imported: it goes live, or is archived as superseded when a newer message from the same caller is live. A message is skipped when its id was imported before. The client checks, in order: the `caller_imported` ids in `sync_state.json`, the store, and the `recording` events with `source: "cloud"` in the store's event log. Events survive a purge, so a message the parent purged never comes back, even when `sync_state.json` is lost. Each new message is handled like this:
    - The client downloads it and loudness-normalizes it to -16 LUFS, 48 kHz mono WAV (`zozobox.audio.loudness.normalize`, when ffmpeg is present). If normalizing fails, it keeps the original audio.
    - It writes the audio to `media/<key>`, i.e. `media/recordings/allowed_callers/YYYY/MM/DD/<id>.wav`.
-   - It calls `store.recordings.put(Slot.ALLOWED_CALLERS, key, rec_id=id, created_at=recorded_at, duration_s=..., caller_id=..., meta={"source": "cloud", "key": key, "caller_id": ..., "caller": ..., "caller_name": ...})`. The new message is live and supersedes that caller's previous one only, and the messages (red) button's LED shows it as unheard. A message older than that caller's live one is archived as superseded. No `caller_id` and `default` count as the same caller.
+   - It calls `store.recordings.put(Slot.ALLOWED_CALLERS, key, rec_id=id, created_at=recorded_at, duration_s=..., caller_id=..., meta={"source": "cloud", "key": key, "caller_id": ..., "caller": ..., "caller_name": ...})`. The new message is live and supersedes that caller's previous one only, and the messages (red) button's LED shows it as unheard. A message older than that caller's live one is archived as superseded. No `caller_id` and `default` count as the same caller. When that caller's messages are held (the caller's `hold`; no `caller_id` and `default` could be anyone, so they are held if any listed caller is), it is stored as `held` instead: it changes nothing on the box until a parent approves it.
    - It logs a `recording` event.
    - The watermark is the newest `recorded_at` handled. It advances per message and never goes back, so a failed download is retried next pass.
    - Offline, 408, 429 and 5xx errors are retried forever. A failure that retrying cannot fix (another 4xx such as a 404 for a missing object, a key outside `recordings/allowed_callers/` and `recordings/grandma/`, an empty body) is retried for 3 passes. After that the message is recorded in `caller_skipped`, reported once as an error, and the watermark moves past it, so newer messages still arrive.

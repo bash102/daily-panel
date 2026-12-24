@@ -21,7 +21,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
-from ..store.settings import DEFAULT_CHILD_NAME
+from ..store.settings import DEFAULT_CHILD_NAME, child_names
 from .spend import Usage, anthropic_usage
 
 log = logging.getLogger(__name__)
@@ -221,14 +221,17 @@ def default_fake_response(call: ClaudeCall) -> dict[str, Any]:
     if p.startswith("story"):
         m = re.search(r"^- (.+) \(aged ", call.text(), re.M)
         child = m.group(1) if m else DEFAULT_CHILD_NAME
+        if child == child_names(DEFAULT_CHILD_NAME)["Child"]:
+            child = DEFAULT_CHILD_NAME
+        Child = child_names(child)["Child"]
         return {
-            "title": f"{child} and the Sharing Picnic",
+            "title": f"{Child} and the Sharing Picnic",
             "theme": "sharing at a picnic",
             "value": "sharing",
             "chunks": [
                 f"One sunny morning, {child} packed a little basket. In went two red apples, "
                 "a soft blanket, and a teddy bear named Bobo. Off to the park!",
-                f"At the park, {child} met a friend named Mia. Mia had no snack. {child} looked "
+                f"At the park, {child} met a friend named Mia. Mia had no snack. {Child} looked "
                 f"at the two red apples. Hmm. Then {child} smiled and said, here you go!",
                 "Mia gave a big happy smile. Crunch, crunch, crunch! The two friends ate "
                 "their apples on the soft blanket and watched the ducks say quack quack.",

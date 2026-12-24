@@ -18,9 +18,8 @@ the dashboard. A reviewer that cannot be reached (outage, bad key) is not a
 rejection: the content is withheld and a `content_error` is logged.
 
 Every stored item, evergreen copies and phrases included, goes through the
-store's first-month approval gate (SPEC 7.1): approval is left to the store
-default, so it is `pending` while settings.approval_required(day) holds,
-except weather, which is always `auto` (it still needs the safety review).
+store's parent-approval gate (SPEC 7.1): approval is left to the store
+default, so it is `pending` while its kind is in settings.holds, else `auto`.
 
 A job that exceeds its timeout is cancelled cooperatively: it stops at its
 next checkpoint (before any paid call or store write) and removes its partial
@@ -55,6 +54,7 @@ from typing import Any, Callable, Iterator
 
 from ..config import LETTER_CARD_WORDS
 from ..phone_line import caller_phrases, effective
+from ..store.settings import child_names
 from . import evergreen as eg
 from . import prompts as P
 from .claude import AnthropicClaude, ClaudeAPI, ClaudeError, DEFAULT_CLAUDE_MODEL, image_block
@@ -539,7 +539,7 @@ class Pipeline:
         chunks = rechunk([str(c) for c in raw])
         if not chunks:
             raise GenerationError("story: empty")
-        story = Story(_clean(data.get("title"), 80) or f"{child}'s Story",
+        story = Story(_clean(data.get("title"), 80) or f"{child_names(child)['Child']}'s Story",
                       _clean(data.get("theme"), 120), _clean(data.get("value"), 60), chunks)
         lo, hi = self.config.story_words
         n = _words(story.text)
@@ -842,8 +842,7 @@ class Pipeline:
     def _copy_evergreen(self, kind: str, media: dict[str, str], meta: dict[str, Any], *,
                         for_date: date | None = None, source: str = "evergreen"):
         """Serve a copy (so purging the served item never deletes the master).
-        Approval follows the store default: pending during the first month
-        (SPEC 7.1), except weather, which is always auto."""
+        Approval follows the store default (SPEC 7.1)."""
         self._checkpoint()
         d = self._item_dir(kind)
         try:
@@ -916,9 +915,9 @@ class Pipeline:
                 if it.meta.get("key") == key]
 
     def bootstrap_phrases(self, *, force: bool = False) -> dict[str, str]:
-        """TTS the fixed phrases. Like every item they follow the first-month
-        approval gate: a new phrase is pending until a parent approves it, and
-        a replaced phrase stays in use until its replacement is servable."""
+        """TTS the fixed phrases. Like every item they follow the approval gate:
+        while phrases are held a new one is pending until a parent approves it,
+        and a replaced phrase stays in use until its replacement is servable."""
         out: dict[str, str] = {}
         for key, text in phrase_texts(self.store).items():
             try:

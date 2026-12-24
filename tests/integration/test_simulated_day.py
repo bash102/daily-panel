@@ -58,7 +58,6 @@ def test_simulated_day(tmp_path, worker):
     assert nightly == {"weather": "generated", "story": "generated", "letter": "generated",
                        "coloring": "generated"}
 
-    # -- the parent approves everything on the dashboard (first month) -------
     pending = store.content.pending_approval()
     assert {it.kind for it in pending} >= {"phrase", "story", "letter", "coloring", "soundboard"}
     assert "weather" not in {it.kind for it in pending}  # weather needs no approval
@@ -139,8 +138,6 @@ def test_simulated_day(tmp_path, worker):
         assert audio_in.muted_during == [True, True]
         assert not audio.speaker_is_muted
 
-        # Soundboard: the one approved clip of the TTS starter pack (SPEC 7.1:
-        # unapproved generated items are never served in the first month).
         for _ in range(3):
             press(Role.SOUNDBOARD)
         sb_played = [p for p in audio.plays if p.path.parent.name == "soundboard"]
