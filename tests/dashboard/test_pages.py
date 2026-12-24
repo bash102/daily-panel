@@ -2237,7 +2237,7 @@ def test_last_name_saves_and_stays_out_of_the_log(dash, client):
     client.post("/settings", _form())  # a page opened before the field existed
     assert dash.store.settings.child_last_name == "Lovelace"
     r = client.post("/settings", _form(child_last_name="x" * 31))
-    assert r.status_code == 400 and "Child&#39;s last name" in r.text
+    assert r.status_code == 400 and "Child&#39;s last name: must be 0..30" in r.text
     client.post("/settings", _form(child_last_name=""))
     assert dash.store.settings.child_last_name == ""
     assert "Lovelace" not in str([e.payload for e in dash.store.events.query("settings_changed")])

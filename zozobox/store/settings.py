@@ -169,17 +169,15 @@ def _has_control_chars(s: str) -> bool:
     return any(unicodedata.category(c) in ("Cc", "Zl", "Zp", "Cs") for c in s)
 
 
-def _parse_child_name(v: Any) -> str:
-    name = _clean(v) if isinstance(v, str) else ""
-    if not 1 <= len(name) <= CHILD_NAME_MAX:
-        raise SettingsError(f"must be 1..{CHILD_NAME_MAX} characters")
-    if _has_control_chars(name):
-        raise SettingsError("must not contain control characters or line breaks")
-    return name
+def _parse_child_name(lo: int) -> Callable[[Any], str]:
+    def parse(v: Any) -> str:
+        if not isinstance(v, str) or not lo <= len(name := _clean(v)) <= CHILD_NAME_MAX:
+            raise SettingsError(f"must be {lo}..{CHILD_NAME_MAX} characters")
+        if _has_control_chars(name):
+            raise SettingsError("must not contain control characters or line breaks")
+        return name
 
-
-def _parse_child_last_name(v: Any) -> str:
-    return "" if isinstance(v, str) and not _clean(v) else _parse_child_name(v)
+    return parse
 
 
 def child_names(name: str, stand_in: str = DEFAULT_CHILD_NAME) -> dict[str, str]:
@@ -290,8 +288,8 @@ SPECS: dict[str, _Spec] = {
     "spend_cap_usd": _Spec(30.0, _range(0.0, 10_000.0, "spend_cap_usd"), _ident),
     "review_delay_s": _Spec(3600, _parse_int_range(0, 7 * 86400, "review_delay_s"), _ident),
     "holds": _Spec(("story", "letter", "coloring", "phrase", "soundboard"), _parse_holds, list),
-    "child_name": _Spec(DEFAULT_CHILD_NAME, _parse_child_name, _ident),
-    "child_last_name": _Spec("", _parse_child_last_name, _ident, private=True),
+    "child_name": _Spec(DEFAULT_CHILD_NAME, _parse_child_name(1), _ident),
+    "child_last_name": _Spec("", _parse_child_name(0), _ident, private=True),
     "caregivers": _Spec(
         (), _parse_list(MAX_CAREGIVERS, _parse_caregiver, _ident), list, private=True
     ),
