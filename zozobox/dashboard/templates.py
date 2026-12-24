@@ -263,7 +263,7 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% if h.items is none %}<p class="warn">Unavailable.</p>
 {% else %}<p class="small muted">Each press plays the next card in this order. A card prints once a day; after that a press only plays its words. The story has its own button.</p>
 {% for t in h.items %}{% set story = t.kind == 'story' %}{% set verb = 'heard' if story else 'printed' %}<div class="today">
-{% if t.item and not story %}{% set pic = '/card/' ~ t.item.id ~ '.png' ~ ('?' ~ units if t.kind == 'weather') %}<a class="pic" href="{{ pic }}"><img loading="lazy" width="112" height="150" src="{{ pic }}" alt="The {{ t.kind }} card, full size"></a>{% endif %}
+{% if t.item and not story %}<a class="pic" href="/card/{{ t.item.id }}.png"><img loading="lazy" width="112" height="150" src="/card/{{ t.item.id }}.png" alt="The {{ t.kind }} card, full size"></a>{% endif %}
 {% set name = t.item and (t.item.meta.get('title') or t.item.meta.get('letter') or t.item.meta.get('summary')) %}
 <div><h3>{{ t.kind|capitalize }}{{ ': ' ~ name if name }}
 {% if t.done %} <span class="chip ok">{{ verb }} today</span>

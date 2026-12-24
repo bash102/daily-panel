@@ -640,14 +640,13 @@ def test_settings_save(dash, client):
 def test_weather_units_switch_the_card(dash, client, items):
     url = f"/card/{items['weather'].id}.png"
     assert 'value="metric" checked' in client.get("/settings").text
-    # Browsers keep a card for an hour, so the other unit needs another address.
-    assert f'src="{url}?metric"' in client.get("/").text
     celsius = client.get(url)
     assert "saved" in client.post("/settings", _form(units="imperial")).headers["location"]
     assert dash.store.settings.units == "imperial"
     assert 'value="imperial" checked' in client.get("/settings").text
-    assert f'src="{url}?imperial"' in client.get("/").text
     assert client.get(url).content != celsius.content
+    assert celsius.headers["cache-control"] == "private, no-cache"
+    assert "max-age" in client.get(f"/card/{items['letter'].id}.png").headers["cache-control"]
     client.post("/settings", _form())  # a page opened before the field existed
     assert dash.store.settings.units == "imperial"
 

@@ -536,7 +536,6 @@ def create_app(
     @app.get("/")
     def home(request: Request, _s: Session = Depends(authed)):
         return render(request, "home.html", active="/", title="Home", h=Q.home(store),
-                      units=Q.safe(lambda: store.settings.units, "", "units"),
                       sounds=Q.safe(lambda: Q.sounds(soundboard, phrases), None, "soundboard"))
 
     @app.post("/phone-card")
@@ -573,8 +572,10 @@ def create_app(
         except Exception:
             log.exception("dashboard: cannot draw the card of %s", item_id)
             raise _NotFound() from None
+        # The weather card changes with the units setting.
+        cache = "no-cache" if item.kind is Kind.WEATHER else "max-age=3600"
         return Response(out.getvalue(), media_type="image/png",
-                        headers={"Cache-Control": "private, max-age=3600"})
+                        headers={"Cache-Control": f"private, {cache}"})
 
     # -- approvals --------------------------------------------------------------------
     @app.get("/approvals")
