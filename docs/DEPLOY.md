@@ -270,7 +270,7 @@ Weather, letter words and the fixed phrases never use the lists.
 | Change | What happens to that person's messages |
 |---|---|
 | Change the name, or the number, but not both | They stay, and so does the private link. A new name needs a new clip. Clearing only the number is such a change. |
-| Type only a new name over a caller who has no number | It counts as a new name for the same person: the messages and the link stay. If it is the name of another caller without a number, the row counts as that caller. |
+| Type only a new name over a caller who has no number | It counts as a new name for the same person: the messages and the link stay. |
 | Change the name and the number in one save, also when there was no number before | It counts as someone else: the old message stops playing and the link stops working. To correct both for the same person, save twice. |
 | Remove (clear both fields) | They stop playing, on the box and for the light. They stay in the archive and in the history. The link stops working. |
 | Add a removed person again | They start fresh: their old message stays silent until they leave a new one. |

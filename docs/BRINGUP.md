@@ -423,7 +423,7 @@ The test caller has no number, so no text is sent while they hear the child's me
 **Hear the child's message**
 10. [ ] On **Recordings**, press **Record a message for Nana**. The box beeps, after inviting the child to talk once that sentence is voiced. Say a test sentence into the handset. Press red to stop. If the child's messages wait for your OK, approve it.
 11. [ ] Wait about seven minutes, then reload the page on the phone. Under the child's latest message there is the date and a player. Play it: you hear the test sentence.
-12. [ ] Even if step 11 failed, press **Withhold** for the test message on **Recordings**. Wait until it shows **Cloud confirmed withholding**. Don't go on before that: the person you noted must never be able to hear the test message.
+12. [ ] Do this even if step 11 failed. On **Recordings**, play the child's message at the top. If it is your test sentence, press **Withhold** and confirm, then reload the page until **History** shows **Cloud confirmed withholding** next to it. If the test message still waits in **Approvals**, reject it there instead. If nothing was recorded, withhold nothing. Go on only when one of these is done: the person you noted must never be able to hear the test message.
 
 **An ordinary caller**
 13. [ ] In **Settings → Phone line**, choose the noted person to hear the child's messages again and press **Save phone line**. Wait a minute and reload the page on the phone: the child's message is gone, and **Record** is still there.
