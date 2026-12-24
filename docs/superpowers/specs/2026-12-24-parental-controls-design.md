@@ -29,6 +29,8 @@ A parent decides what waits for their OK before the child or the family hears it
 | Soundboard clips made by the computer voice | same |
 | Weather cards | off |
 
+A new box has no approval period, so the five kinds in the middle start on.
+
 Under the switches: "Messages from callers: choose for each person under Phone line."
 
 The switches replace the "Automatic approval starts on" date. A kind stays held until a parent switches it off, instead of ending on a date nobody remembers.
@@ -44,12 +46,12 @@ The switches replace the "Automatic approval starts on" date. A kind stays held 
 
 1. A held message changes nothing for the child: no pulsing light and no sound. The caller's previous message stays playable.
 2. Approving makes it the caller's current message and starts the pulse, unless a newer one was already approved.
-3. A switch affects messages and content that arrive after it is changed. What is already waiting stays on Approvals after a switch is turned off.
+3. A switch affects messages and content that arrive after it is changed. What is already waiting stays on Approvals after a switch is turned off, and doesn't stop new items of that kind. The exception is a weather card: a newer card for the same day replaces it.
 4. A held child's message is not published, however long it waits. Approving it publishes it without the review delay, but never during quiet hours.
 5. The daily limit counts messages that were recorded, from midnight to midnight in the box's time zone. Hanging up without a message doesn't count.
 6. A caller at the limit hears "You've already left your messages for today. Please call again tomorrow!" The one caller who can hear the child's messages still can.
 7. A weather card leaves Approvals when its day is over.
-8. Every caller hears "Thank you! Your message is saved." instead of "will hear your message soon", which a hold would make untrue. They aren't told about a hold.
+8. Every caller hears "Thank you! Your message is saved. Goodbye!" instead of "will hear your message soon", which a hold would make untrue. They aren't told about a hold.
 
 ## Approaches
 
@@ -70,7 +72,7 @@ The switches replace the "Automatic approval starts on" date. A kind stays held 
 3. **Phone line:** the two caller fields (optional, so lists saved earlier still load), the daily limit and the new wording.
 4. **Panel:** the Settings card, the caller fields and held messages on Approvals.
 
-Steps 1, 2 and 4 reach the box by merging. Step 3 also needs an update of the live phone line, which the owner approves separately. An older phone line ignores the new fields, so either order is safe. Until it is updated, the limit isn't enforced.
+Steps 1, 2 and 4 reach the box by merging. Step 3 also needs an update of the live phone line, which the owner approves separately. An older phone line ignores the new fields, so nothing breaks in either order. Until it is updated, the limit isn't enforced and an approved message still waits for the review delay, so update it first.
 
 ## Limits
 

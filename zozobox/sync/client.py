@@ -288,26 +288,12 @@ class SyncClient:
 
     # -- 2. announce child replies -------------------------------------------------
     def _announce_child(self, rep: SyncReport) -> None:
-        changed = False
-        recs = self.store.recordings.history(Slot.CHILD_USER, limit=20)
-        # One approved late can be older than all of those.
-        live = self.store.recordings.live(Slot.CHILD_USER)
-        if live is not None and all(r.id != live.id for r in recs):
-            recs.append(live)
-        for rec in reversed(recs):
-            if self.state.is_announced(rec.id) or rec.status is RecStatus.HELD:
-                continue
-            if rec.status is not RecStatus.LIVE:
-                # Withheld (the dashboard queues its own withhold) or already
-                # replaced by a newer take: never announce it.
-                self.state.add_announced(rec.id)
-                changed = True
-                continue
-            if not _valid_rec_id(rec.id) or not rec.media.startswith(CHILD_PREFIX):
-                log.warning("sync: cannot announce recording %r (%s)", rec.id, rec.media)
-                self.state.add_announced(rec.id)
-                changed = True
-                continue
+        rec = self.store.recordings.live(Slot.CHILD_USER)
+        if rec is None or self.state.is_announced(rec.id):
+            return
+        if not _valid_rec_id(rec.id) or not rec.media.startswith(CHILD_PREFIX):
+            log.warning("sync: cannot announce recording %r (%s)", rec.id, rec.media)
+        else:
             record = {
                 "action": "new",
                 "rec_id": rec.id,
@@ -315,16 +301,14 @@ class SyncClient:
                 "recorded_at": iso_utc(rec.created_at),
                 "duration_s": rec.duration_s,
             }
-            if rec.meta.get("held"):
+            if rec.approved:
                 record["approved"] = True
             self.store.outbox.enqueue(child_new_key(rec.id), record=record,
                                       content_type="application/json")
-            self.state.add_announced(rec.id)
-            changed = True
             rep.announced.append(rec.id)
             log.info("sync: queued child reply %s for review/publish", rec.id)
-        if changed:
-            self._save()
+        self.state.add_announced(rec.id)
+        self._save()
 
     # -- 3. outbox ----------------------------------------------------------------
     def _drain_outbox(self, rep: SyncReport) -> None:
@@ -394,6 +378,16 @@ class SyncClient:
         rec = self.store.recordings.find(rec_id)
         return rec is None or rec.slot is not Slot.CHILD_USER or rec.status is not RecStatus.LIVE
 
+    def _newer_withhold_waits(self, item) -> bool:
+        """Until the cloud confirms withholding a newer (or purged) reply, it would
+        file this one as already replaced, for good."""
+        return self.store.db.query_one(
+            "SELECT 1 FROM outbox o LEFT JOIN recordings r ON o.remote_key = ? || r.id || '-withhold.json' "
+            "WHERE o.status<>? AND o.remote_key GLOB ? AND (r.id IS NULL OR r.created_at > "
+            "(SELECT created_at FROM recordings WHERE ? || id || '.json' = ?)) LIMIT 1",
+            (CONTROL_PREFIX, DONE, f"{CONTROL_PREFIX}*-withhold.json", CONTROL_PREFIX, item.remote_key),
+        ) is not None
+
     def _upload(self, item, rep: SyncReport) -> bool:
         """Try one claimed item. False means stop this pass (offline or auth)."""
         try:
@@ -402,6 +396,8 @@ class SyncClient:
                 self.store.outbox.mark_done(item.id)
                 rep.dropped_withheld.append(item.remote_key)
                 return True
+            if _is_new_command(item.remote_key) and self._newer_withhold_waits(item):
+                raise CloudError("waiting for the cloud to confirm withholding a newer message")
             if item.is_file:
                 path = item.local_path
                 assert path is not None

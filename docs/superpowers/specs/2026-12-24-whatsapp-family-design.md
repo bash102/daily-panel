@@ -11,7 +11,7 @@ A relative who lives abroad and uses WhatsApp for everything can leave the child
 A program can only answer WhatsApp through the WhatsApp Business Platform. Two things rule it out here:
 
 - **The terms.** Since September 23, 2026 they require using it "solely for business, commercial, and authorized purposes, and not for personal use" ([section 3](https://www.whatsapp.com/legal/WhatsApp-Terms-for-WhatsApp-Business-Platform)). A family line is personal use.
-- **Calls need a bigger account.** Calling needs a limit of 2,000 conversations a day; new accounts start at 250 and usually grow by verifying a business ([Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/messaging-limits)).
+- **Calls need a bigger account.** [Calling](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling) needs a limit of at least 2,000 different people a day; new accounts start at 250 and usually grow by verifying a business ([Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/messaging-limits)).
 
 Unofficial WhatsApp libraries break the terms too and can get the person's own account [banned](https://faq.whatsapp.com/1217634902127718).
 

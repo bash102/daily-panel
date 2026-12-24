@@ -77,7 +77,7 @@ def test_weather_leaves_approvals_when_its_day_is_over(store, clock):
     store.settings.holds = ["weather"]
     old = store.content.add("weather", safety="passed")
     assert store.content.pending_approval() == [old]
-    clock.set_local(2026, 3, 11, 0, 30)  # the box day is still the 10th
+    clock.set_local(2026, 3, 11, 0, 30)
     new = store.content.add("weather", safety="passed")
     assert store.content.pending_approval() == [new]
 
@@ -157,6 +157,18 @@ def test_needs_generation_counts_pending_items(store):
     assert not store.content.needs_generation("coloring")
     store.content.set_safety(it.id, "failed")
     assert store.content.needs_generation("coloring")
+
+
+@pytest.mark.parametrize("kind", ["story", "letter", "coloring", "weather"])
+def test_a_waiting_item_does_not_stop_new_ones_once_its_kind_is_not_held(store, kind):
+    store.settings.holds = [kind]
+    ok(store, Kind(kind), approval=None)
+    assert not store.content.needs_generation(kind)
+    store.settings.holds = []
+    assert store.content.needs_generation(kind)
+    ok(store, Kind(kind), approval=None)  # made while nothing is held
+    assert not store.content.needs_generation(kind)
+    assert store.content.current_for_today(kind).approval is Approval.AUTO
 
 
 def test_needs_generation_kinds_are_independent(store):

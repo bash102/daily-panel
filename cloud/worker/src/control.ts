@@ -49,10 +49,8 @@ export function parsePhoneLine(v: unknown): PhoneLine {
     if (HIDDEN_NUMBERS.has(number)) throw new ControlError(`${where}: number stands for hidden callers`);
     if (callers.some((c) => c.id === id)) throw new ControlError(`${where}: same id as another caller`);
     if (callers.some((c) => c.number === number)) throw new ControlError(`${where}: same number as another caller`);
-    if (per_day !== undefined && per_day !== null) {
-      if (typeof per_day !== "number" || !Number.isInteger(per_day) || per_day < 1 || per_day > MAX_PER_DAY) {
-        throw new ControlError(`${where}: per_day must be a whole number 1..${MAX_PER_DAY} or null`);
-      }
+    if (per_day != null && (typeof per_day !== "number" || !Number.isInteger(per_day) || per_day < 1 || per_day > MAX_PER_DAY)) {
+      throw new ControlError(`${where}: per_day must be a whole number 1..${MAX_PER_DAY} or null`);
     }
     // Kept as sent: the box compares GET /api/config with its own list.
     callers.push({ id, name: parseName(name, `${where} name`), number, ...(per_day !== undefined && { per_day }) });

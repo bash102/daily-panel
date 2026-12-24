@@ -1,5 +1,5 @@
 import json
-from datetime import date, time, timedelta
+from datetime import date, time
 
 import pytest
 
@@ -41,12 +41,12 @@ def test_new_store_holds_the_default_kinds(store):
     ("2026-03-10", ()),
     ("2026-03-09", ()),
     (None, ()),
-    ("soon", DEFAULT_HOLDS),  # unreadable
+    ("soon", DEFAULT_HOLDS),
 ])
 def test_old_approval_date_becomes_holds_once(tmp_path, clock, until, holds):
     with Store(tmp_path, clock=clock) as s:
         waiting = s.content.add("story", safety="passed", approval="pending")
-        with s.db.tx() as c:  # as an older version left it
+        with s.db.tx() as c:
             c.execute("DELETE FROM settings")
             c.execute("INSERT INTO settings(key, value, updated_at) VALUES (?,?,?)",
                       ("approval_required_until", json.dumps(until), "2026-03-01T00:00:00+00:00"))

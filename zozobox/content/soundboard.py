@@ -91,8 +91,6 @@ def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str
             rel = f"{MEDIA_PREFIX}/{slug}-{uuid.uuid4().hex[:8]}.wav"
             try:
                 pipeline._tts(rel, text, PURPOSE)
-                # Fixed, hand-written text: passed; approval per store default
-                # (pending while clips are held, auto otherwise).
                 item = store.content.add(Kind.SOUNDBOARD, media={"audio": rel},
                                          meta={"key": slug, "text": text, "title": slug},
                                          safety="passed")

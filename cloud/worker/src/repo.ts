@@ -21,7 +21,7 @@ export interface ChildRow {
   sms_sent_at: string | null;
   sms_attempts: number;
   updated_at: string;
-  approved: number; // 1: a parent approved it on the box, so there is no review delay
+  approved: number;
 }
 
 export interface CallerMessageRow {

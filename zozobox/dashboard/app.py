@@ -79,9 +79,9 @@ HOLD_LABELS = dict(zip(HOLD_KINDS, (
 ), strict=True))
 
 # Flash messages are chosen by code so nothing user-supplied is reflected.
-# "{child}" and "{Child}" stand for the child's name (child_names).
 FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
+    "replaced": ("Approved, but a newer one has already replaced it.", False),
     "rejected": ("Rejected. It won't be served.", False),
     "approved_message": ("Approved.", False),
     "rejected_message": ("Rejected. It won't be played.", False),
@@ -401,7 +401,8 @@ def create_app(
             csrf=s.csrf, authed=s.auth, nav=NAV, active=ctx.pop("active", None),
             nav_pending=nav_pending, saved_name=saved_name,
             child_name=names["child"], Child_name=names["Child"],
-            hold_labels={k: v.format(**names) for k, v in HOLD_LABELS.items()}, **ctx,
+            hold_labels={k: v.format(**names) for k, v in HOLD_LABELS.items()},
+            hold_phrases={k: v.lower().format(**names) for k, v in HOLD_LABELS.items()}, **ctx,
         )
         return HTMLResponse(html, status_code=status)
 
@@ -634,11 +635,13 @@ def create_app(
         if action == "approve":
             if item.safety.value == "failed":
                 return redirect("/approvals", "error")
-            store.content.approve(item_id)
+            item = store.content.approve(item_id)
+            msg = "replaced" if item.superseded_at else "approved"
         else:
             store.content.reject(item_id)
+            msg = "rejected"
         _log_event(f"dashboard_{action}", {"content_id": item_id, "kind": item.kind.value})
-        return redirect("/approvals", "approved" if action == "approve" else "rejected")
+        return redirect("/approvals", msg)
 
     def _log_event(type_: str, payload: dict[str, Any]) -> None:
         try:
@@ -743,8 +746,9 @@ def create_app(
         except StoreError:
             return redirect("/approvals", "not_found")
         _log_event("dashboard_approve", {"rec_id": rec_id, "slot": rec.slot.value})
-        return redirect("/approvals", "replaced_message" if rec.status is RecStatus.SUPERSEDED
-                        else "approved_message")
+        shown = Q.safe(lambda: Q.describe_messages(store, [rec]), {}, "approved message").get(rec.id)
+        replaced = rec.status is RecStatus.SUPERSEDED or (shown and shown.state == "replaced")
+        return redirect("/approvals", "replaced_message" if replaced else "approved_message")
 
     @app.post("/recordings/{rec_id}/reject")
     def reject_message(rec_id: str, _s: Session = Depends(authed_csrf)):
@@ -841,7 +845,7 @@ def create_app(
             zl = [form["timezone"], *zl]
         return render(request, "settings.html", status, active="/settings", title="Settings",
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
-                      unsaved=unsaved, max_callers=MAX_CALLERS,
+                      unsaved=unsaved, max_callers=MAX_CALLERS, max_per_day=MAX_PER_DAY,
                       no_callers=not store.settings.phone_line.callers,
                       phone_number=Q.safe(lambda: Q.sync_info(store).phone_number, None, "phone number"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
@@ -868,7 +872,7 @@ def create_app(
                 errors.append(str(e))
         shown = settings_form()
         shown.update({k: v for k, v in form.items() if k in shown})
-        if "holds_shown" in form:  # an unticked box isn't sent
+        if "holds_shown" in form:
             shown.update({f"hold_{k}": form.get(f"hold_{k}", "") for k in HOLD_KINDS})
         return render_settings(request, shown, errors, 400, unsaved="settings")
 

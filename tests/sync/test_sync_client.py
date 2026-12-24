@@ -25,11 +25,12 @@ from zozobox.sync.fake import fake_normalizer
 TOKEN = "box-token-for-tests"
 
 
-def save_child_take(store, name="a", created_at=None, data=b"RIFFchild"):
+def save_child_take(store, name="a", created_at=None, data=b"RIFFchild", held=False):
     """What the engine does when the child's reply is saved."""
     rel = f"recordings/child_user/2026/11/25/{name}.wav"
     path = store.write_media(rel, data)
-    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at)
+    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at,
+                               held=held)
     store.outbox.enqueue(rel, path=path, content_type="audio/wav")
     return rec
 
@@ -773,7 +774,7 @@ def test_unexpected_exception_in_a_step_is_contained(client, cloud, store, monke
     def boom(*a, **k):
         raise RuntimeError("db on fire")
 
-    monkeypatch.setattr(store.recordings, "history", boom)
+    monkeypatch.setattr(store.recordings, "live", boom)
     rep = client.run_once()
     assert not rep.ok and any("announce" in e for e in rep.errors)
     assert CONFIG_KEY in cloud.objects  # other steps still ran
@@ -988,8 +989,6 @@ def test_queued_new_command_is_dropped_once_withheld(client, cloud, store):
     assert store.outbox.stats().pending == 0
 
 
-# -- held for a parent's OK -----------------------------------------------------------------
-
 def test_import_holds_messages_by_the_rule(client, cloud, store):
     store.settings.phone_line = dump_phone_line(PhoneLine((
         Caller("c1", "Aunt Jo", "+15551234567", hold=True),
@@ -1007,23 +1006,14 @@ def test_import_holds_messages_by_the_rule(client, cloud, store):
     assert len(store.events.query(types=["recording"])) == 2
 
 
-def save_held_take(store, name="held", created_at=None):
-    rel = f"recordings/child_user/2026/11/25/{name}.wav"
-    path = store.write_media(rel, b"RIFFheld")
-    rec = store.recordings.put(Slot.CHILD_USER, rel, duration_s=4.0, created_at=created_at,
-                               held=True)
-    store.outbox.enqueue(rel, path=path, content_type="audio/wav")
-    return rec
-
-
 def test_held_child_message_is_announced_only_once_approved(client, cloud, store, clock):
-    rec = save_held_take(store)
+    rec = save_child_take(store, held=True)
     for i in range(25):
         clock.advance(minutes=1)
-        save_held_take(store, f"later{i}")
+        save_child_take(store, f"later{i}", held=True)
     assert client.run_once().announced == []
     assert cloud.puts("control/") == [CONFIG_KEY]
-    assert rec.media in cloud.puts()  # the archive still gets the audio
+    assert rec.media in cloud.puts()
     assert not load_state(store.data_dir / STATE_FILE).is_announced(rec.id)
 
     store.recordings.approve(rec.id)
@@ -1038,7 +1028,7 @@ def test_approving_a_held_child_message_cancels_the_older_pending_one(client, cl
     client.run_once()
     assert cloud.child[old.id].status == "pending"
     clock.advance(minutes=5)
-    new = save_held_take(store)
+    new = save_child_take(store, held=True)
     client.run_once()
     store.recordings.approve(new.id)
     assert client.run_once().announced == [new.id]
@@ -1049,6 +1039,26 @@ def test_approving_a_held_child_message_cancels_the_older_pending_one(client, cl
     assert cloud.child[new.id].status == "pending"
 
 
+@pytest.mark.parametrize("purge", [False, True])
+def test_approved_message_waits_until_a_newer_one_is_withheld(client, cloud, store, clock, purge):
+    old = save_child_take(store, held=True)
+    clock.advance(minutes=5)
+    newer = save_child_take(store, "newer")
+    client.run_once()
+    store.recordings.withhold(newer.id)
+    enqueue_withhold(store, newer.id)
+    if purge:
+        store.recordings.purge(newer.id, confirm=True)
+    store.recordings.approve(old.id)
+    cloud.fail_next(500)
+    client.run_once()
+    assert old.id not in cloud.child and cloud.child[newer.id].status == "pending"
+    clock.advance(hours=1)
+    client.run_once()
+    assert cloud.child[newer.id].status == "withheld"
+    assert cloud.child[old.id].status == "pending"
+
+
 def test_unheld_child_message_carries_no_approved_key(client, cloud, store):
     rec = save_child_take(store)
     client.run_once()
@@ -1056,7 +1066,7 @@ def test_unheld_child_message_carries_no_approved_key(client, cloud, store):
 
 
 def test_held_child_message_that_was_withheld_is_never_announced(client, cloud, store):
-    rec = save_held_take(store)
+    rec = save_child_take(store, held=True)
     client.run_once()
     store.recordings.withhold(rec.id)
     assert client.run_once().announced == []

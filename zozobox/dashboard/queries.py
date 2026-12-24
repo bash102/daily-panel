@@ -49,7 +49,7 @@ SPEND_EVENT = "spend"
 SPEND_CAP_EVENT = "spend_cap_reached"
 SAFETY_FAILED_EVENT = "safety_failed"
 WITHHOLD_EVENT = "dashboard_withhold"
-PANEL_CHILD = "your child"  # the panel's wording until a name is saved
+PANEL_CHILD = "your child"
 
 AUDIO_EXTS = {".wav": "audio/wav", ".opus": "audio/ogg", ".ogg": "audio/ogg",
               ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4"}
@@ -189,7 +189,7 @@ class ReviewInfo:
     @property
     def in_review(self) -> bool:
         return (self.remaining_s > 0 and self.rec.status is RecStatus.LIVE and not self.published
-                and not self.rec.meta.get("held"))
+                and not self.rec.approved)
 
     @property
     def paused(self) -> bool:
@@ -225,7 +225,7 @@ def review_info(store: Store, rec: Recording | None) -> ReviewInfo | None:
 class CallerMessage:
     rec: Recording
     name: str
-    state: str  # plays | no_sound | replaced | withheld | held | removed
+    state: str
 
 
 def caller_messages(store: Store) -> list[CallerMessage]:
@@ -352,13 +352,13 @@ def withhold_status(store: Store) -> dict[str, bool]:
     here and never shows as a parent's pending withhold. So is a held message
     that was never approved: the cloud has nothing to publish."""
     rows = store.db.query(
-        "SELECT r.id, o.status FROM outbox o JOIN recordings r "
+        "SELECT r.*, o.status AS sent FROM outbox o JOIN recordings r "
         "ON o.remote_key = ? || r.id || '-withhold.json' "
         "WHERE r.status = ? ORDER BY o.id",
         (CONTROL_PREFIX, RecStatus.WITHHELD.value),
     )
-    return {r["id"]: r["status"] == "done" for r in rows
-            if not store.recordings.get(r["id"]).never_approved}
+    return {r["id"]: r["sent"] == "done" for r in rows
+            if not Recording.from_row(r).never_approved}
 
 
 @dataclass(frozen=True)

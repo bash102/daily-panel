@@ -875,8 +875,6 @@ def test_chord_works_when_the_request_cannot_be_dropped(box):
     assert len(box.chords) == 1 and not box.eng.busy
 
 
-# ---------------------------------------------------- held for a parent's OK ---
-
 def test_held_reply_is_saved_and_still_archived(make_box):
     box = make_box(takes=[FakeTake(duration_s=4.0)])
     box.store.settings.holds = ("child",)
@@ -890,8 +888,7 @@ def test_held_reply_is_saved_and_still_archived(make_box):
 
 
 def test_red_does_not_pulse_for_a_held_message(box):
-    rel = box.media("grandma/g1.wav")
-    box.store.recordings.put(Slot.ALLOWED_CALLERS, rel, duration_s=3.0, rec_id="g1", held=True)
+    box.add_caller_message("g1", held=True)
     box.refresh()
     assert box.led(Role.MESSAGES) is LedState.DIM
     box.press(Role.MESSAGES)

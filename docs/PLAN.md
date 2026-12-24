@@ -147,7 +147,7 @@ On the Pi: deployed by pi-ops (`git-deploy install daily-panel`, docs/DEPLOY.md)
 - Only the sync process opens the store with `recover_outbox=True`.
 
 ## Notes from M6–M9
-- **Held kinds cover everything of their kind**, including the 16 fixed phrases and the evergreen copies. A new box holds spoken phrases, so until a parent approves those items on the dashboard it plays no spoken phrases (clicks and beeps still work). Approve them right after bootstrap.
+- **Held kinds cover everything of their kind**, including the fixed phrases and the evergreen copies. A new box holds spoken phrases, so until a parent approves those items on the dashboard it plays no spoken phrases (clicks and beeps still work). Approve them right after bootstrap.
 - **Archive audio is WAV** (SPEC 7.3, decided at M10).
 - **Content `status()`** reports `phrases_pending`. Weather items may carry `meta.source="template"` when Claude is unavailable twice.
 - **The Worker's quiet-hours pause** is mirrored in the dashboard's review-countdown display. The DST edge cases are covered by unit tests only.

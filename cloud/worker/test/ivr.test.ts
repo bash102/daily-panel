@@ -735,7 +735,6 @@ describe("daily message limit", () => {
     expect(xml).toContain(`Hi Ava's mom! ${LIMIT}`);
     expect(xml).toMatch(/<\/Say><Hangup\/><\/Response>$/);
     expect(xml).not.toContain("<Record");
-    // Anything they press on a menu they never got changes nothing.
     expect(await text("/twilio/menu", { ...AVA_CALL, Digits: "2" })).not.toContain("<Record");
   });
 
@@ -772,7 +771,7 @@ describe("daily message limit", () => {
   });
 
   it("the day changes at midnight in the box's time zone", async () => {
-    await left("ava", "2026-11-26T04:58:00.000Z"); // 23:58 on the 25th
+    await left("ava", "2026-11-26T04:58:00.000Z");
     await left("ava", "2026-11-26T04:58:30.000Z");
     w.clock.set("2026-11-26T04:59:59.000Z");
     expect(await call()).toContain(LIMIT);
@@ -781,16 +780,16 @@ describe("daily message limit", () => {
   });
 
   it("counts the whole 25-hour day when the clocks go back", async () => {
-    await left("ava", "2026-11-01T04:00:00.000Z"); // 00:00 EDT on Nov 1
+    await left("ava", "2026-11-01T04:00:00.000Z");
     await left("ava", "2026-11-01T04:00:30.000Z");
-    w.clock.set("2026-11-02T04:59:00.000Z"); // 23:59 EST on Nov 1
+    w.clock.set("2026-11-02T04:59:00.000Z");
     expect(await call()).toContain(LIMIT);
   });
 
   it("starts the next day on time when the clocks go forward", async () => {
-    await left("ava", "2027-03-15T03:58:00.000Z"); // 23:58 EDT on Mar 14
+    await left("ava", "2027-03-15T03:58:00.000Z");
     await left("ava", "2027-03-15T03:59:00.000Z");
-    w.clock.set("2027-03-15T04:00:00.000Z"); // 00:00 EDT on Mar 15
+    w.clock.set("2027-03-15T04:00:00.000Z");
     expect(await call()).toContain("<Record");
   });
 

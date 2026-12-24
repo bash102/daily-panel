@@ -21,7 +21,8 @@ Serving rules ("only regenerate what was served"):
   unapproved or failed refresh never displaces weather the child can already get.
 - `needs_generation(kind, day)`: weather -> no usable item for `day` yet
   (servable, or still pending safety/approval); other kinds -> no unserved
-  item that is servable or still pending safety/approval.
+  item that is servable or still pending safety/approval. An item waiting for
+  approval counts only while its kind is held.
 - Nothing is hard-deleted except by `purge()`: parent deletion withholds,
   replacement supersedes.
 """
@@ -138,10 +139,6 @@ class ContentItem:
 _SERVABLE_SQL = (
     "safety='passed' AND approval IN ('approved','auto') "
     "AND withheld_at IS NULL AND superseded_at IS NULL"
-)
-_LIVE_UNSERVED_SQL = (
-    "first_served_at IS NULL AND withheld_at IS NULL AND superseded_at IS NULL "
-    "AND safety IN ('pending','passed') AND approval IN ('pending','approved','auto')"
 )
 
 
@@ -281,17 +278,18 @@ class ContentRepo:
 
     def needs_generation(self, kind: Kind | str, today: date | None = None) -> bool:
         kind = Kind(kind)
+        usable = ("withheld_at IS NULL AND superseded_at IS NULL AND safety IN ('pending','passed') "
+                  "AND approval IN ('approved','auto'" + (",'pending')" if self._held(kind) else ")"))
         if kind is Kind.WEATHER:
             day = (today or self.weather_day(None)).isoformat()
             r = self._db.query_one(
-                "SELECT 1 FROM content WHERE kind='weather' AND for_date=? AND withheld_at IS NULL "
-                "AND superseded_at IS NULL AND safety IN ('pending','passed') "
-                "AND approval IN ('pending','approved','auto') LIMIT 1",
+                f"SELECT 1 FROM content WHERE kind='weather' AND for_date=? AND {usable} LIMIT 1",
                 (day,),
             )
             return r is None
         r = self._db.query_one(
-            f"SELECT 1 FROM content WHERE kind=? AND {_LIVE_UNSERVED_SQL} LIMIT 1", (kind.value,)
+            f"SELECT 1 FROM content WHERE kind=? AND first_served_at IS NULL AND {usable} LIMIT 1",
+            (kind.value,),
         )
         return r is None
 

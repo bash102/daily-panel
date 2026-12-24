@@ -1,5 +1,7 @@
 # Parental Controls Implementation Plan
 
+> **Done.** Changed since this was written: there is no `callers` kind. Callers' messages are held for each caller under Phone line, so seven kinds are left. The spec and `docs/SYNC.md` describe what was built.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A parent chooses which kinds of messages and content wait for their OK, holds single callers' messages, and limits how many messages each caller leaves in a day.

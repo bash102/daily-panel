@@ -5,6 +5,7 @@ import re
 import sys
 from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 from hashlib import sha256
 from types import SimpleNamespace
 
@@ -690,7 +691,7 @@ def test_settings_save_holds(dash, client):
     client.post("/settings", _form(holds_shown="1", hold_callers="1", hold_weather="1"))
     assert dash.store.settings.holds == ("weather",)
     assert "holds" in dash.store.events.query("settings_changed")[-1].payload["keys"]
-    client.post("/settings", _form())  # a page opened before the switches existed
+    client.post("/settings", _form())
     assert dash.store.settings.holds == ("weather",)
     client.post("/settings", _form(holds_shown="1"))
     assert dash.store.settings.holds == ()
@@ -1028,9 +1029,6 @@ def test_generated_text_is_escaped(dash, client):
 def test_flash_codes_are_not_reflected(client):
     t = client.get("/?msg=<b>hi</b>").text
     assert "<b>hi</b>" not in t and "&lt;b&gt;" not in t
-
-
-# -- regression: purge of the child's message must reach the cloud ---------------------------
 
 
 def _ctl_keys(dash):
@@ -1443,7 +1441,7 @@ def test_phone_line_every_hold_choice_marks_one_option(dash, client, hold):
     _save_line(dash, replace(AVA, hold=hold))
     selects = re.findall(r'<select[^>]*name="caller_hold"[^>]*>(.*?)</select>',
                          client.get("/settings").text, re.S)
-    assert len(selects) == 3  # the saved row, the script's and the no-JavaScript one
+    assert len(selects) == 3
     assert [s.count(" selected") for s in selects] == [1, 1, 1]
 
 
@@ -1739,12 +1737,13 @@ REMOVED = "from someone no longer on the list, so it doesn't play"
 NO_SOUND = "can't play: its sound file is missing"
 
 
-def _message(dash, rec_id, caller_id, stored=None, *, sound=True, **ago):
-    rel = f"recordings/allowed_callers/{rec_id}.wav"
+def _message(dash, rec_id, caller_id=None, stored=None, *, sound=True, held=False,
+             slot=Slot.ALLOWED_CALLERS, **ago):
+    rel = f"recordings/{slot.value}/{rec_id}.wav"
     if sound:
         dash.media(rel, b"RIFF")
     return dash.store.recordings.put(
-        Slot.ALLOWED_CALLERS, rel, rec_id=rec_id, caller_id=caller_id,
+        slot, rel, rec_id=rec_id, caller_id=caller_id, held=held,
         created_at=dash.clock() - timedelta(**ago), meta={"caller_name": stored})
 
 
@@ -1981,17 +1980,10 @@ def test_pages_render_with_a_held_message(dash, client, items, slot):
     assert rec.media in client.get("/recordings").text
 
 
-# -- voice messages held for a parent's OK ------------------------------------------------------
-
 WAITS = '<a class="chip warn" href="/approvals">waiting for approval</a>'
 
 
-def _held(dash, rec_id, caller_id=None, stored=None, *, slot=Slot.ALLOWED_CALLERS, **ago):
-    rel = f"recordings/{slot.value}/{rec_id}.wav"
-    dash.media(rel, b"RIFF")
-    return dash.store.recordings.put(
-        slot, rel, rec_id=rec_id, caller_id=caller_id, held=True,
-        created_at=dash.clock() - timedelta(**ago), meta={"caller_name": stored})
+_held = partial(_message, held=True)
 
 
 def test_approvals_lists_held_messages_first(dash, client, items):
@@ -2113,7 +2105,7 @@ def test_recordings_and_archive_link_held_messages_to_approvals(dash, client):
         assert REPLACED not in t, page
     for page in ("/", "/recordings", "/archive?kind=recordings"):
         t = client.get(page).text
-        assert "_msg/withhold" not in t, page  # a stale page would withhold an approved one
+        assert "_msg/withhold" not in t, page
     recs = dash.store.recordings.held()
     assert [m.state for m in describe_messages(dash.store, recs).values()] == ["held"]
 
@@ -2185,7 +2177,6 @@ NO_NAME_PAGES = ("/", "/approvals", "/recordings", "/settings", "/mood", "/stats
 def _assert_reads_without_a_name(t: str, page: str) -> None:
     for word in ("the child", "The child"):
         assert word not in t, (page, word)
-    # "your child" must not start an element, an attribute or a sentence
     assert not re.findall(r'(?:>|="|[.!?] )\s*your child.{0,40}', t), page
 
 
@@ -2298,3 +2289,53 @@ def test_approving_an_already_replaced_message_says_so(dash, client):
     assert r.headers["location"] == "/approvals?msg=replaced_message"
     t = client.get(r.headers["location"]).text
     assert "Approved, but a newer message has already replaced it." in t
+
+
+def test_approving_a_message_from_nobody_known_says_when_a_newer_one_plays_instead(dash, client):
+    mom, ana = Caller("m1", "Mom", "+15555550101"), Caller("a1", "Ana", "+15555550102", hold=True)
+    dash.store.settings.phone_line = PhoneLine((mom, ana), "m1")
+    now = dash.store.now()
+    for rec_id, hours in (("old", 3), ("new", 1)):
+        dash.store.recordings.put(Slot.ALLOWED_CALLERS, f"{rec_id}.wav", rec_id=rec_id, held=True,
+                                  created_at=now - timedelta(hours=hours), caller_id="default")
+    dash.store.recordings.put(Slot.ALLOWED_CALLERS, "mom.wav", rec_id="mom", caller_id="m1",
+                              created_at=now - timedelta(hours=2))
+    r = client.post("/recordings/old/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=replaced_message"
+    r = client.post("/recordings/new/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=approved_message"
+
+
+def test_approving_a_replaced_weather_card_says_so(dash, client):
+    dash.store.settings.holds = ["weather"]
+    old = dash.store.content.add("weather", safety="passed")
+    page = client.get("/approvals").text
+    assert old.id in page
+    dash.store.settings.holds = []
+    dash.store.content.add("weather", safety="passed")
+    r = client.post(f"/approvals/{old.id}/approve", page="/approvals")
+    assert r.headers["location"] == "/approvals?msg=replaced"
+    assert "Approved, but a newer one has already replaced it." in client.get(r.headers["location"]).text
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_approval_colors_are_readable(theme):
+    """WCAG AA: Approve, the "waiting for approval" link and the placeholders."""
+    themes = re.findall(r":root\{(.*?)\}", CSS, re.S)
+    colors = dict(re.findall(r"--(\w+):(#\w+)", themes[theme == "dark"]))
+
+    def luminance(color):
+        digits = color.lstrip("#")
+        digits = digits if len(digits) == 6 else "".join(2 * d for d in digits)
+        channels = [int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), linear, strict=True))
+
+    def value(selector):
+        color = re.search(re.escape(selector) + r"\{[^}]*?(?<![-\w])color:([^;}]+)", CSS)[1]
+        return colors[color[6:-1]] if color.startswith("var(") else color
+
+    for selector, background in (("button.primary", "accent"), (".warn", "bg"),
+                                 (".warn", "card"), ("::placeholder", "card")):
+        dark, light = sorted((luminance(value(selector)), luminance(colors[background])))
+        assert (light + 0.05) / (dark + 0.05) >= 4.5, (selector, background)

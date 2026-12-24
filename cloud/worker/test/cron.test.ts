@@ -7,8 +7,8 @@ import { makeWorld, TEST_SETTINGS, type World } from "./fakes";
 let w: World;
 const MEDIA = "recordings/child_user/2026/11/25/a.wav";
 
-async function newMessage(recId: string, recordedAt: string, media = MEDIA, withMedia = true) {
-  await w.deps.repo.registerChildMessage({ rec_id: recId, media_key: media, recorded_at: recordedAt, duration_s: 5 }, recordedAt);
+async function newMessage(recId: string, recordedAt: string, media = MEDIA, withMedia = true, approved = false) {
+  await w.deps.repo.registerChildMessage({ rec_id: recId, media_key: media, recorded_at: recordedAt, duration_s: 5, approved }, recordedAt);
   if (withMedia) await w.r2.put(media, new Uint8Array([1]), { httpMetadata: { contentType: "audio/wav" } });
 }
 
@@ -49,13 +49,7 @@ describe("publishing", () => {
     expect(w.twilio.sms).toHaveLength(1);
   });
 
-  const approved = async (recordedAt: string) => {
-    await w.deps.repo.registerChildMessage(
-      { rec_id: "m1", media_key: MEDIA, recorded_at: recordedAt, duration_s: 5, approved: true },
-      recordedAt,
-    );
-    await w.r2.put(MEDIA, new Uint8Array([1]), { httpMetadata: { contentType: "audio/wav" } });
-  };
+  const approved = (recordedAt: string) => newMessage("m1", recordedAt, MEDIA, true, true);
 
   it("publishes an approved message on the next run", async () => {
     await approved("2026-11-25T15:00:00.000Z");
@@ -64,11 +58,11 @@ describe("publishing", () => {
   });
 
   it("holds an approved message until quiet hours end", async () => {
-    w.clock.set("2026-11-26T01:00:00.000Z"); // 20:00 New York
+    w.clock.set("2026-11-26T01:00:00.000Z");
     await approved("2026-11-26T01:00:00.000Z");
     expect((await runCron(w.deps)).published).toEqual([]);
     expect((await w.deps.repo.getChildMessage("m1"))?.publish_at).toBe("2026-11-26T12:00:00.000Z");
-    w.clock.set("2026-11-26T12:00:00.000Z"); // 07:00 New York
+    w.clock.set("2026-11-26T12:00:00.000Z");
     expect((await runCron(w.deps)).published).toEqual(["m1"]);
   });
 
