@@ -64,7 +64,9 @@ margin:4px 0}
 .today .pic{flex:0 0 112px}
 .today .pic img{display:block;width:112px;height:150px;object-fit:contain;background:#fff;
 border:1px solid var(--line)}
-#soundboard,#phone-line{scroll-margin-top:130px}
+#soundboard,#phone-line,#private-links{scroll-margin-top:130px}
+.links{overflow-wrap:anywhere}.links button{min-height:44px}.links .text{user-select:all;
+-webkit-user-select:all}
 summary{cursor:pointer;padding:11px 0}
 .bar{background:var(--chip);border-radius:6px;height:14px;overflow:hidden}
 .bar>span{display:block;height:100%;background:var(--accent)}
@@ -131,6 +133,28 @@ JS = r"""
       if(r.ok&&!r.redirected)return r.text().then(function(t){share.setAttribute("data-card",t);});
     }).catch(function(){});
   });
+  var address=document.getElementById("link-address");
+  if(address){
+    // Reloading the answer to the form would post it again and replace the link.
+    history.replaceState(null,"","/settings");
+    var linkMsg=document.getElementById("link-msg");
+    var send=document.getElementById("share-link");
+    send.hidden=!navigator.share;
+    send.addEventListener("click",function(){
+      linkMsg.textContent="";
+      navigator.share({url:address.textContent}).then(function(){linkMsg.textContent="Shared.";},
+        function(e){if(e.name!=="AbortError")linkMsg.textContent="Couldn't share it. Use Copy instead.";});
+    });
+    document.getElementById("copy-link").addEventListener("click",function(){
+      function fail(){
+        window.getSelection().selectAllChildren(address);
+        linkMsg.textContent="Couldn't copy it. The address is selected: copy it from there.";}
+      linkMsg.textContent="";
+      if(!navigator.clipboard){fail();return;}
+      navigator.clipboard.writeText(address.textContent)
+        .then(function(){linkMsg.textContent="Copied.";},fail);
+    });
+  }
   var add=document.getElementById("add-caller");
   if(add)add.addEventListener("click",function(){
     var row=document.getElementById("caller-row");
@@ -507,6 +531,13 @@ REPRINT = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <h1>Settings</h1>
 {% if errors %}<div class="flash bad"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+{% if made %}<section class="card links" id="new-link"><h2>Private link for {{ made.name }}</h2>
+<p class="text" id="link-address">{{ made.address }}</p>
+<p><button type="button" class="primary" id="share-link" aria-label="Share link for {{ made.name }}" hidden>Share link</button>
+<button type="button" id="copy-link" aria-label="Copy link for {{ made.name }}">Copy</button></p>
+<p class="small" id="link-msg" role="status"></p>
+<p>It starts working within a minute or so. This link is shown only now. You can send it again from the chat, or create a new one.{% if made.replaced %} The old link stops working within a minute or so.{% endif %}</p>
+</section>{% endif %}
 <form method="post" action="/settings" class="card"{{ ' data-unsaved' if unsaved == 'settings' }}>""" + CSRF + r"""
 <h2>Quiet hours</h2><div class="row">
 <div><label for="qs">Start</label><input id="qs" type="time" name="quiet_start" value="{{ f.quiet_start }}" required></div>
@@ -553,11 +584,13 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">
 <h2>Phone line</h2>
 {% if phone_number %}<p>Number to call: <a href="tel:{{ phone_number }}">{{ phone_number|phone }}</a></p>{% endif %}
-{% if no_callers %}<p class="warn">Once you save a list, only these numbers can call. Include Grandma-La.</p>
+{% if not saved_callers %}<p class="warn">Once you save a list, only these numbers can call. Include Grandma-La.</p>
 <p>Until then, Grandma-La can call from the number set up with the phone line, and she hears {{ child_name }}'s messages.</p>
 {% else %}<p>Only these numbers can call.</p>{% endif %}
+<p>Someone who only uses a <a href="#private-links">private link</a> doesn't need a phone number.</p>
 <p class="small muted">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
-<p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to Microsoft, which makes the box's voice. Nothing from this list goes to Claude.</p>
+<p class="small muted">Clearing only the number keeps the person and their link. To replace someone, clear their row and add the new person in a new row. If you only type a new name over the old one, the old link keeps working.</p>
+<p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to Microsoft, which makes the box's voice. Nothing from this list goes to Claude. Messages left with a private link go to the Cloudflare account, not to Twilio.</p>
 <p class="small muted">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
 {% macro caller_row(n, id="", name="", number="", hold="", per_day="") %}<fieldset><legend>Caller {{ n }}</legend>
 <input type="hidden" name="caller_id" value="{{ id }}">
@@ -580,6 +613,15 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 {% for u in unknown %}<tr><td>{{ u.number or 'Hidden number' }}</td><td>{{ u.last_at|local }}</td><td>{{ u.count }}</td></tr>
 {% endfor %}</table></div>
 {% else %}<p class="muted">No unknown callers in the last {{ unknown_days }} days.</p>{% endif %}</form>
+<section class="card links" id="private-links"><h2>Private links</h2>
+{% if message_page %}<p>A private link lets someone leave a message from their phone's browser, without calling. Send it only to that person: anyone who has it can leave a message as them.</p>
+{% for c in saved_callers %}<div class="today"><div><h3>{{ c.name }} <span class="chip">{{ 'Link on' if c.link else 'No link' }}</span></h3>
+<form method="post" action="/settings/phone-line/{{ c.id }}/link">""" + CSRF + r"""
+{% set verb = 'Replace' if c.link else 'Create' %}<button name="action" value="create" aria-label="{{ verb }} link for {{ c.name }}">{{ verb }} link</button>
+{% if c.link %}<button class="danger" name="action" value="off" aria-label="Turn off link for {{ c.name }}">Turn off link</button>{% endif %}</form></div></div>
+{% else %}<p class="muted">Save someone in the list above first.</p>{% endfor %}
+{% else %}<p>Update the phone line to use private links.</p>{% endif %}
+</section>
 <form method="post" action="/settings/password" class="card">""" + CSRF + r"""
 <h2>Change password</h2>
 <label for="cp">Current password</label><input id="cp" type="password" name="current" autocomplete="current-password" required>

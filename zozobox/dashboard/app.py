@@ -31,7 +31,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from ..phone_line import (
     MAX_CALLERS, MAX_PER_DAY, Caller, PhoneLine, dump_phone_line, effective, new_caller_id,
-    parse_phone_line,
+    new_link, parse_phone_line,
 )
 from ..store import RECORD_MESSAGE, Kind, RecStatus, Slot, Store, StoreError
 from ..store.settings import DEFAULT_CHILD_NAME, HOLD_KINDS, SPECS, SettingsError, child_names
@@ -102,6 +102,7 @@ FLASH: dict[str, tuple[str, bool]] = {
     "phone_line_new_names": ("Phone line saved. New names are usually voiced within a day. If "
                              "spoken phrases wait for your OK, they then wait in Approvals.",
                              False),
+    "link_off": ("The link is off. It stops working within a minute or so.", False),
     "password_changed": ("Password changed. Other devices are logged out.", False),
     "not_found": ("That item no longer exists.", True),
     "error": ("Something went wrong; it has been logged.", True),
@@ -839,15 +840,17 @@ def create_app(
 
     def render_settings(request: Request, form: dict[str, Any], errors: list[str],
                         status: int = 200, phone: dict[str, Any] | None = None,
-                        unsaved: str = ""):
-        """`unsaved` names the form that shows refused input: "settings" or "phone"."""
+                        unsaved: str = "", made: dict[str, Any] | None = None):
+        """`unsaved` names the form that shows refused input: "settings" or "phone".
+        `made` is a new private link to show: name, address, and whether it replaced one."""
         zl = zones()
         if form.get("timezone") and form["timezone"] not in zl:
             zl = [form["timezone"], *zl]
         return render(request, "settings.html", status, active="/settings", title="Settings",
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
                       unsaved=unsaved, max_callers=MAX_CALLERS, max_per_day=MAX_PER_DAY,
-                      no_callers=not store.settings.phone_line.callers,
+                      made=made, saved_callers=store.settings.phone_line.callers,
+                      message_page=Q.safe(lambda: Q.sync_info(store).message_page, None, "message page"),
                       phone_number=Q.safe(lambda: Q.sync_info(store).phone_number, None, "phone number"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
                       unknown_days=Q.UNKNOWN_CALLER_DAYS)
@@ -913,6 +916,29 @@ def create_app(
         known = {c.name for c in effective(saved).callers}
         new_names = any(c.name not in known for c in line.callers)
         return redirect("/settings", "phone_line_new_names" if new_names else "phone_line_saved")
+
+    @app.post("/settings/phone-line/{caller_id}/link")
+    def private_link_submit(request: Request, caller_id: str, action: str = Form(""),
+                            _s: Session = Depends(authed_csrf)):
+        if action not in ("create", "off"):
+            raise _NotFound()
+        page = Q.sync_info(store).message_page
+        if action == "create" and not page:
+            return redirect("/settings")
+        secret, link = new_link() if action == "create" else ("", None)
+        with store.db.tx():
+            line = store.settings.phone_line
+            caller = line.caller(caller_id)
+            if caller is None:
+                return redirect("/settings", "not_found")
+            if link != caller.link:
+                store.settings.phone_line = replace(line, callers=tuple(
+                    replace(c, link=link) if c is caller else c for c in line.callers))
+                _log_event("settings_changed", {"keys": ["phone_line"]})
+        if link is None:
+            return redirect("/settings", "link_off")
+        return render_settings(request, settings_form(), [], made={
+            "name": caller.name, "address": f"{page}#{secret}", "replaced": caller.link is not None})
 
     def claude_client() -> "ClaudeAPI":
         with claude_lock:
