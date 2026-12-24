@@ -2224,6 +2224,7 @@ def test_contact_card_has_the_last_name(dash, client):
     dash.store.settings.child_last_name = "Love;lace"
     card = client.get("/contact.vcf").text
     assert "\r\nN:;The child;;;\r\nFN:The child\r\n" in card
+    assert f'data-card="{escape(card)}"' in client.get("/").text
     dash.store.settings.child_name = "Ada"
     card = client.get("/contact.vcf").text
     assert "\r\nN:Love\\;lace;Ada;;;\r\nFN:Ada Love\\;lace\r\n" in card

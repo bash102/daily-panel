@@ -8,6 +8,7 @@ from zozobox.phone_line import (DEFAULT_ID, Caller, PhoneLine, dump_phone_line, 
                                 new_caller_id, normalize_number, parse_phone_line,
                                 announce_key, caller_phrases, invite_key)
 from zozobox.store import SettingsError
+from zozobox.store.settings import SPECS
 
 
 def caller(i, number=None, name="Aunt Jo"):
@@ -148,6 +149,7 @@ def test_effective_falls_back_to_grandma_la(store):
     ("caregivers", ["Secretname, +15551234567"]),
     ("comfort_things", [{"name": "Secretname +15551234567" * 3}]),
     ("places", ["Secretname +15551234567" * 3]),
+    ("child_last_name", "Secretname" * 4),
 ])
 def test_bad_stored_personal_value_is_not_logged(store, caplog, key, stored):
     with store.db.tx() as c:
@@ -155,7 +157,7 @@ def test_bad_stored_personal_value_is_not_logged(store, caplog, key, stored):
                   (key, json.dumps(stored), "2026-03-10T00:00:00Z"))
     with caplog.at_level(logging.DEBUG, logger="zozobox"):
         value = store.settings.get(key)
-    assert value == (PhoneLine((), None) if key == "phone_line" else ())
+    assert value == SPECS[key].default
     assert key in caplog.text
     assert "Secretname" not in caplog.text and "5551234567" not in caplog.text
 

@@ -192,7 +192,7 @@ Total about $8–12/month, under the $30 cap.
   - Approve generated content of the kinds that wait.
 - Settings:
   - The child's name (up to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it. While it is empty, the dashboard says "your child" and everything else says "the child".
-  - The child's last name (optional). Only the contact file uses it. It is never sent to the cloud or the AI services, or logged.
+  - The child's last name (optional, up to 30 characters). Only the contact file uses it. It is never sent to the cloud or the AI services, or logged.
   - Phone line: who can call, and who hears the child's messages (7.2). It also shows recent unknown callers.
   - Parental controls: which kinds wait for a parent's approval (7.1).
   - Quiet hours.
