@@ -97,6 +97,11 @@ describe("the link", () => {
     expect(r.status).toBe(500);
     expect(r.headers.get("cache-control")).toBe("no-store");
   });
+
+  it("without a link, a list that cannot be read is still a 401", async () => {
+    w.db.raw.exec("UPDATE config SET phone_line = '{broken'");
+    for (const token of [null, "short", "n".repeat(44), "+".repeat(43)]) await expectRefused(token);
+  });
 });
 
 describe("GET /family/me", () => {

@@ -36,13 +36,13 @@ export function isMessageWav(data: ArrayBuffer): boolean {
     v.getUint32(4, true) === size - 8 &&
     text(8) === "WAVE" &&
     text(12) === "fmt " &&
-    v.getUint32(16, true) === 16 && // fmt size
-    v.getUint16(20, true) === 1 && // PCM
-    v.getUint16(22, true) === 1 && // channels
+    v.getUint32(16, true) === 16 &&
+    v.getUint16(20, true) === 1 &&
+    v.getUint16(22, true) === 1 &&
     v.getUint32(24, true) === 16000 &&
     v.getUint32(28, true) === WAV_BYTES_PER_S &&
-    v.getUint16(32, true) === 2 && // bytes per frame
-    v.getUint16(34, true) === 16 && // bits
+    v.getUint16(32, true) === 2 &&
+    v.getUint16(34, true) === 16 &&
     text(36) === "data" &&
     v.getUint32(40, true) === size - WAV_HEADER_BYTES
   );
@@ -53,7 +53,8 @@ async function atWebLimit(d: Deps, caller: Caller, timezone: string): Promise<bo
 }
 
 export async function handleFamily(d: Deps, req: Request, path: string): Promise<Response> {
-  const secret = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
+  const secret = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.get("authorization") ?? "")?.[1];
+  if (!secret) return json({ error: "link" }, 401);
   // Strict: an unreadable list is a 500 to retry, not a link that looks turned off.
   const cfg = await d.repo.getConfig({ strictLine: true });
   const line = effectiveLine(cfg, d.settings.replyContactNumber);
