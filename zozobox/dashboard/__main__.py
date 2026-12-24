@@ -10,7 +10,8 @@
     --printer fake[:DIR]     FakePrinter, saving PNGs to DIR if given
     --secure-cookies         set the Secure flag (only when served over HTTPS)
     --config PATH            box config for `brother` ([printer] identifier/model/
-                             label/backend, [app].printer_lock_timeout_s); default
+                             label/backend, [app].printer_lock_timeout_s) and
+                             the sound folders ([app].soundboard_dir/phrases_dir); default
                              $ZOZOBOX_CONFIG or ~/.config/zozobox/box.toml, the same
                              file the engine reads (missing = defaults)
     --open-setup             no setup token (local development only)
@@ -110,7 +111,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     default=int(os.environ.get("ZOZOBOX_DASHBOARD_PORT", "8080")))
     ap.add_argument("--printer", default=os.environ.get("ZOZOBOX_DASHBOARD_PRINTER", "none"))
     ap.add_argument("--secure-cookies", action="store_true")
-    ap.add_argument("--config", default=None, help="box config TOML for --printer brother")
+    ap.add_argument("--config", default=None, help="box config TOML (printer brother, sound folders)")
     ap.add_argument("--open-setup", action="store_true",
                     help="no setup token for the first password (local development only)")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -118,6 +119,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
+    from zozobox.boxconfig import AppSettings, ConfigError, load_app_config
     from zozobox.store import Store
 
     from .app import DashboardConfig, create_app
@@ -130,6 +132,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"dashboard: cannot set up printer {args.printer!r}: {e}", file=sys.stderr)
         return 2
     try:
+        box = load_app_config(args.config, required=bool(args.config)).app
+    except ConfigError as e:
+        log.warning("dashboard: using the default sound folders: %s", e)
+        box = AppSettings()
+    try:
         store = Store(args.data_dir)  # never recover_outbox: the sync client owns leases
     except Exception as e:
         print(f"dashboard: cannot open store at {args.data_dir}: {e}", file=sys.stderr)
@@ -139,7 +146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         token = None if args.open_setup else setup_token(args.data_dir)
         app = create_app(store, printer, config=DashboardConfig(
-            cookie_secure=args.secure_cookies, setup_token=token,
+            app=box, cookie_secure=args.secure_cookies, setup_token=token,
             setup_token_file=Path(args.data_dir) / SETUP_TOKEN_FILE if token else None))
         uvicorn.run(app, host=args.host, port=args.port, log_level="info" if args.verbose
                     else "warning", proxy_headers=False, server_header=False)

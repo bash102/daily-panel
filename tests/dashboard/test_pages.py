@@ -1,4 +1,5 @@
 import html
+import io
 import logging
 import re
 import sys
@@ -8,14 +9,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from dash_helpers import Client
+from dash_helpers import Client, png_bytes
 
 from zozobox.content import ClaudeError
 from zozobox.dashboard import create_app
 from zozobox.dashboard.queries import withhold_status
 from zozobox.dashboard.templates import CSS, JS
 from zozobox.phone_line import Caller, PhoneLine
-from zozobox.store import RECORD_MESSAGE, RecStatus, RequestStatus, Slot
+from zozobox.store import PRINT_ROTATION, RECORD_MESSAGE, Kind, RecStatus, RequestStatus, Slot
 from zozobox.store.settings import ComfortThing
 
 
@@ -29,8 +30,6 @@ def test_home_with_populated_store(dash, client, items):
     assert r.status_code == 200
     t = r.text
     assert "Tue Mar 10" in t
-    assert "Next up" in t and "letter ✓" in t  # printed today
-    assert "Story heard today: yes" in t
     assert "Sunny and cold" in t  # today's weather
     assert "$2.00 of $30.00" in t  # month-to-date spend, last month excluded
     assert "anthropic $1.25" in t
@@ -39,6 +38,156 @@ def test_home_with_populated_store(dash, client, items):
     assert "not heard yet" in t  # grandma unheard
     assert "waiting" in t and "Media" in t and "Free" in t
     assert "2 item(s) waiting" in t  # story + coloring; the safety-failed one is excluded
+
+
+def today_rows(client) -> dict[str, str]:
+    """The home page's text for each thing the box prints or says today."""
+    parts = client.get("/").text.split('<div class="today">')[1:]
+    return dict(zip((*PRINT_ROTATION, "story"), parts, strict=True))
+
+
+def test_home_previews_what_prints_and_is_said(dash, client, items):
+    rows = today_rows(client)
+    assert "Letter: B" in rows["letter"] and "printed today" in rows["letter"]
+    assert "Today&#39;s letter is B! B says buh!" in rows["letter"]
+    assert "Can you say bear?" in rows["letter"]
+    assert f'src="/card/{items["letter"].id}.png"' in rows["letter"]
+    assert "not printed yet" in rows["weather"]
+    assert "Nothing is ready, so the box skips this card" in rows["coloring"]
+    assert "1 waiting for approval" in rows["coloring"]
+    assert "How are you feeling today?" in rows["mood"]
+    assert "Your story is still being made" in rows["story"]
+
+
+def test_home_previews_approved_story_and_coloring(dash, client, items):
+    s = dash.store
+    for k in ("story", "coloring"):
+        s.content.approve(items[k].id)
+    s.write_media(items["coloring"].media["art"], png_bytes((400, 400)))
+    rows = today_rows(client)
+    assert "Once upon a time Buddy shared." in rows["story"] and "heard today" in rows["story"]
+    assert items["story"].media["chunk_0"] in rows["story"]
+    assert "A happy whale" in rows["coloring"] and "not printed yet" in rows["coloring"]
+    for k in ("story", "letter", "weather", "coloring"):
+        assert not s.content.find(items[k].id).served
+
+
+def test_home_marks_what_the_next_press_plays(dash, client):
+    assert "next press" in today_rows(client)["mood"]
+    dash.store.content.add(Kind.WEATHER, meta={"summary": "Sunny", "sentence": "It is sunny!"},
+                           safety="passed", approval="auto", for_date=dash.store.box_day())
+    rows = today_rows(client)
+    assert "next press" in rows["weather"] and "next press" not in rows["mood"]
+    assert "Says: “It is sunny!”" in rows["weather"]
+
+
+def test_card_picture_is_the_card_that_prints(dash, client, items):
+    from zozobox.printer import render_letter_card
+
+    r = client.get(f"/card/{items['letter'].id}.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    want = io.BytesIO()
+    render_letter_card("B", ["ball", "bear"], [None, None]).save(want, "PNG")
+    assert r.content == want.getvalue()
+
+
+def test_card_picture_refuses_what_has_no_card(dash, client, items):
+    assert client.get(f"/card/{items['story'].id}.png").status_code == 404
+    assert client.get("/card/nope.png").status_code == 404
+    dash.store.media_path(items["coloring"].media["art"]).unlink()
+    assert client.get(f"/card/{items['coloring'].id}.png").status_code == 404
+    assert dash.client().get(f"/card/{items['letter'].id}.png").status_code == 303
+
+
+def test_home_plays_the_sounds_the_button_plays(dash, client):
+    from zozobox.engine import StoreSoundboard
+
+    s = dash.store
+    assert "No sounds yet" in client.get("/").text
+    folder = s.data_dir / "soundboard" / "imported"
+    folder.mkdir(parents=True)
+    for n in ("cow", "duck", "row_boat"):
+        (folder / f"{n}.wav").write_bytes(b"RIFF" + n.encode())
+    for key, approval in (("animal_cow", "approved"), ("animal_duck", "pending")):
+        s.content.add(Kind.PHRASE, meta={"key": key}, safety="passed", approval=approval,
+                      media={"audio": f"phrases/{key}.wav"})
+        s.write_media(f"phrases/{key}.wav", b"RIFF")
+    for key, approval in (("pig", "approved"), ("owl", "rejected")):
+        s.content.add(Kind.SOUNDBOARD, meta={"key": key}, safety="passed", approval=approval,
+                      media={"audio": f"soundboard/{key}-1a2b3c4d.wav"})
+        s.write_media(f"soundboard/{key}-1a2b3c4d.wav", b"RIFF")
+    t = client.get("/").text
+    urls = dict(re.findall(r'src="(/sound/[^"]+)" aria-label="([^"]+)"', t))
+    assert list(urls.values()) == ["Cow", "That&#39;s a cow!", "Duck", "Pig", "Row boat"]
+    assert len(StoreSoundboard(s, s.data_dir / "soundboard").clips()) == 4
+    sounds = {name: client.get(url) for url, name in urls.items()}
+    assert sounds["Row boat"].content == b"RIFFrow_boat"
+    assert sounds["That&#39;s a cow!"].content == b"RIFF"
+    assert all(r.headers["content-type"].startswith("audio/") for r in sounds.values())
+
+
+def test_home_plays_same_named_clips_and_bundled_phrases(dash, client):
+    root = dash.store.data_dir
+    for rel in ("soundboard/a/cow.wav", "soundboard/b/cow.wav", "assets/phrases/animal_cow.wav"):
+        (root / rel).parent.mkdir(parents=True)
+        (root / rel).write_bytes(rel.encode())
+    urls = re.findall(r'src="(/sound/[^"]+)"', client.get("/").text)
+    assert [client.get(u).content for u in urls] == [
+        b"soundboard/a/cow.wav", b"assets/phrases/animal_cow.wav",
+        b"soundboard/b/cow.wav", b"assets/phrases/animal_cow.wav"]
+
+
+def test_home_lists_sounds_when_the_phrase_folder_cannot_be_read(dash, client):
+    root = dash.store.data_dir
+    (root / "soundboard").mkdir()
+    (root / "soundboard" / "cow.wav").write_bytes(b"RIFF")
+    phrases = root / "assets" / "phrases"
+    phrases.mkdir(parents=True)
+    phrases.chmod(0)
+    try:
+        urls = re.findall(r'src="(/sound/[^"]+)"', client.get("/").text)
+        assert [client.get(u).status_code for u in urls] == [200]
+    finally:
+        phrases.chmod(0o755)
+
+
+def test_home_survives_a_file_name_that_is_not_utf8(client, monkeypatch):
+    from pathlib import Path
+
+    from zozobox.engine import StoreSoundboard
+
+    monkeypatch.setattr(StoreSoundboard, "clips", lambda self: [Path("caf\udce9.wav")])
+    r = client.get("/")
+    assert r.status_code == 200 and "Caf\ufffd" in r.text
+
+
+def test_sound_refuses_what_the_button_does_not_play(dash, client):
+    from zozobox.dashboard.queries import sound_id
+
+    s = dash.store
+    (s.data_dir / "soundboard" / "starter").mkdir(parents=True)
+    (s.data_dir / "soundboard" / "starter" / "old.wav").write_bytes(b"RIFF")
+    (s.data_dir / "soundboard" / "cow.wav").write_bytes(b"RIFF")
+    old = sound_id(s.data_dir / "soundboard" / "starter" / "old.wav")
+    for path in (old, "cow.wav", "zozobox.db", "..%2Fzozobox.db"):
+        assert client.get(f"/sound/{path}").status_code == 404
+    cow = sound_id(s.data_dir / "soundboard" / "cow.wav")
+    assert client.get(f"/sound/{cow}").status_code == 200
+    assert dash.client().get(f"/sound/{cow}").status_code == 303
+
+
+@pytest.mark.parametrize("number, shown", [
+    ("+15555550123", "(555) 555-0123"), ("+442079460000", "+442079460000")])
+def test_number_to_call_on_home_and_settings(dash, client, number, shown):
+    from zozobox.sync.state import SyncState, save_state, state_path
+
+    for page in ("/", "/settings"):
+        assert "Number to call" not in client.get(page).text
+    state = SyncState()
+    state.status.phone_number = number
+    save_state(state_path(dash.store.data_dir), state)
+    for page in ("/", "/settings"):
+        assert f'<a href="tel:{number}">{shown}</a>' in client.get(page).text
 
 
 def test_home_spend_cap_alert(dash, client, items):

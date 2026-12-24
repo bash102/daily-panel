@@ -7,14 +7,16 @@ problem in one table never takes the whole dashboard down.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
+import os
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from pathlib import PurePosixPath
-from typing import Any, Callable
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Any, Callable
 
 from ..phone_line import DEFAULT_ID, effective, normalize_number
 from ..store import (
@@ -34,6 +36,11 @@ from ..store import (
     Store,
 )
 from ..sync.client import CONTROL_PREFIX
+from ..today import (card_content, letter_words, media_file, next_card, sound_keys,
+                     story_content)
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..engine.sources import PhraseBook, Soundboard
 
 log = logging.getLogger(__name__)
 
@@ -280,6 +287,7 @@ class SyncInfo:
     last_error: str | None
     stale: bool          # no successful pass for SYNC_STALE_S (or never)
     never: bool          # the sync client has never reported
+    phone_number: str | None
 
 
 def _parse_iso(v: Any) -> datetime | None:
@@ -302,7 +310,8 @@ def sync_info(store: Store) -> SyncInfo:
     stale = ok is None or (now - ok).total_seconds() > SYNC_STALE_S
     err = st.last_error if isinstance(st.last_error, str) and st.last_error else None
     online = st.online if isinstance(st.online, bool) else None
-    return SyncInfo(run, ok, online, err, stale, run is None and ok is None)
+    number = st.phone_number if isinstance(st.phone_number, str) else None
+    return SyncInfo(run, ok, online, err, stale, run is None and ok is None, number)
 
 
 def process_status(store: Store) -> dict[str, str] | None:
@@ -334,6 +343,78 @@ def withhold_status(store: Store) -> dict[str, bool]:
     return {r["id"]: r["status"] == "done" for r in rows}
 
 
+@dataclass(frozen=True)
+class TodayItem:
+    """A card in the print rotation, or the story. `item` is None for mood, and
+    when nothing is ready; `waiting` counts items of this kind to approve."""
+
+    kind: str
+    item: ContentItem | None
+    says: tuple[str, ...]
+    audio: tuple[str, ...]
+    done: bool
+    next_up: bool
+    waiting: int
+
+
+def _says(kind: str, c: ContentItem | None) -> list[Any]:
+    from ..content.evergreen import PHRASE_TEXTS, letter_intro, word_prompt_text
+
+    if kind == "mood":
+        return [PHRASE_TEXTS["ask_mood"]]
+    if c is None:
+        return [PHRASE_TEXTS["no_story_yet"]] if kind == "story" else []
+    if kind == "letter":
+        letter = str(c.meta["letter"]).strip()
+        return [letter_intro(letter), *(word_prompt_text(letter, w) for w in letter_words(c))]
+    return [c.meta.get({"weather": "sentence", "coloring": "intro_text", "story": "text"}[kind])]
+
+
+def today_items(store: Store, pending: list[ContentItem]) -> list[TodayItem]:
+    """What the box prints and says today, in print order, then the story."""
+    day = store.daily.snapshot()
+    waiting = Counter(i.kind.value for i in pending)
+    next_kind, _ = next_card(store)
+
+    def row(kind: str, c: ContentItem | None, done: bool) -> TodayItem:
+        keys = [k for k in sound_keys(c) if media_file(store, c, k)] if c else []
+        return TodayItem(kind, c, tuple(str(s) for s in _says(kind, c) if s),
+                         tuple(c.media[k] for k in keys), done, kind == next_kind, waiting[kind])
+
+    return [*(row(k, None if k == "mood" else card_content(store, k), k in day.printed)
+              for k in PRINT_ROTATION),
+            row("story", story_content(store), day.story_heard)]
+
+
+@dataclass(frozen=True)
+class Sound:
+    """A clip the soundboard button can play, and the words said after it."""
+
+    clip: Path
+    name: str
+    says: tuple[str, Path] | None
+
+
+def sound_id(clip: Path) -> str:
+    """Names a clip in a URL. File names can repeat across folders."""
+    return hashlib.sha256(os.fsencode(clip)).hexdigest()[:16]
+
+
+def sounds(soundboard: Soundboard, phrases: PhraseBook) -> list[Sound]:
+    from ..content.evergreen import PHRASE_TEXTS
+    from ..engine.sources import animal_phrase, clip_name
+
+    out = []
+    for clip in soundboard.clips():
+        phrase = animal_phrase(clip)
+        said = phrases.path_for(phrase) if phrase else None
+        # A file name need not be valid UTF-8, but the page must be.
+        name = os.fsencode(clip_name(clip)).decode("utf-8", "replace")
+        out.append(Sound(clip, name.replace("_", " ").capitalize(),
+                         (PHRASE_TEXTS[phrase], said) if said else None))
+    return sorted(out, key=lambda s: (s.says is None, s.name))
+
+
 # -- home ---------------------------------------------------------------------
 
 
@@ -341,10 +422,8 @@ def withhold_status(store: Store) -> dict[str, bool]:
 class Home:
     today: date | None = None
     quiet: bool | None = None
-    content: list[dict[str, Any]] = field(default_factory=list)
+    items: list[TodayItem] | None = None
     pending_approvals: int | None = None
-    snapshot: Any = None
-    rotation: tuple[str, ...] = PRINT_ROTATION
     caller_messages: list[CallerMessage] | None = None
     reply_name: str | None = None
     child_review: ReviewInfo | None = None
@@ -366,16 +445,9 @@ def home(store: Store) -> Home:
     h.today = safe(store.box_day, None, "box day")
     h.quiet = safe(store.is_quiet, None, "quiet hours")
 
-    def content_rows():
-        rows = []
-        for kind in ("story", "letter", "weather", "coloring"):
-            item = store.content.current_for_today(kind)
-            rows.append({"kind": kind, "item": item})
-        return rows
-
-    h.content = safe(content_rows, [], "today's content")
-    h.pending_approvals = safe(lambda: len(pending_approvals(store)), None, "approvals")
-    h.snapshot = safe(store.daily.snapshot, None, "daily state")
+    pending = safe(lambda: pending_approvals(store), None, "approvals")
+    h.pending_approvals = None if pending is None else len(pending)
+    h.items = safe(lambda: today_items(store, pending or []), None, "today's content")
     h.caller_messages = safe(lambda: caller_messages(store), None, "caller messages")
     h.reply_name = safe(lambda: reply_name(store), None, "phone line")
     h.child_review = safe(lambda: review_info(store, store.recordings.live(Slot.CHILD_USER)), None,

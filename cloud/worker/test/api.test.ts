@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleRequest } from "../src/app";
 import { canGet, canPut, isSafeKey, parseControlKey } from "../src/keys";
-import { makeWorld, type World } from "./fakes";
+import { makeWorld, TEST_SETTINGS, type World } from "./fakes";
 import { apiRequest } from "./helpers";
 
 let w: World;
@@ -133,7 +133,7 @@ describe("control commands", () => {
     expect(JSON.parse(w.r2.text("control/config.json")!)).toEqual(sent);
     expect(await w.deps.repo.getConfig()).toEqual(cfg);
     const g = await call(apiRequest("GET", "/api/config"));
-    expect(await g.json()).toEqual(cfg);
+    expect(await g.json()).toEqual({ ...cfg, phone_number: TEST_SETTINGS.fromNumber });
   });
 
   it("config from an older box has no child_name: Buddy", async () => {

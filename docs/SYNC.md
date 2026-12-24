@@ -97,7 +97,7 @@ Calls that were turned away because the number is not listed. `since` (inclusive
 ```
 
 ### `GET /api/config`, `GET /api/health`
-- `/api/config` returns the config the worker is using (the defaults until the Pi pushes one).
+- `/api/config` returns the config the worker is using (the defaults until the Pi pushes one), and `phone_number`, the number callers dial (`TWILIO_FROM_NUMBER`). The dashboard shows that number.
 - `/api/health` returns `{"ok": true, "now": "<ISO>"}`.
 
 ## Control commands (`PUT /api/objects/control/...`)
@@ -170,7 +170,7 @@ Each pass:
 6. **Rejected calls.** `GET /api/phone/rejected?since=<watermark>`, in pages of 50 and at most 4 pages a pass. Each new call becomes a `phone_rejected` event `{call_id, caller, called_at}`, at most 200 per box day. A 404 (a worker from before the caller list) is ignored.
 7. **Status.** `GET /api/child_user/messages`. When the Worker still lists a locally replaced reply as pending, the client requests withholding in the same pass. This covers a replacement that was itself withheld before sync. A previously uploaded reply can still publish before the Worker receives the cancellation. An acknowledgement cannot undo earlier playback or SMS. For each `published` reply, the client calls `store.recordings.mark_published(rec_id, at=published_at)`.
 
-`zozobox.sync.load_status(data_dir)` returns the last pass's summary for the dashboard: `last_run_at`, `last_ok_at`, `online`, `last_error` and totals.
+`zozobox.sync.load_status(data_dir)` returns the last pass's summary for the dashboard: `last_run_at`, `last_ok_at`, `online`, `last_error`, totals and `phone_number` (from the config check; the last one stays when the worker sends none).
 
 ### Dashboard (M9) obligations
 

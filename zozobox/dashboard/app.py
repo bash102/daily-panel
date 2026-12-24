@@ -34,6 +34,7 @@ from ..phone_line import (
 from ..store import RECORD_MESSAGE, RecStatus, Slot, Store, StoreError
 from ..store.settings import APPROVAL_PERIOD_DAYS, DEFAULT_CHILD_NAME, SPECS, SettingsError
 from ..sync.client import enqueue_withhold
+from ..today import card_image
 from . import queries as Q
 from .auth import (
     AUTH_FILE_NAME,
@@ -48,6 +49,7 @@ from .auth import (
 from .templates import CSS, JS, TEMPLATES
 
 if TYPE_CHECKING:
+    from ..boxconfig import AppSettings
     from ..content import ClaudeAPI
 
 log = logging.getLogger(__name__)
@@ -102,6 +104,7 @@ _REC_ID = re.compile(r"^[A-Za-z0-9_]{1,100}$")  # docs/SYNC.md rec_id rule
 @dataclass
 class DashboardConfig:
     auth_file: Path | None = None            # default: <data_dir>/dashboard_auth.json
+    app: "AppSettings | None" = None
     cookie_secure: bool = False              # True when served over HTTPS only
     session_max_age_s: float = 30 * 86400
     login_max_failures: int = 5              # per client, per window
@@ -206,6 +209,12 @@ def _fmt_size(n: Any) -> str:
     return f"{f:.1f} TB"
 
 
+def _fmt_phone(n: str) -> str:
+    """+15555550123 -> (555) 555-0123; other countries' numbers stay as they are."""
+    m = re.fullmatch(r"\+1(\d{3})(\d{3})(\d{4})", n)
+    return "({}) {}-{}".format(*m.groups()) if m else n
+
+
 def _fmt_remaining(s: Any) -> str:
     try:
         s = float(s)
@@ -248,7 +257,13 @@ def create_app(
     )
     from jinja2 import DictLoader, Environment, select_autoescape
 
+    from ..boxconfig import AppConfig, AppSettings
+    from ..engine.sources import DirPhraseBook, StorePhraseBook, StoreSoundboard
+
     cfg = config or DashboardConfig()
+    box = AppConfig(data_dir=Path(store.data_dir), app=cfg.app or AppSettings())
+    soundboard = StoreSoundboard(store, box.soundboard_dir)
+    phrases = StorePhraseBook(store, fallback=DirPhraseBook(box.phrases_dir))
     pw = PasswordFile(cfg.auth_file or Path(store.data_dir) / AUTH_FILE_NAME, scrypt_n=cfg.scrypt_n)
     boot_secret = secrets.token_bytes(32)  # signs anonymous sessions before setup
     limiter = LoginLimiter(clock, cfg.login_max_failures, cfg.login_max_global_failures,
@@ -275,7 +290,9 @@ def create_app(
         size=_fmt_size,
         remaining=_fmt_remaining,
         media_kind=Q.media_kind,
+        sound_url=lambda clip: "/sound/" + Q.sound_id(clip),
         media_url=lambda rel: "/media/" + quote(str(rel), safe="/"),
+        phone=_fmt_phone,
         tojson_pretty=lambda v: json.dumps(v, indent=2, ensure_ascii=False, default=str),
     )
 
@@ -517,7 +534,32 @@ def create_app(
     # -- home -------------------------------------------------------------------------
     @app.get("/")
     def home(request: Request, _s: Session = Depends(authed)):
-        return render(request, "home.html", active="/", title="Home", h=Q.home(store))
+        return render(request, "home.html", active="/", title="Home", h=Q.home(store),
+                      sounds=Q.safe(lambda: Q.sounds(soundboard, phrases), None, "soundboard"))
+
+    @app.get("/sound/{sound_id}")
+    def sound(sound_id: str, _s: Session = Depends(authed)):
+        sounds = Q.sounds(soundboard, phrases)
+        clips = [s.clip for s in sounds] + [s.says[1] for s in sounds if s.says]
+        clip = next((p for p in clips if Q.sound_id(p) == sound_id), None)
+        if clip is None:
+            raise _NotFound()
+        return FileResponse(clip, media_type=Q.MEDIA_TYPES.get(clip.suffix.lower()),
+                            headers={"Cache-Control": "private, no-cache"})
+
+    @app.get("/card/{item_id}.png")
+    def card(item_id: str, _s: Session = Depends(authed)):
+        item = store.content.find(item_id)
+        if item is None:
+            raise _NotFound()
+        out = io.BytesIO()
+        try:
+            card_image(store, item).save(out, "PNG")
+        except Exception:
+            log.exception("dashboard: cannot draw the card of %s", item_id)
+            raise _NotFound() from None
+        return Response(out.getvalue(), media_type="image/png",
+                        headers={"Cache-Control": "private, max-age=3600"})
 
     # -- approvals --------------------------------------------------------------------
     @app.get("/approvals")
@@ -737,6 +779,7 @@ def create_app(
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
                       unsaved=unsaved, max_callers=MAX_CALLERS,
                       no_callers=not store.settings.phone_line.callers,
+                      phone_number=Q.safe(lambda: Q.sync_info(store).phone_number, None, "phone number"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
                       unknown_days=Q.UNKNOWN_CALLER_DAYS)
 

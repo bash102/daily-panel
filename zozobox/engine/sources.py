@@ -12,6 +12,7 @@ the ones naming a caller have keys from `zozobox.phone_line`.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -97,8 +98,12 @@ class DirPhraseBook:
     def path_for(self, name: str) -> Path | None:
         for ext in self.exts:
             p = self.directory / f"{name}{ext}"
-            if p.is_file():
-                return p
+            try:
+                if p.is_file():
+                    return p
+            except OSError as e:
+                log.warning("phrase folder %s: %s", self.directory, e)
+                return None
         return None
 
 
@@ -249,6 +254,18 @@ class StoreSoundboard:
                 if first not in self.IGNORED_SUBDIRS:
                     out.append(p)
         return sorted(out)
+
+
+def animal_phrase(clip: Path) -> str | None:
+    """The phrase that names the animal after a clip named after one
+    (cow.wav -> animal_cow). Starter clips (cow-<id>.wav) already say it."""
+    name = f"animal_{clip.stem}"
+    return name if name in PHRASES else None
+
+
+def clip_name(clip: Path) -> str:
+    """A clip's name without the id that starter clips end in."""
+    return re.sub(r"-[0-9a-f]{8}$", "", clip.stem)
 
 
 class FakeSoundboard:
