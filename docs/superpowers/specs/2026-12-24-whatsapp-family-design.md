@@ -1,6 +1,6 @@
 # Messages from family who use WhatsApp: plan
 
-Status: proposed, waiting for the owner's choice.
+Status: the owner accepted the link on 2026-12-24, as long as it works from WhatsApp abroad. The trial page (step 1) decides that. Build the parental controls first.
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # Parental controls: design
 
-Status: proposed, waiting for the owner's approval.
+Status: approved by the owner on 2026-12-24. The daily limit is for callers only, not for the child.
 
 ## Goal
 
@@ -10,7 +10,7 @@ A parent decides what waits for their OK before the child or the family hears it
 
 - Callers' messages play as soon as the box downloads them. A parent can withhold one afterwards, and that can't be undone.
 - The child's messages are published after the review delay, unless a parent withholds them first.
-- Stories, letter cards and coloring pages wait for approval until one date, the same for all three. After it they are approved automatically. Weather never waits.
+- Stories, letter cards, coloring pages, spoken phrases and computer-voice soundboard clips wait for approval until one date, the same for all of them. After it they are approved automatically. Weather never waits.
 - Nothing limits how many messages a caller leaves. One call is one message, up to 120 seconds.
 
 ## What a parent sees
@@ -24,6 +24,8 @@ A parent decides what waits for their OK before the child or the family hears it
 | Stories | on while the current approval period lasts, otherwise off |
 | Letter cards | same |
 | Coloring pages | same |
+| Spoken phrases and names | same |
+| Soundboard clips made by the computer voice | same |
 | Weather cards | off |
 
 The switches replace the "Automatic approval starts on" date. A kind stays held until a parent switches it off, instead of ending on a date nobody remembers.
@@ -40,10 +42,11 @@ The switches replace the "Automatic approval starts on" date. A kind stays held 
 1. A held message changes nothing for the child: no pulsing light and no sound. The caller's previous message stays playable.
 2. Approving makes it the caller's current message and starts the pulse, unless a newer one was already approved.
 3. A switch affects messages and content that arrive after it is changed. What is already waiting stays on Approvals after a switch is turned off.
-4. A held child's message is not published, however long it waits. Approving it publishes it right away, without the review delay.
+4. A held child's message is not published, however long it waits. Approving it publishes it without the review delay, but never during quiet hours.
 5. The daily limit counts messages that were recorded, from midnight to midnight in the box's time zone. Hanging up without a message doesn't count.
 6. A caller at the limit hears "You've already left your messages for today. Please call again tomorrow!" The one caller who can hear the child's messages still can.
-7. Every caller hears "Thank you! Your message is saved." instead of "will hear your message soon", which a hold would make untrue. They aren't told about a hold.
+7. A weather card leaves Approvals when its day is over.
+8. Every caller hears "Thank you! Your message is saved." instead of "will hear your message soon", which a hold would make untrue. They aren't told about a hold.
 
 ## Approaches
 
