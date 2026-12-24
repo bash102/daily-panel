@@ -1,0 +1,281 @@
+import { MAX_S, RATE, wavBytes } from "./wav.js";
+
+const TEXT = {
+  en: {
+    title: "Voice messages",
+    hello: (name) => `Hello, ${name}!`,
+    record: "Record",
+    stop: "Stop",
+    again: "Record again",
+    send: "Send",
+    reload: "Try again",
+    mine: "Your message",
+    latest: (child) => `${child}'s latest message`,
+    none: "No message yet.",
+    loading: "One moment...",
+    ready: (child) => `Press Record and talk to ${child}, for up to 2 minutes. Nothing is sent until you press Send.`,
+    recording: "Recording. Press Stop when you're done.",
+    review: "Listen to your message, then press Send.",
+    sending: "Sending. Please keep this page open.",
+    sent: (child) => `Sent! ${child} will hear it on the box.`,
+    dead: "This link doesn't work any more. Please ask for a new one.",
+    limit: "You've already sent your messages for today. Please come back tomorrow!",
+    offline: "That didn't send. Check your connection and press Send again.",
+    notSent: "That didn't send. Please wait a moment and press Send again.",
+    notLoaded: "This didn't load. Please wait a moment and press Try again.",
+    silent: "That recording is silent. Check that nothing covers the microphone, then press Record.",
+    blocked: "The microphone is blocked. Allow it when asked, or open this link in Safari or Chrome.",
+    unsupported: "This browser can't record. Open this link in Safari or Chrome.",
+    failed: "That didn't work. Please try again.",
+  },
+  it: {
+    title: "Messaggi vocali",
+    hello: (name) => `Ciao, ${name}!`,
+    record: "Registra",
+    stop: "Ferma",
+    again: "Registra di nuovo",
+    send: "Invia",
+    reload: "Riprova",
+    mine: "Il tuo messaggio",
+    latest: (child) => `L'ultimo messaggio di ${child}`,
+    none: "Ancora nessun messaggio.",
+    loading: "Un momento...",
+    ready: (child) => `Premi Registra e parla con ${child}, fino a 2 minuti. Il messaggio parte solo quando premi Invia.`,
+    recording: "Sto registrando. Premi Ferma quando hai finito.",
+    review: "Ascolta il tuo messaggio, poi premi Invia.",
+    sending: "Invio in corso. Tieni aperta questa pagina.",
+    sent: (child) => `Inviato! ${child} lo ascolterà sulla sua scatola dei messaggi.`,
+    dead: "Questo link non funziona più. Chiedine uno nuovo.",
+    limit: "Per oggi hai già inviato i tuoi messaggi. Torna domani!",
+    offline: "Il messaggio non è partito. Controlla la connessione e premi di nuovo Invia.",
+    notSent: "Il messaggio non è partito. Aspetta un momento e premi di nuovo Invia.",
+    notLoaded: "Caricamento non riuscito. Aspetta un momento e premi Riprova.",
+    silent: "La registrazione è muta. Controlla che niente copra il microfono, poi premi Registra.",
+    blocked: "Il microfono è bloccato. Consentilo quando richiesto, oppure apri il link in Safari o Chrome.",
+    unsupported: "Questo browser non può registrare. Apri il link in Safari o Chrome.",
+    failed: "Non ha funzionato. Riprova.",
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+const secret = location.hash.slice(1);
+const canRecord = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder && window.OfflineAudioContext);
+
+let lang = savedLanguage() ?? (navigator.language.startsWith("it") ? "it" : "en");
+let me = null; // the answer of /family/me
+let dead = false;
+let statusKey = "loading";
+let childStatusKey = null;
+let recorder = null;
+let unsent = null;
+let busy = 0;
+
+function savedLanguage() {
+  try {
+    const saved = localStorage.getItem("language");
+    return saved in TEXT ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function setText(id, text) {
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
+
+function render() {
+  const t = TEXT[lang];
+  const say = (key) => (typeof t[key] === "function" ? t[key](me.child) : t[key]);
+  const open = me !== null && !dead;
+  document.documentElement.lang = lang;
+  document.title = t.title;
+  setText("title", open ? t.hello(me.name) : t.title);
+  setText("status", say(dead ? "dead" : statusKey));
+  $("reload").hidden = dead || statusKey !== "notLoaded";
+  setText("reload", t.reload);
+
+  $("speak").hidden = !open || !canRecord || !(me.can_send || recorder || unsent);
+  $("timer").hidden = !recorder;
+  $("review").hidden = !unsent || recorder !== null;
+  $("mine").setAttribute("aria-label", t.mine);
+  setText("send", t.send);
+  setText("record", recorder ? t.stop : unsent ? t.again : t.record);
+  $("record").className = recorder ? "stop" : unsent ? "quiet" : "";
+  for (const id of ["reload", "send", "record", "child-reload"]) $(id).setAttribute("aria-disabled", String(busy > 0));
+
+  $("listen").hidden = !open || !me.can_listen;
+  if (open) {
+    const at = me.child_message_at;
+    setText("latest", t.latest(me.child));
+    setText("when", at ? new Intl.DateTimeFormat(lang, { dateStyle: "long", timeStyle: "short" }).format(new Date(at)) : t.none);
+    setText("child-status", at && childStatusKey ? t[childStatusKey] : "");
+    $("child").hidden = !at || childStatusKey !== null;
+    $("child-reload").hidden = !at || childStatusKey !== "notLoaded";
+    setText("child-reload", t.reload);
+  }
+  for (const id of ["en", "it"]) $(id).setAttribute("aria-pressed", String(id === lang));
+}
+
+function show(key) {
+  statusKey = key;
+  render();
+}
+
+/** Runs one step with the buttons off, for at least 600 ms so that a double tap counts once. */
+async function step(act) {
+  busy++;
+  render();
+  await Promise.all([act(), new Promise((done) => setTimeout(done, 600))]);
+  busy--;
+  render();
+}
+
+function onPress(id, act) {
+  $(id).addEventListener("click", async () => {
+    if (busy) return;
+    await step(act);
+    if (!$(id).offsetParent) $("record").focus();
+  });
+}
+
+/** The answer's status and, when it is good, its content. Status 0 is no connection. */
+async function call(path, read, init = {}) {
+  try {
+    const r = await fetch(path, { ...init, headers: { authorization: `Bearer ${secret}` } });
+    if (r.status === 401) turnOff();
+    return { status: r.status, content: r.ok ? await read(r) : null };
+  } catch {
+    return { status: 0, content: null };
+  }
+}
+
+function turnOff() {
+  dead = true;
+  pauseAll();
+  stop();
+  render();
+}
+
+function pauseAll() {
+  for (const audio of document.querySelectorAll("audio")) audio.pause();
+}
+
+async function load() {
+  show("loading");
+  const { status, content } = await call("/family/me", (r) => r.json());
+  if (status !== 200) return show("notLoaded");
+  me = content;
+  show(!me.can_send ? "limit" : canRecord ? "ready" : "unsupported");
+  if (me.child_message_at) loadChildMessage();
+}
+
+async function loadChildMessage() {
+  childStatusKey = "loading";
+  render();
+  const { status, content } = await call("/family/child-message", (r) => r.blob());
+  if (status === 200) $("child").src = URL.createObjectURL(content);
+  childStatusKey = status === 200 ? null : "notLoaded";
+  render();
+}
+
+function keep(bytes) {
+  if (unsent) URL.revokeObjectURL(unsent.url);
+  unsent = null;
+  if (!bytes) return;
+  const random = crypto.getRandomValues(new Uint8Array(16));
+  const id = "web_" + Array.from(random, (b) => b.toString(16).padStart(2, "0")).join("");
+  unsent = { id, bytes, url: URL.createObjectURL(new Blob([bytes], { type: "audio/wav" })) };
+  $("mine").src = unsent.url;
+}
+
+async function start() {
+  pauseAll();
+  let stream;
+  let timer;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = [];
+    const r = new MediaRecorder(stream);
+    r.ondataavailable = (e) => chunks.push(e.data);
+    r.onstop = () => {
+      clearInterval(timer);
+      stream.getTracks().forEach((track) => track.stop());
+      recorder = null;
+      step(() => finish(new Blob(chunks, { type: r.mimeType })));
+    };
+    r.start();
+    recorder = r;
+    keep(null);
+    const began = Date.now();
+    const tick = () => {
+      const s = Math.min(MAX_S, Math.floor((Date.now() - began) / 1000));
+      setText("timer", `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} / ${MAX_S / 60}:00`);
+      if (s >= MAX_S) stop();
+    };
+    tick();
+    timer = setInterval(tick, 500);
+    show("recording");
+    if (dead) stop();
+  } catch (e) {
+    stream?.getTracks().forEach((track) => track.stop());
+    show(e.name === "NotAllowedError" ? "blocked" : "failed");
+  }
+}
+
+function stop() {
+  if (recorder?.state === "recording") recorder.stop();
+}
+
+async function finish(recorded) {
+  show("loading");
+  try {
+    const audio = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await recorded.arrayBuffer());
+    const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
+    const { bytes, peak } = wavBytes(channels[0].map((_, i) => channels.reduce((sum, c) => sum + c[i], 0) / channels.length));
+    if (peak < 0.01) return show("silent");
+    keep(bytes);
+    show("review");
+  } catch {
+    show("failed");
+  }
+}
+
+async function send() {
+  pauseAll();
+  show("sending");
+  const { status } = await call(`/family/messages/${unsent.id}`, () => null, { method: "PUT", body: unsent.bytes });
+  if (status === 200 || status === 201) {
+    keep(null);
+    show("sent");
+    const now = await call("/family/me", (r) => r.json());
+    if (now.content) me.can_send = now.content.can_send;
+  } else {
+    show(status === 429 ? "limit" : status === 0 ? "offline" : "notSent");
+  }
+}
+
+function useLanguage(next) {
+  lang = next;
+  try {
+    localStorage.setItem("language", next);
+  } catch {}
+  render();
+}
+
+onPress("reload", load);
+onPress("child-reload", loadChildMessage);
+onPress("send", send);
+onPress("record", async () => (recorder ? stop() : start()));
+$("en").addEventListener("click", () => useLanguage("en"));
+$("it").addEventListener("click", () => useLanguage("it"));
+
+addEventListener("hashchange", () => location.reload());
+addEventListener("pagehide", stop);
+addEventListener("beforeunload", (e) => {
+  if (dead || !(recorder || unsent)) return;
+  e.preventDefault();
+  e.returnValue = true; // still needed by browsers from before 2024
+});
+
+if (/^[A-Za-z0-9_-]{43}$/.test(secret)) load();
+else turnOff();
