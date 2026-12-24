@@ -10,7 +10,7 @@ from dash_helpers import PASSWORD
 
 PROTECTED_GET = ["/", "/approvals", "/recordings", "/archive", "/archive?kind=prints", "/mood",
                  "/stats", "/reprint", "/settings", "/archive/item/abc",
-                 "/media/prints/x.png"]
+                 "/media/prints/x.png", "/contact.vcf"]
 PROTECTED_POST = ["/approvals/abc/approve", "/approvals/abc/reject", "/recordings/abc/withhold",
                   "/reprint/1", "/phone-card", "/settings", "/settings/password", "/archive/purge"]
 

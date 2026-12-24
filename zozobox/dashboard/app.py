@@ -216,6 +216,13 @@ def _fmt_phone(n: str) -> str:
     return "({}) {}-{}".format(*m.groups()) if m else n
 
 
+def _contact_card(number: str, name: str) -> str:
+    """The number to call as a contact file (vCard 3.0) under the child's name."""
+    name = re.sub(r"([\\,;])", r"\\\1", name)
+    return "\r\n".join(["BEGIN:VCARD", "VERSION:3.0", f"N:;{name};;;", f"FN:{name}",
+                        f"TEL;TYPE=VOICE:{number}", "END:VCARD", ""])
+
+
 def _fmt_remaining(s: Any) -> str:
     try:
         s = float(s)
@@ -294,6 +301,7 @@ def create_app(
         sound_url=lambda clip: "/sound/" + Q.sound_id(clip),
         media_url=lambda rel: "/media/" + quote(str(rel), safe="/"),
         phone=_fmt_phone,
+        contact_card=_contact_card,
         tojson_pretty=lambda v: json.dumps(v, indent=2, ensure_ascii=False, default=str),
     )
 
@@ -537,6 +545,14 @@ def create_app(
     def home(request: Request, _s: Session = Depends(authed)):
         return render(request, "home.html", active="/", title="Home", h=Q.home(store),
                       sounds=Q.safe(lambda: Q.sounds(soundboard, phrases), None, "soundboard"))
+
+    @app.get("/contact.vcf")
+    def contact_card(_s: Session = Depends(authed)):
+        number = Q.sync_info(store).phone_number
+        if not number:
+            raise _NotFound()
+        return Response(_contact_card(number, store.settings.child_name), media_type="text/vcard",
+                        headers={"Content-Disposition": 'attachment; filename="contact.vcf"'})
 
     @app.post("/phone-card")
     def phone_card(_s: Session = Depends(authed_csrf), force: str = Form("")):
