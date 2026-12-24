@@ -536,12 +536,11 @@ def create_app(
     @app.get("/")
     def home(request: Request, _s: Session = Depends(authed)):
         return render(request, "home.html", active="/", title="Home", h=Q.home(store),
-                      quiet=Q.safe(store.is_quiet, False, "quiet hours"),
                       sounds=Q.safe(lambda: Q.sounds(soundboard, phrases), None, "soundboard"))
 
     @app.post("/phone-card")
     def phone_card(_s: Session = Depends(authed_csrf), force: str = Form("")):
-        from ..printer.render import render_phone_card
+        from ..printer import render_phone_card
 
         number = Q.sync_info(store).phone_number
         if not number:

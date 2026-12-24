@@ -195,7 +195,7 @@ def test_number_to_call_on_home_and_settings(dash, client, number, shown):
 
 
 def test_phone_card_prints_the_name_and_number(dash, client, items, monkeypatch):
-    from zozobox.printer import render
+    from zozobox import printer
 
     assert 'action="/phone-card"' not in client.get("/").text
     assert "not_found" in client.post("/phone-card").headers["location"]
@@ -203,8 +203,8 @@ def test_phone_card_prints_the_name_and_number(dash, client, items, monkeypatch)
     dash.store.settings.child_name = "Buddy"
     assert 'action="/phone-card"' in client.get("/").text
     drawn = []
-    real = render.render_phone_card
-    monkeypatch.setattr(render, "render_phone_card", lambda *a: drawn.append(a) or real(*a))
+    real = printer.render_phone_card
+    monkeypatch.setattr(printer, "render_phone_card", lambda *a: drawn.append(a) or real(*a))
     before = dash.store.daily.snapshot(), len(dash.store.events.query("print"))
     r = client.post("/phone-card")
     assert r.status_code == 303 and "msg=reprinted" in r.headers["location"]
