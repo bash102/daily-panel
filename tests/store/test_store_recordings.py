@@ -387,8 +387,6 @@ def test_approve_needs_a_held_message(store):
 
 
 def test_holds_caller(store):
-    holds = store.settings.holds
-    assert "callers" not in holds
     # an empty list: only the fallback caller, whose messages are not held
     assert not store.holds_caller(None) and not store.holds_caller("default")
     store.settings.phone_line = dump_phone_line(
@@ -400,5 +398,3 @@ def test_holds_caller(store):
     assert store.holds_caller(None) and store.holds_caller("default")
     store.settings.phone_line = dump_phone_line(PhoneLine((GRANDMA, ANA), None))
     assert not store.holds_caller(None) and not store.holds_caller("default")
-    store.settings.holds = (*holds, "callers")
-    assert all(store.holds_caller(c) for c in ("g1", "a1", "stranger", "default", None))

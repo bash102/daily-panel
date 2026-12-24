@@ -172,8 +172,6 @@ class Store:
         """Whether a new message from this caller waits for a parent's OK. No
         caller and the fallback caller count as the reply contact; with a list
         and no reply contact they could be anyone on it, so any hold applies."""
-        if "callers" in self.settings.holds:
-            return True
         line = effective(self.settings.phone_line)
         if caller_id in (None, DEFAULT_ID):
             if line.reply_contact is None:

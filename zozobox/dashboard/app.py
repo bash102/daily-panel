@@ -73,7 +73,7 @@ NAV = [
 ]
 
 HOLD_LABELS = dict(zip(HOLD_KINDS, (
-    "Messages from callers", "Messages from {child}", "Stories", "Letter cards",
+    "{child}'s outgoing messages", "Stories", "Letter cards",
     "Coloring pages", "Weather cards", "Spoken phrases and names",
     "Soundboard clips made by the computer voice",
 ), strict=True))
@@ -608,8 +608,7 @@ def create_app(
         holds = Q.safe(lambda: store.settings.holds, None, "settings")
         held = Q.safe(lambda: Q.held_messages(store), None, "held messages")
         some_callers = Q.safe(
-            lambda: holds is not None and "callers" not in holds
-            and any(c.hold for c in effective(store.settings.phone_line).callers), False, "callers")
+            lambda: holds is not None and any(c.hold for c in effective(store.settings.phone_line).callers), False, "callers")
         return render(request, "approvals.html", active="/approvals", title="Approvals",
                       items=items, holds=holds, held=held, some_callers=some_callers)
 

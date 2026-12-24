@@ -28,7 +28,7 @@ PRINT_ROTATION: tuple[str, ...] = ("letter", "weather", "mood", "coloring")
 REC_CAP_MIN_S = 1.0
 REC_CAP_MAX_S = 300.0  # SPEC 2.2 / 8: max 5 min
 HOLD_KINDS: tuple[str, ...] = (
-    "callers", "child", "story", "letter", "coloring", "weather", "phrase", "soundboard"
+    "child", "story", "letter", "coloring", "weather", "phrase", "soundboard"
 )
 DEFAULT_CHILD_NAME = "Buddy"
 CHILD_NAME_MAX = 30  # characters; the cloud worker has the same rules (control.ts)

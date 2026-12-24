@@ -2,6 +2,8 @@
 
 Status: approved by the owner on 2026-12-24. The daily limit is for callers only, not for the child.
 
+Changed by the owner on 2026-12-24 after seeing the panel: no switch for all callers, and the child's switch is called outgoing messages.
+
 ## Goal
 
 A parent decides what waits for their OK before the child or the family hears it, and how many messages each caller can leave in a day.
@@ -19,8 +21,7 @@ A parent decides what waits for their OK before the child or the family hears it
 
 | Kind | Starts as |
 |---|---|
-| Messages from callers | off |
-| Messages from the child | off (the review delay still applies) |
+| The child's outgoing messages | off (the review delay still applies) |
 | Stories | on while the current approval period lasts, otherwise off |
 | Letter cards | same |
 | Coloring pages | same |
@@ -28,11 +29,13 @@ A parent decides what waits for their OK before the child or the family hears it
 | Soundboard clips made by the computer voice | same |
 | Weather cards | off |
 
+Under the switches: "Messages from callers: choose for each person under Phone line."
+
 The switches replace the "Automatic approval starts on" date. A kind stays held until a parent switches it off, instead of ending on a date nobody remembers.
 
 **Settings, Phone line.** Each caller gets two more fields:
 
-- "Hold this caller's messages for review" (off). The switch for all callers wins when it is on.
+- "Hold this caller's messages for review" (off).
 - "Messages per day" (empty means no limit; 1 to 20).
 
 **Approvals.** Held messages appear with who they are from or to, the time, a player, and Approve and Reject. They count in the number next to "Approvals". Rejecting works like withholding does now: the message never plays, and the archive keeps it.

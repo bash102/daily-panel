@@ -63,7 +63,7 @@ margin:4px 0}
 .today .pic{flex:0 0 112px}
 .today .pic img{display:block;width:112px;height:150px;object-fit:contain;background:#fff;
 border:1px solid var(--line)}
-#soundboard{scroll-margin-top:130px}
+#soundboard,#phone-line{scroll-margin-top:130px}
 summary{cursor:pointer;padding:11px 0}
 .bar{background:var(--chip);border-radius:6px;height:14px;overflow:hidden}
 .bar>span{display:block;height:100%;background:var(--accent)}
@@ -347,7 +347,7 @@ Last good sync: {% if h.sync.last_ok_at %}{{ h.sync.last_ok_at|local }}{% else %
 
 APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Approvals</h1>
-{% if holds or some_callers %}<p>These wait for your OK: {% for k in holds %}{{ hold_labels[k] }}{{ ', ' if not loop.last or some_callers }}{% endfor %}{% if some_callers %}Messages from some callers{% endif %}. <a href="/settings">Change in Settings</a></p>
+{% if holds or some_callers %}<p>These wait for your OK: {% if some_callers %}messages from some callers{{ ', ' if holds }}{% endif %}{% for k in holds %}{{ hold_labels[k] if k == 'child' else hold_labels[k][0]|lower ~ hold_labels[k][1:] }}{{ ', ' if not loop.last }}{% endfor %}. <a href="/settings">Change in Settings</a></p>
 {% elif holds is not none %}{% if items or held %}<p>New items don't wait for approval. The ones below still need your OK.</p>
 {% elif held is not none %}<p>Nothing waits for approval right now. You can change that in <a href="/settings">Settings</a>.</p>{% endif %}{% endif %}
 {% if held is none %}<p class="warn">Messages unavailable.</p>{% endif %}
@@ -533,10 +533,11 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <fieldset><legend>Wait for my OK</legend>
 {% for kind, label in hold_labels.items() %}<label class="small"><input type="checkbox" name="hold_{{ kind }}" value="1"{{ ' checked' if f['hold_' ~ kind] }}> {{ label }}</label>
 {% endfor %}</fieldset>
+<p class="small muted">Messages from callers: choose for each person under <a href="#phone-line">Phone line</a>.</p>
 <p class="small muted">A switch affects what arrives after you save. Anything already waiting stays on Approvals.</p>
-<label for="rd">Review delay for {{ child_name }}'s messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
+<label for="rd">Review delay for {{ child_name }}'s outgoing messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
 <p><button class="primary">Save settings</button></p></form>
-<form method="post" action="/settings/phone-line" class="card" autocomplete="off"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
+<form method="post" action="/settings/phone-line" class="card" autocomplete="off" id="phone-line"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
 <input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">
 <h2>Phone line</h2>
 {% if phone_number %}<p>Number to call: <a href="tel:{{ phone_number }}">{{ phone_number|phone }}</a></p>{% endif %}

@@ -673,19 +673,25 @@ def test_settings_shows_parental_controls(dash, client):
     assert ("A switch affects what arrives after you save. Anything already waiting "
             "stays on Approvals.") in t
     for kind, label in zip(HOLD_KINDS, (
-            "Messages from callers", "Messages from Ada", "Stories", "Letter cards",
+            "Ada&#39;s outgoing messages", "Stories", "Letter cards",
             "Coloring pages", "Weather cards", "Spoken phrases and names",
             "Soundboard clips made by the computer voice"), strict=True):
         assert re.search(rf'name="hold_{kind}"[^>]*> {label}</label>', t), kind
     assert _ticked(t) == ["story", "letter", "coloring", "phrase", "soundboard"]
+    assert "hold_callers" not in t
+    assert "Review delay for Ada's outgoing messages (minutes)" in t
+    helper = ('Messages from callers: choose for each person under '
+              '<a href="#phone-line">Phone line</a>.')
+    assert t.index('name="hold_soundboard"') < t.index(helper) < t.index('name="review_delay_min"')
+    assert re.search(r'<form [^>]*action="/settings/phone-line"[^>]* id="phone-line"', t)
 
 
 def test_settings_save_holds(dash, client):
     client.post("/settings", _form(holds_shown="1", hold_callers="1", hold_weather="1"))
-    assert dash.store.settings.holds == ("callers", "weather")
+    assert dash.store.settings.holds == ("weather",)
     assert "holds" in dash.store.events.query("settings_changed")[-1].payload["keys"]
     client.post("/settings", _form())  # a page opened before the switches existed
-    assert dash.store.settings.holds == ("callers", "weather")
+    assert dash.store.settings.holds == ("weather",)
     client.post("/settings", _form(holds_shown="1"))
     assert dash.store.settings.holds == ()
 
@@ -1210,7 +1216,7 @@ def test_approvals_names_the_kinds_that_wait(dash, client):
     dash.store.settings.holds = ["child", "story"]
     dash.store.settings.child_name = "Ada"
     t = client.get("/approvals").text
-    assert "These wait for your OK: Messages from Ada, Stories." in t
+    assert "These wait for your OK: Ada&#39;s outgoing messages, stories." in t
     assert "Nothing waits for approval right now." not in t
     dash.store.settings.holds = []
     t = client.get("/approvals").text
@@ -2035,13 +2041,12 @@ def test_approvals_says_when_only_some_callers_wait(dash, client):
     _save_line(dash, replace(AVA, hold=True))
     dash.store.settings.holds = []
     t = client.get("/approvals").text
-    assert "These wait for your OK: Messages from some callers." in t
+    assert "These wait for your OK: messages from some callers." in t
     assert "Nothing waits for approval right now." not in t
-    dash.store.settings.holds = ["story"]
-    assert ("These wait for your OK: Stories, Messages from some callers."
-            in client.get("/approvals").text)
-    dash.store.settings.holds = ["callers"]
-    assert "some callers" not in client.get("/approvals").text
+    assert "wait for approval. The ones below" not in t
+    dash.store.settings.holds = ["child", "story", "letter"]
+    assert ("These wait for your OK: messages from some callers, Buddy&#39;s outgoing "
+            "messages, stories, letter cards." in client.get("/approvals").text)
 
 
 @pytest.mark.parametrize("slot", [Slot.ALLOWED_CALLERS, Slot.CHILD_USER])

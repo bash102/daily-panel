@@ -59,9 +59,11 @@ def test_old_approval_date_becomes_holds_once(tmp_path, clock, until, holds):
 
 
 def test_holds_are_deduplicated_and_ordered(store):
-    store.settings.holds = ["weather", "story", "weather", "callers"]
-    assert store.settings.holds == ("callers", "story", "weather")
-    assert store.settings.as_dict()["holds"] == ["callers", "story", "weather"]
+    store.settings.holds = ["weather", "story", "weather", "child"]
+    assert store.settings.holds == ("child", "story", "weather")
+    assert store.settings.as_dict()["holds"] == ["child", "story", "weather"]
+    with pytest.raises(SettingsError):
+        store.settings.holds = ["callers"]
 
 
 def test_persisted_across_reopen(tmp_path, clock):
