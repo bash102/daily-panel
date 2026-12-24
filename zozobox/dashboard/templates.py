@@ -90,10 +90,13 @@ JS = r"""
   tick();setInterval(tick,30000);
   document.addEventListener("submit",function(ev){var f=ev.target;
     var msg=f.getAttribute("data-confirm");
-    if(!msg&&isSettings(f)&&[].some.call(document.forms,function(o){
+    if(isSettings(f)&&[].some.call(document.forms,function(o){
       return o!==f&&isSettings(o)&&unsaved(o);}))
-      msg="Your other changes on this page aren't saved and will be lost. Continue?";
-    if(msg&&!window.confirm(msg))ev.preventDefault();});
+      msg=(msg?msg+" ":"")+
+        "Your other changes on this page aren't saved and will be lost. Continue?";
+    if(msg&&!window.confirm(msg))ev.preventDefault();
+    // A second click would make another link, and the first address would be lost.
+    else if(f.closest(".links"))f.querySelector("button").disabled=true;});
   function isSettings(f){return f.getAttribute("action").indexOf("/settings")===0;}
   // Compares with what the server sent, so it also sees what a button filled in.
   function unsaved(f){
@@ -137,6 +140,7 @@ JS = r"""
   if(address){
     // Reloading the answer to the form would post it again and replace the link.
     history.replaceState(null,"","/settings");
+    document.querySelector("#new-link h2").focus();
     var linkMsg=document.getElementById("link-msg");
     var send=document.getElementById("share-link");
     send.hidden=!navigator.share;
@@ -250,6 +254,10 @@ MACROS = r"""
 {% elif m.state == 'removed' %}<span class="small muted">from someone no longer on the list, so it doesn't play</span>
 {% else %}<span class="chip bad">withheld</span>{% endif %}
 {%- endmacro %}
+{% macro sync_warning(sync, child_name) -%}
+{% if sync.never %}<p class="warn">The sync client hasn't reported yet. Changes like withholding {{ child_name }}'s message reach the cloud only once it runs.</p>
+{% elif sync.stale %}<p class="warn">No successful sync for a while: the cloud isn't getting updates (e.g. withheld messages) until it reconnects.</p>{% endif %}
+{%- endmacro %}
 {% macro rec_who(r, callers, child_name) -%}
 {% if r.slot.value == 'child_user' %}{{ child_name }}{% elif r.id in callers %}{{ callers[r.id].name }}{% else %}Caller{% endif %}
 {%- endmacro %}
@@ -347,11 +355,10 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% else %}<p class="muted">Unavailable.</p>{% endif %}
 </div>
 <div class="card"><h2>Sync</h2>
-{% if h.sync %}{% if h.sync.never %}<p class="warn">The sync client hasn't reported yet. Changes like withholding {{ child_name }}'s message reach the cloud only once it runs.</p>
-{% else %}<p>{% if h.sync.online is sameas false %}<span class="chip bad">offline</span>{% elif h.sync.online %}<span class="chip ok">online</span>{% endif %}
-Last good sync: {% if h.sync.last_ok_at %}{{ h.sync.last_ok_at|local }}{% else %}never{% endif %}{% if h.sync.last_run_at %} <span class="small muted">(last try {{ h.sync.last_run_at|local }})</span>{% endif %}</p>
-{% if h.sync.stale %}<p class="warn">No successful sync for a while: the cloud isn't getting updates (e.g. withheld messages) until it reconnects.</p>{% endif %}
-{% if h.sync.last_error %}<p class="warn small">{{ h.sync.last_error[:300] }}</p>{% endif %}{% endif %}
+{% if h.sync %}{% if not h.sync.never %}<p>{% if h.sync.online is sameas false %}<span class="chip bad">offline</span>{% elif h.sync.online %}<span class="chip ok">online</span>{% endif %}
+Last good sync: {% if h.sync.last_ok_at %}{{ h.sync.last_ok_at|local }}{% else %}never{% endif %}{% if h.sync.last_run_at %} <span class="small muted">(last try {{ h.sync.last_run_at|local }})</span>{% endif %}</p>{% endif %}
+{{ m.sync_warning(h.sync, child_name) }}
+{% if h.sync.last_error %}<p class="warn small">{{ h.sync.last_error[:300] }}</p>{% endif %}
 {% else %}<p class="muted">Sync status unavailable.</p>{% endif %}
 {% if h.outbox %}<p>{{ h.outbox.pending }} waiting · {{ h.outbox.inflight }} uploading · {{ h.outbox.done }} done</p>
 {% if h.outbox.failing %}<p class="warn">{{ h.outbox.failing }} retrying{% if h.outbox.last_error %}: {{ h.outbox.last_error[:200] }}{% endif %}</p>{% endif %}
@@ -528,15 +535,15 @@ REPRINT = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 {% else %}<p class="muted">No prints yet.</p>{% endfor %}</div>
 {% endblock %}"""
 
-SETTINGS = r"""{% extends "base.html" %}{% block body %}
+SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
 <h1>Settings</h1>
 {% if errors %}<div class="flash bad"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
-{% if made %}<section class="card links" id="new-link"><h2>Private link for {{ made.name }}</h2>
+{% if made %}<section class="card links" id="new-link"><h2 tabindex="-1">Private link for {{ made.name }}</h2>
 <p class="text" id="link-address">{{ made.address }}</p>
 <p><button type="button" class="primary" id="share-link" aria-label="Share link for {{ made.name }}" hidden>Share link</button>
 <button type="button" id="copy-link" aria-label="Copy link for {{ made.name }}">Copy</button></p>
 <p class="small" id="link-msg" role="status"></p>
-<p>It starts working within a minute or so. This link is shown only now. You can send it again from the chat, or create a new one.{% if made.replaced %} The old link stops working within a minute or so.{% endif %}</p>
+<p>It starts working within a minute or so while the box is online. This link is shown only now. You can send it again from the chat, or create a new one.{% if made.replaced %} The old link stops working within a minute or so while the box is online.{% endif %}</p>
 </section>{% endif %}
 <form method="post" action="/settings" class="card"{{ ' data-unsaved' if unsaved == 'settings' }}>""" + CSRF + r"""
 <h2>Quiet hours</h2><div class="row">
@@ -583,13 +590,13 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <form method="post" action="/settings/phone-line" class="card" autocomplete="off" id="phone-line"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
 <input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">
 <h2>Phone line</h2>
-{% if phone_number %}<p>Number to call: <a href="tel:{{ phone_number }}">{{ phone_number|phone }}</a></p>{% endif %}
+{% if sync and sync.phone_number %}<p>Number to call: <a href="tel:{{ sync.phone_number }}">{{ sync.phone_number|phone }}</a></p>{% endif %}
 {% if not saved_callers %}<p class="warn">Once you save a list, only these numbers can call. Include Grandma-La.</p>
 <p>Until then, Grandma-La can call from the number set up with the phone line, and she hears {{ child_name }}'s messages.</p>
 {% else %}<p>Only these numbers can call.</p>{% endif %}
 <p>Someone who only uses a <a href="#private-links">private link</a> doesn't need a phone number.</p>
 <p class="small muted">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
-<p class="small muted">Clearing only the number keeps the person and their link. To replace someone, clear their row and add the new person in a new row. If you only type a new name over the old one, the old link keeps working.</p>
+<p class="small muted">Clearing only the number keeps the person and their link. To replace someone, turn off their link first. Then clear their row and add the new person in a new row. If you only type a new name over the old one, the old link keeps working.</p>
 <p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to Microsoft, which makes the box's voice. Nothing from this list goes to Claude. Messages left with a private link go to the Cloudflare account, not to Twilio.</p>
 <p class="small muted">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
 {% macro caller_row(n, id="", name="", number="", hold="", per_day="") %}<fieldset><legend>Caller {{ n }}</legend>
@@ -614,13 +621,17 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 {% endfor %}</table></div>
 {% else %}<p class="muted">No unknown callers in the last {{ unknown_days }} days.</p>{% endif %}</form>
 <section class="card links" id="private-links"><h2>Private links</h2>
-{% if message_page %}<p>A private link lets someone leave a message from their phone's browser, without calling. Send it only to that person: anyone who has it can leave a message as them.</p>
-{% for c in saved_callers %}<div class="today"><div><h3>{{ c.name }} <span class="chip">{{ 'Link on' if c.link else 'No link' }}</span></h3>
-<form method="post" action="/settings/phone-line/{{ c.id }}/link">""" + CSRF + r"""
-{% set verb = 'Replace' if c.link else 'Create' %}<button name="action" value="create" aria-label="{{ verb }} link for {{ c.name }}">{{ verb }} link</button>
-{% if c.link %}<button class="danger" name="action" value="off" aria-label="Turn off link for {{ c.name }}">Turn off link</button>{% endif %}</form></div></div>
+{% if sync %}{{ m.sync_warning(sync, child_name) }}{% endif %}
+{% if sync and sync.message_page %}<p>A private link lets someone leave a message from their phone's browser, without calling. Send it only to that person: anyone who has it can leave a message as them.</p>
+{% macro link_button(c, action, text, ask="") %}{% set who = link_names[c.id] %}<form class="inline" method="post" action="/settings/phone-line/{{ c.id }}/link"{% if ask %} data-confirm="{{ text }} the link for {{ who }}? {{ ask }}"{% endif %}>""" + CSRF + r"""
+<input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="shown" value="{{ 'on' if c.link }}">
+<button{{ ' class="danger"'|safe if action == 'off' }} aria-label="{{ text }} link for {{ who }}">{{ text }} link</button></form>
+{% endmacro %}
+{% for c in saved_callers %}<div class="today"><div><h3>{{ link_names[c.id] }} <span class="chip">{{ 'Link on' if c.link else 'No link' }}</span></h3>
+{% if c.link %}{{ link_button(c, "create", "Replace", "The one they have stops working.") }}{{ link_button(c, "off", "Turn off", "They can't leave messages with it any more.") }}
+{% else %}{{ link_button(c, "create", "Create") }}{% endif %}</div></div>
 {% else %}<p class="muted">Save someone in the list above first.</p>{% endfor %}
-{% else %}<p>Update the phone line to use private links.</p>{% endif %}
+{% else %}<p>Private links need an updated phone line. If you just updated it, wait a minute and reload this page.</p>{% endif %}
 </section>
 <form method="post" action="/settings/password" class="card">""" + CSRF + r"""
 <h2>Change password</h2>

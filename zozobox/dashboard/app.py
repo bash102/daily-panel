@@ -102,7 +102,8 @@ FLASH: dict[str, tuple[str, bool]] = {
     "phone_line_new_names": ("Phone line saved. New names are usually voiced within a day. If "
                              "spoken phrases wait for your OK, they then wait in Approvals.",
                              False),
-    "link_off": ("The link is off. It stops working within a minute or so.", False),
+    "link_off": ("The link is off. It stops working within a minute or so while the box "
+                 "is online.", False),
     "password_changed": ("Password changed. Other devices are logged out.", False),
     "not_found": ("That item no longer exists.", True),
     "error": ("Something went wrong; it has been logged.", True),
@@ -850,10 +851,15 @@ def create_app(
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
                       unsaved=unsaved, max_callers=MAX_CALLERS, max_per_day=MAX_PER_DAY,
                       made=made, saved_callers=store.settings.phone_line.callers,
-                      message_page=Q.safe(lambda: Q.sync_info(store).message_page, None, "message page"),
-                      phone_number=Q.safe(lambda: Q.sync_info(store).phone_number, None, "phone number"),
+                      link_names=link_names(store.settings.phone_line),
+                      sync=Q.safe(lambda: Q.sync_info(store), None, "sync status"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
                       unknown_days=Q.UNKNOWN_CALLER_DAYS)
+
+    def outdated_phone_line(request: Request):
+        return render_settings(request, settings_form(), [
+            "Phone line: the list was changed in another tab or on another device, so "
+            "nothing was saved. The current list is shown below"], 400)
 
     @app.get("/settings")
     def settings_page(request: Request, _s: Session = Depends(authed)):
@@ -904,9 +910,7 @@ def create_app(
                 store.settings.phone_line = line
                 _log_event("settings_changed", {"keys": ["phone_line"]})
         if outdated:
-            return render_settings(request, settings_form(), [
-                "Phone line: the list was changed in another tab or on another device, so "
-                "nothing was saved. The current list is shown below"], 400)
+            return outdated_phone_line(request)
         if errors:
             return render_settings(request, settings_form(),
                                    [f"Phone line: {e}" for e in errors], 400,
@@ -919,26 +923,32 @@ def create_app(
 
     @app.post("/settings/phone-line/{caller_id}/link")
     def private_link_submit(request: Request, caller_id: str, action: str = Form(""),
-                            _s: Session = Depends(authed_csrf)):
+                            shown: str = Form(""), _s: Session = Depends(authed_csrf)):
+        """`shown` is "on" if the row had a link when the page was opened."""
         if action not in ("create", "off"):
             raise _NotFound()
         page = Q.sync_info(store).message_page
         if action == "create" and not page:
-            return redirect("/settings")
+            return redirect("/settings#private-links")
         secret, link = new_link() if action == "create" else ("", None)
         with store.db.tx():
             line = store.settings.phone_line
             caller = line.caller(caller_id)
             if caller is None:
                 return redirect("/settings", "not_found")
-            if link != caller.link:
+            if caller.link == link:
+                return redirect("/settings", "link_off")
+            outdated = (shown == "on") != (caller.link is not None)
+            if not outdated:
                 store.settings.phone_line = replace(line, callers=tuple(
                     replace(c, link=link) if c is caller else c for c in line.callers))
                 _log_event("settings_changed", {"keys": ["phone_line"]})
+        if outdated:
+            return outdated_phone_line(request)
         if link is None:
             return redirect("/settings", "link_off")
         return render_settings(request, settings_form(), [], made={
-            "name": caller.name, "address": f"{page}#{secret}", "replaced": caller.link is not None})
+            "name": link_names(line)[caller_id], "address": f"{page}#{secret}", "replaced": caller.link is not None})
 
     def claude_client() -> "ClaudeAPI":
         with claude_lock:
@@ -1158,6 +1168,13 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
                 str(comfort_lines[int(m[1]) - 1]) if key == "comfort_things" else m[1]), str(e))
             errors.append(f"{SETTINGS_LABELS.get(key, key)}: {message}")
     return values, errors
+
+
+def link_names(line: PhoneLine) -> dict[str, str]:
+    """Each caller's name by id; with a name used twice, also their number in the list."""
+    names = [c.name for c in line.callers]
+    return {c.id: f"{c.name} (caller {i})" if names.count(c.name) > 1 else c.name
+            for i, c in enumerate(line.callers, 1)}
 
 
 def phone_line_fingerprint(line: PhoneLine) -> str:

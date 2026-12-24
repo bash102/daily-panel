@@ -188,11 +188,14 @@ def set_phone_number(dash, number):
     save_state(state_path(dash.store.data_dir), state)
 
 
-def set_message_page(dash, page):
+def set_message_page(dash, page, **ago):
+    """As the sync client leaves it after its last good pass."""
     from zozobox.sync.state import SyncState, save_state, state_path
 
     state = SyncState()
     state.status.message_page = page
+    state.status.last_run_at = dash.clock().isoformat()
+    state.status.last_ok_at = (dash.clock() - timedelta(**ago)).isoformat()
     save_state(state_path(dash.store.data_dir), state)
 
 
@@ -1724,9 +1727,9 @@ def test_phone_line_card_explains_itself(dash, client):
             "messages stop playing but stay in the archive.") in t
     assert ('Someone who only uses a <a href="#private-links">private link</a> doesn\'t need a '
             "phone number.") in t
-    assert ("Clearing only the number keeps the person and their link. To replace someone, clear "
-            "their row and add the new person in a new row. If you only type a new name over the "
-            "old one, the old link keeps working.") in t
+    assert ("Clearing only the number keeps the person and their link. To replace someone, turn "
+            "off their link first. Then clear their row and add the new person in a new row. If you "
+            "only type a new name over the old one, the old link keeps working.") in t
     assert "Messages left with a private link go to the Cloudflare account, not to Twilio." in t
     assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
             "phone service. They are used to recognize callers, greet them by name and text "
@@ -1751,8 +1754,12 @@ def test_phone_line_text_is_escaped(dash, client):
 
 PAGE = "https://box.example.test/messages/"
 LINK_ON = replace(AVA, link="c" * 64)
-NOT_YET = "Update the phone line to use private links."
-OLD_LINK = "The old link stops working within a minute or so."
+NOT_YET = ("Private links need an updated phone line. If you just updated it, wait a minute and "
+           "reload this page.")
+OLD_LINK = "The old link stops working within a minute or so while the box is online."
+STALE = "No successful sync for a while: the cloud isn't getting updates"
+OUTDATED = ("Phone line: the list was changed in another tab or on another device, so nothing was "
+            "saved. The current list is shown below")
 
 
 def _links(t):
@@ -1767,8 +1774,22 @@ def _link_rows(t):
             for row in _links(t).split('<div class="today">')[1:]]
 
 
-def _post_link(client, caller_id, action="create", **kw):
-    return client.post(f"{PHONE}/{caller_id}/link", {"action": action}, **kw)
+def _link_forms(t):
+    """{(caller id, action): (what the row showed, the question it asks first)}"""
+    out = {}
+    for tag, cid, body in re.findall(rf'(<form [^>]*action="{PHONE}/(\w+)/link"[^>]*>)(.*?)</form>',
+                                     _links(t), re.S):
+        action, shown = (re.search(rf'name="{n}" value="(\w*)"', body)[1] for n in ("action", "shown"))
+        ask = re.search(r'data-confirm="([^"]*)"', tag)
+        out[cid, action] = shown, ask and ask[1]
+    return out
+
+
+def _post_link(client, caller_id, action="create", shown=None, **kw):
+    """Press the button on a page opened just now, or on one where the row `shown` a link or not."""
+    if shown is None:
+        shown = _link_forms(client.get("/settings").text).get((caller_id, action), ("",))[0]
+    return client.post(f"{PHONE}/{caller_id}/link", {"action": action, "shown": shown}, **kw)
 
 
 def _secret(t):
@@ -1807,8 +1828,62 @@ def test_private_links_need_a_phone_line_that_has_them(dash, client, page):
     assert NOT_YET in section and "<button" not in section
     # From a tab opened earlier: there is no address to show, so the old link stays.
     r = _post_link(client, "ava1")
-    assert r.status_code == 303 and r.headers["location"] == "/settings"
+    assert r.status_code == 303 and r.headers["location"] == "/settings#private-links"
     assert dash.store.settings.phone_line == before
+
+
+@pytest.mark.parametrize("page", [PAGE, None])
+def test_private_links_say_when_the_box_is_not_syncing(dash, client, page):
+    for minutes, stale in ((9, False), (11, True)):
+        set_message_page(dash, page, minutes=minutes)
+        assert (STALE in html.unescape(_links(client.get("/settings").text))) == stale
+        assert (STALE in html.unescape(client.get("/").text)) == stale
+
+
+def test_private_links_ask_before_a_link_stops(dash, client):
+    set_message_page(dash, PAGE)
+    _save_line(dash, Caller("q", '"Q" & co', "", link="c" * 64), POP, replace(LA, link=None))
+    forms = _link_forms(client.get("/settings").text)
+    assert forms == {
+        ("q", "create"): ("on", "Replace the link for &#34;Q&#34; &amp; co? The one they have "
+                                "stops working."),
+        ("q", "off"): ("on", "Turn off the link for &#34;Q&#34; &amp; co? They can&#39;t leave "
+                             "messages with it any more."),
+        ("pop1", "create"): ("on", "Replace the link for Pop? The one they have stops working."),
+        ("pop1", "off"): ("on", "Turn off the link for Pop? They can&#39;t leave messages with it "
+                                "any more."),
+        ("la1", "create"): ("", None)}
+
+
+@pytest.mark.parametrize("saved,action,shown", [
+    (NANA, "create", ""), (replace(NANA, link=None), "create", "on"), (NANA, "off", "")])
+def test_private_link_from_an_older_tab_changes_nothing(dash, client, saved, action, shown):
+    set_message_page(dash, PAGE)
+    _save_line(dash, saved)
+    before = dash.store.settings.phone_line
+    r = _post_link(client, "nana1", action, shown)
+    assert r.status_code == 400 and OUTDATED in r.text
+    assert 'id="new-link"' not in r.text and PAGE not in r.text
+    assert _link_rows(r.text) == _link_rows(client.get("/settings").text)
+    assert dash.store.settings.phone_line == before
+    assert dash.store.events.query("settings_changed") == []
+
+
+def test_private_links_tell_callers_with_the_same_name_apart(dash, client):
+    set_message_page(dash, PAGE)
+    _save_line(dash, LA, NANA, replace(POP, name="Nana", link=None))
+    t = client.get("/settings").text
+    assert _link_rows(t) == [
+        ("Grandma-La No link", ["Create link for Grandma-La"]),
+        ("Nana (caller 2) Link on", ["Replace link for Nana (caller 2)",
+                                     "Turn off link for Nana (caller 2)"]),
+        ("Nana (caller 3) No link", ["Create link for Nana (caller 3)"])]
+    assert "for Nana (caller 2)?" in _link_forms(t)["nana1", "off"][1]
+    assert "Private link for Nana (caller 3)</h2>" in _post_link(client, "pop1").text
+
+
+def test_reloading_a_new_link_does_not_post_again():
+    assert 'history.replaceState(null,"","/settings");' in JS
 
 
 @pytest.mark.parametrize("caller", [replace(NANA, link=None), NANA, replace(LINK_ON, hold=True, per_day=3)])
@@ -1823,8 +1898,8 @@ def test_private_link_is_created_and_shown_once(dash, client, caplog, caller):
     link = sha256(secret.encode()).hexdigest()
     assert re.fullmatch(r"[A-Za-z0-9_-]{43}", secret) and r.text.count(secret) == 1
     assert dash.store.settings.phone_line == PhoneLine((LA, replace(caller, link=link), POP), "la1")
-    assert ("It starts working within a minute or so. This link is shown only now. You can send "
-            "it again from the chat, or create a new one.") in r.text
+    assert ("It starts working within a minute or so while the box is online. This link is shown "
+            "only now. You can send it again from the chat, or create a new one.") in r.text
     assert (OLD_LINK in r.text) == bool(caller.link)
     assert "<h1>Settings</h1>" in r.text and 'action="/settings/phone-line"' in r.text
     # The page is up to date, so its phone line form can be saved.
@@ -1840,7 +1915,7 @@ def test_private_link_buttons_say_whose_it_is(dash, client):
     _save_line(dash, Caller("q", '"Q" & co', ""))
     t = _post_link(client, "q").text
     shown = t[t.index('id="new-link"'):t.index("Quiet hours")]
-    assert _text(re.search(r"<h2>(.*?)</h2>", shown)[1]) == 'Private link for "Q" & co'
+    assert _text(re.search(r'<h2 tabindex="-1">(.*?)</h2>', shown)[1]) == 'Private link for "Q" & co'
     assert re.findall(r'<button [^>]*aria-label="([^"]*)"[^>]*>(.*?)</button>', shown) == [
         ("Share link for &#34;Q&#34; &amp; co", "Share link"),
         ("Copy link for &#34;Q&#34; &amp; co", "Copy")]
@@ -1857,7 +1932,7 @@ def test_private_link_is_turned_off(dash, client):
         assert [e.payload for e in dash.store.events.query("settings_changed")] == [
             {"keys": ["phone_line"]}]
     t = client.get(r.headers["location"]).text
-    assert "The link is off. It stops working within a minute or so." in t
+    assert "The link is off. It stops working within a minute or so while the box is online." in t
     assert _link_rows(t)[0] == ("Ava's mom No link", ["Create link for Ava's mom"])
 
 
@@ -1869,8 +1944,8 @@ def test_private_link_refuses_what_it_does_not_know(dash, client):
         for caller_id in ("gone1", "default"):
             r = _post_link(client, caller_id, action)
             assert r.status_code == 303 and r.headers["location"] == "/settings?msg=not_found"
-        assert _post_link(client, "ava1", action, token="wrong").status_code == 403
-        r = _post_link(dash.client(), "ava1", action, page="/login")
+        assert _post_link(client, "ava1", action, "on", token="wrong").status_code == 403
+        r = _post_link(dash.client(), "ava1", action, "on", page="/login")
         assert r.status_code == 303 and r.headers["location"].startswith("/login")
     assert _post_link(client, "ava1", "x").status_code == 404
     assert dash.store.settings.phone_line == before
