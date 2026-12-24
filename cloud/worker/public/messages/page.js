@@ -224,6 +224,8 @@ async function loadChildMessage() {
     render();
   }
   const { status, content, error } = await call("/family/child-message", (r) => r.blob(), { signal: AbortSignal.timeout?.(600_000) });
+  // Withheld or replaced while it loaded: showing it now would undo the withholding.
+  if (me && me.child_message_at !== at) return render();
   if (error === "forbidden" && me) me.can_listen = false;
   if (status === 404 && me) {
     me.child_message_at = null;

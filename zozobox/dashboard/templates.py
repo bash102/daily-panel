@@ -65,7 +65,7 @@ margin:4px 0}
 .today .pic img{display:block;width:112px;height:150px;object-fit:contain;background:#fff;
 border:1px solid var(--line)}
 #soundboard,#phone-line,#private-links{scroll-margin-top:130px}
-#phone-line,.links{overflow-wrap:anywhere}.links button{min-height:44px}.links .text{user-select:all;
+#phone-line .warn,.links{overflow-wrap:anywhere}.links button{min-height:44px}.links .text{user-select:all;
 -webkit-user-select:all}
 summary{cursor:pointer;padding:11px 0}
 .bar{background:var(--chip);border-radius:6px;height:14px;overflow:hidden}
