@@ -6,6 +6,7 @@ import threading
 import pytest
 
 from zozobox import app
+from zozobox.stopping import stop_on_signals
 from zozobox.store import Store
 from zozobox.sync import __main__ as sync_main
 
@@ -54,3 +55,17 @@ def test_a_stop_signal_never_sets_the_event_on_the_main_thread(run, tmp_path, mo
         for s, h in before.items():
             signal.signal(s, h)
     assert stop.set_by and threading.main_thread() not in stop.set_by
+
+
+def test_a_stop_signal_needs_no_new_thread(monkeypatch):
+    """Out of memory, starting a thread in the handler would lose the signal."""
+    stop = threading.Event()
+    before = stop_on_signals(stop)
+    monkeypatch.setattr(threading.Thread, "start",
+                        lambda self: pytest.fail("the handler started a thread"))
+    try:
+        signal.raise_signal(signal.SIGTERM)
+        assert stop.wait(5)
+    finally:
+        for s, h in before.items():
+            signal.signal(s, h)

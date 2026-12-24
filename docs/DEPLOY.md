@@ -59,11 +59,11 @@ Before you start:
 
 `raspberryfly` has two Wi-Fi radios: a TP-Link Archer T3U USB adapter (preferred; the kernel's own `rtw88_8822bu` driver, nothing to install) and the Pi's built-in one as a backup. pi-ops sets up neither, so after a rebuild do this by hand:
 
-1. Find each radio's address. The USB adapter is the one that `nmcli device` lists only while it is plugged in.
+1. Find each radio's permanent address (`nmcli` can show a random one while a radio is not connected). The USB adapter is the one that `nmcli device` lists only while it is plugged in.
 
    ```bash
-   nmcli -g GENERAL.HWADDR device show wlan0
-   nmcli -g GENERAL.HWADDR device show wlan1
+   cat /sys/class/net/wlan0/phy80211/macaddress
+   cat /sys/class/net/wlan1/phy80211/macaddress
    ```
 
 2. Add two profiles per network, one for each radio. Tie them to the radio's address, because `wlan0` and `wlan1` can swap. Give the USB adapter's profile route metric `100` and the built-in radio's `600`, so traffic uses the USB adapter while both are connected.
@@ -81,11 +81,12 @@ Before you start:
 
 3. Enter each profile's password with `sudo nmtui` ("Edit a connection"), which keeps it out of the shell history.
 
-4. Install the watchdog. NetworkManager can give up on a network after a few failed tries; every minute, this reconnects any radio that is not connected.
+4. After step 6 below, when the clone exists, install the watchdog. NetworkManager can give up on a network after a few failed tries; every minute, this reconnects any radio that is not connected.
 
    ```bash
-   sudo install -m 755 deploy/wifi/wifi-watchdog /usr/local/sbin/
-   sudo install -m 644 deploy/wifi/wifi-watchdog.service deploy/wifi/wifi-watchdog.timer /etc/systemd/system/
+   cd ~/apps/daily-panel/deploy/wifi
+   sudo install -m 755 wifi-watchdog /usr/local/sbin/
+   sudo install -m 644 wifi-watchdog.service wifi-watchdog.timer /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now wifi-watchdog.timer
    ```
 
@@ -194,6 +195,8 @@ On the Pi, as the service user:
 git-deploy install daily-panel
 git-deploy status daily-panel
 ```
+
+On a rebuilt Pi, install the Wi-Fi watchdog now (step 1, "Wi-Fi").
 
 `install` clones into `~/apps/daily-panel`, creates `.venv`, runs the manifest's `install` (re-running `python3 -m venv --system-site-packages .venv` over git-deploy's plain venv, which switches it to see the system packages and keeps what is installed, then `pip install -e '.[pi]'`), writes and enables `app-zozobox.service`, starts it, waits up to 30 s for `http://127.0.0.1:8791/healthz`, and then runs `sudo tailscale serve --bg --https=8792 http://127.0.0.1:8791`. The first `pip install` on a Pi 3 takes several minutes.
 

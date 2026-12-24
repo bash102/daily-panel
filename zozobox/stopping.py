@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import queue
 import signal
 import threading
 from typing import Any
@@ -14,14 +15,16 @@ def stop_on_signals(stop: threading.Event) -> dict[int, Any]:
     """Set `stop` on SIGTERM and SIGINT, and return the handlers this replaced.
     Call it on the main thread.
 
-    The handler sets the event from another thread. It interrupts the main
-    thread, often inside `stop.wait()`, and calling `stop.set()` there can
-    deadlock on the event's own lock."""
-    def set_stop(signum: int) -> None:
+    A waiting thread sets the event. The handler interrupts the main thread,
+    often inside `stop.wait()`, and calling `stop.set()` there can deadlock on
+    the event's own lock. `SimpleQueue.put` is safe to call from a handler."""
+    received: queue.SimpleQueue[int] = queue.SimpleQueue()
+
+    def set_stop() -> None:
+        signum = received.get()
         log.info("signal %s: stopping", signal.Signals(signum).name)
         stop.set()
 
-    def handler(signum: int, _frame: Any) -> None:
-        threading.Thread(target=set_stop, args=(signum,), name="stop", daemon=True).start()
-
-    return {s: signal.signal(s, handler) for s in (signal.SIGTERM, signal.SIGINT)}
+    threading.Thread(target=set_stop, name="stop", daemon=True).start()
+    return {s: signal.signal(s, lambda signum, _frame: received.put(signum))
+            for s in (signal.SIGTERM, signal.SIGINT)}
