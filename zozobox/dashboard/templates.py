@@ -305,7 +305,7 @@ HOME = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body
 {% if h.caller_messages is none %}<p class="warn">Messages unavailable.</p>
 {% else %}{% for msg in h.caller_messages %}<p>{{ msg.name }}: {% if msg.state == 'no_sound' %}{{ m.caller_state(msg) }}{% else %}{{ 'heard' if msg.rec.heard_at else 'new, not heard yet' }}{% endif %}</p>
 {% else %}<p class="muted">No messages for {{ child_name }}.</p>{% endfor %}{% endif %}
-<p>{{ child_name }}: {% if h.child_review %}{% if h.child_review.in_review %}in review, <span data-ends="{{ h.child_review.ends_at.isoformat() }}">{{ h.child_review.remaining_s|remaining }}</span>{% if h.child_review.paused %} (paused for quiet hours){% endif %}{% elif h.child_review.published %}published{% if h.reply_name %} to {{ h.reply_name }}{% endif %}{% elif h.child_review.awaiting_publish %}review over, waiting for the cloud to publish{% else %}{{ h.child_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
+<p>{{ child_name }}: {% if h.child_review %}{% if h.child_review.in_review %}in review, <span data-ends="{{ h.child_review.ends_at.isoformat() }}">{{ h.child_review.remaining_s|remaining }}</span>{% if h.child_review.paused %} (paused for quiet hours){% endif %}{% elif h.child_review.published %}published{% if h.reply_name %} to {{ h.reply_name }}{% endif %}{% elif h.child_review.awaiting_publish %}{{ 'approved' if h.child_review.rec.meta.held else 'review over' }}, waiting for the cloud to publish{% else %}{{ h.child_review.rec.status.value }}{% endif %}{% else %}<span class="muted">no message</span>{% endif %}</p>
 <a class="btn" href="/recordings">Recordings</a>
 </div>
 <div class="card"><h2>Spend this month</h2>
@@ -349,7 +349,7 @@ APPROVALS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block
 <h1>Approvals</h1>
 {% if holds or some_callers %}<p>These wait for your OK: {% for k in holds %}{{ hold_labels[k] }}{{ ', ' if not loop.last or some_callers }}{% endfor %}{% if some_callers %}Messages from some callers{% endif %}. <a href="/settings">Change in Settings</a></p>
 {% elif holds is not none %}{% if items or held %}<p>New items don't wait for approval. The ones below still need your OK.</p>
-{% else %}<p>Nothing waits for approval right now. You can change that in <a href="/settings">Settings</a>.</p>{% endif %}{% endif %}
+{% elif held is not none %}<p>Nothing waits for approval right now. You can change that in <a href="/settings">Settings</a>.</p>{% endif %}{% endif %}
 {% if held is none %}<p class="warn">Messages unavailable.</p>{% endif %}
 {% for rec, who in held or [] %}{% set what = 'message from ' ~ who ~ ', ' ~ rec.created_at|local %}<div class="card" id="message-{{ rec.id }}">
 <h2>From {{ who }} <span class="small muted">{{ rec.created_at|local }}</span></h2>
@@ -453,10 +453,10 @@ RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% bloc
 <h2>History</h2>
 <div class="scroll"><table><tr><th>When</th><th>Who</th><th>Status</th><th>Listen</th><th></th></tr>
 {% for r in history %}<tr><td>{{ r.created_at|local }}</td><td>{{ m.rec_who(r, callers, child_name) }}</td><td>{{ m.rec_status(r, callers) }}
-{% if r.slot.value == 'child_user' and (r.status.value == 'withheld' or (withholds and r.id in withholds)) %}
+{% if r.slot.value == 'child_user' and not r.never_approved and (r.status.value == 'withheld' or (withholds and r.id in withholds)) %}
 {% if withholds and r.id in withholds %}{% if withholds[r.id] %}<span class="chip ok">Cloud confirmed withholding</span>{% else %}<span class="chip bad">Withholding pending</span>{% endif %}
 {% else %}<span class="chip">Cloud confirmation unavailable</span>{% endif %}{% endif %}</td><td>{{ m.media(r.media) }}</td>
-<td>{% if r.status.value != 'withheld' %}<form method="post" action="/recordings/{{ r.id }}/withhold" data-confirm="Withhold this recording?">""" + CSRF + r"""<button class="danger">Withhold</button></form>{% endif %}</td></tr>
+<td>{% if r.status.value not in ('withheld', 'held') %}<form method="post" action="/recordings/{{ r.id }}/withhold" data-confirm="Withhold this recording?">""" + CSRF + r"""<button class="danger">Withhold</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">No recordings yet.</td></tr>{% endfor %}</table></div>
 {% endblock %}"""
 

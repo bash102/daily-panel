@@ -84,6 +84,7 @@ FLASH: dict[str, tuple[str, bool]] = {
     "approved": ("Approved. It can be served now.", False),
     "rejected": ("Rejected. It won't be served.", False),
     "approved_message": ("Approved.", False),
+    "rejected_message": ("Rejected. It won't be played.", False),
     "withheld_child": ("Withheld on the box. Check cloud confirmation below. Until confirmed, the message may still play or publish.", True),
     "withheld_caller": ("Withheld. {child} won't hear this message.", False),
     "withheld": ("Withheld.", False),
@@ -607,7 +608,7 @@ def create_app(
         holds = Q.safe(lambda: store.settings.holds, None, "settings")
         held = Q.safe(lambda: Q.held_messages(store), None, "held messages")
         some_callers = Q.safe(
-            lambda: "callers" not in holds
+            lambda: holds is not None and "callers" not in holds
             and any(c.hold for c in effective(store.settings.phone_line).callers), False, "callers")
         return render(request, "approvals.html", active="/approvals", title="Approvals",
                       items=items, holds=holds, held=held, some_callers=some_callers)
@@ -743,7 +744,7 @@ def create_app(
             if rec is None or rec.status is not RecStatus.HELD:
                 return redirect("/approvals", "not_found")
             withhold_recording(store, rec_id)
-        return redirect("/approvals", "rejected")
+        return redirect("/approvals", "rejected_message")
 
     # -- mood / stats -----------------------------------------------------------------
     def _days(v: str, default: int) -> int:

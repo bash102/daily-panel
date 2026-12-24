@@ -2061,7 +2061,8 @@ def test_approve_a_held_message(dash, client, slot):
 def test_reject_a_held_message(dash, client, slot):
     _held(dash, "one", slot=slot)
     r = client.post("/recordings/one/reject", page="/approvals")
-    assert r.status_code == 303 and r.headers["location"] == "/approvals?msg=rejected"
+    assert r.status_code == 303 and r.headers["location"] == "/approvals?msg=rejected_message"
+    assert "Rejected. It won&#39;t be played." in client.get(r.headers["location"]).text
     assert dash.store.recordings.get("one").status is RecStatus.WITHHELD
     assert dash.store.events.query("dashboard_withhold")[0].payload == {
         "rec_id": "one", "slot": slot.value}
@@ -2106,6 +2107,9 @@ def test_recordings_and_archive_link_held_messages_to_approvals(dash, client):
         t = client.get(page).text
         assert t.count(WAITS) == 2, page
         assert REPLACED not in t, page
+    for page in ("/", "/recordings", "/archive?kind=recordings"):
+        t = client.get(page).text
+        assert "_msg/withhold" not in t, page  # a stale page would withhold an approved one
     recs = dash.store.recordings.held()
     assert [m.state for m in describe_messages(dash.store, recs).values()] == ["held"]
 
@@ -2118,3 +2122,52 @@ def test_message_approved_early_shows_no_review_countdown(dash, client):
         assert "data-ends" not in t and "in review" not in t.lower(), page
     t = client.get("/recordings").text
     assert "You approved it" in t and "review window is over" not in t
+
+
+PENDING_WARNING = "A reply may still play or publish"
+
+
+def test_rejected_held_child_message_raises_no_withholding_warning(dash, client):
+    _held(dash, "one", slot=Slot.CHILD_USER)
+    client.post("/recordings/one/reject")
+    assert withhold_status(dash.store) == {}
+    for page in ("/", "/recordings"):
+        t = client.get(page).text
+        assert PENDING_WARNING not in t, page
+        assert "Withholding pending" not in t and "Cloud confirmation unavailable" not in t, page
+
+
+def test_withholding_an_approved_message_still_warns(dash, client):
+    _held(dash, "one", slot=Slot.CHILD_USER)
+    client.post("/recordings/one/approve")
+    client.post("/recordings/one/withhold")
+    assert withhold_status(dash.store) == {"one": False}
+    for page in ("/", "/recordings"):
+        assert PENDING_WARNING in client.get(page).text, page
+
+
+def test_home_says_an_approved_message_was_approved(dash, client):
+    _held(dash, "one", slot=Slot.CHILD_USER)
+    dash.store.recordings.approve("one")
+    t = client.get("/").text
+    assert "approved, waiting for the cloud to publish" in t and "review over" not in t
+
+
+def test_approvals_does_not_call_an_unread_queue_empty(dash, client, monkeypatch):
+    def boom():
+        raise RuntimeError("db gone")
+
+    dash.store.settings.holds = []
+    monkeypatch.setattr(dash.store.recordings, "held", boom)
+    t = client.get("/approvals").text
+    assert "Messages unavailable." in t and "Nothing waits" not in t
+
+
+def test_unreadable_holds_are_reported_once(dash, client, monkeypatch, caplog):
+    def boom(self):
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr(type(dash.store.settings), "holds", property(boom))
+    assert client.get("/approvals").status_code == 200
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == [
+        "dashboard: could not load settings"]

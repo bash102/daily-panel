@@ -396,7 +396,6 @@ def test_holds_caller(store):
     assert store.holds_caller("g1") and not store.holds_caller("a1")
     assert store.holds_caller(None) and store.holds_caller("default")
     assert not store.holds_caller("stranger")
-    # nobody hears the child, so an unidentified message could be any listed caller's
     store.settings.phone_line = dump_phone_line(PhoneLine((GRANDMA, replace(ANA, hold=True)), None))
     assert store.holds_caller(None) and store.holds_caller("default")
     store.settings.phone_line = dump_phone_line(PhoneLine((GRANDMA, ANA), None))

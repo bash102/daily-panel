@@ -63,6 +63,11 @@ class Recording:
     def live(self) -> bool:
         return self.status is RecStatus.LIVE
 
+    @property
+    def never_approved(self) -> bool:
+        """Held, and no parent has approved it, so the cloud was never told of it."""
+        return bool(self.meta.get("held")) and not self.meta.get("approved")
+
     @classmethod
     def from_row(cls, r) -> "Recording":
         return cls(
@@ -154,8 +159,11 @@ class RecordingSlots:
         """The parent's OK for a held recording: it goes live as in `put`, or is
         superseded if the same person has a newer live one."""
         with self._db.tx() as c:
-            if self.get(rec_id).status is not RecStatus.HELD:
+            rec = self.get(rec_id)
+            if rec.status is not RecStatus.HELD:
                 raise StoreError(f"recording {rec_id!r} is not held")
+            c.execute("UPDATE recordings SET meta=? WHERE id=?",
+                      (json.dumps({**rec.meta, "approved": True}), rec_id))
             self._go_live(c, rec_id)
         return self.get(rec_id)
 

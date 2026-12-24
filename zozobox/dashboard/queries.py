@@ -347,14 +347,16 @@ def withhold_status(store: Store) -> dict[str, bool]:
     history) is unknown. Sync also sends withholds on its own, to cancel a
     superseded reply the cloud still holds as pending; that recording stays
     `superseded` (a parent withhold makes it `withheld`), so it is left out
-    here and never shows as a parent's pending withhold."""
+    here and never shows as a parent's pending withhold. So is a held message
+    that was never approved: the cloud has nothing to publish."""
     rows = store.db.query(
         "SELECT r.id, o.status FROM outbox o JOIN recordings r "
         "ON o.remote_key = ? || r.id || '-withhold.json' "
         "WHERE r.status = ? ORDER BY o.id",
         (CONTROL_PREFIX, RecStatus.WITHHELD.value),
     )
-    return {r["id"]: r["status"] == "done" for r in rows}
+    return {r["id"]: r["status"] == "done" for r in rows
+            if not store.recordings.get(r["id"]).never_approved}
 
 
 @dataclass(frozen=True)
