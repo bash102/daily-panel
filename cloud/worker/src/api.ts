@@ -15,7 +15,6 @@
 import { ControlError, applyControl, validateControl } from "./control";
 import { timingSafeEqual } from "./crypto";
 import type { Deps } from "./deps";
-import { base } from "./ivr";
 import { canGet, canPut } from "./keys";
 import { iso, parseIso } from "./time";
 
@@ -32,7 +31,7 @@ export function json(data: unknown, status = 200): Response {
   });
 }
 
-function err(status: number, message: string): Response {
+export function err(status: number, message: string): Response {
   return json({ error: message }, status);
 }
 
@@ -146,7 +145,7 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
     return json({
       ...(await d.repo.getConfig()),
       phone_number: d.settings.fromNumber,
-      message_page: `${base(d)}/messages/`,
+      message_page: `${d.settings.publicBaseUrl}/messages/`,
     });
   }
   if (path === "/api/health") return json({ ok: true, now: iso(d.now()) });

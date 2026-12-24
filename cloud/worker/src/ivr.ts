@@ -31,10 +31,6 @@ const DAY_LOOKBACK_MS = 26 * 3600_000;
 const HEARD_NOTHING_GOODBYE = "I didn't hear anything. Thank you for calling. Goodbye!";
 const RECORDING_SID_RE = /^RE[0-9a-fA-F]{32}$/;
 
-export function base(d: Deps): string {
-  return d.settings.publicBaseUrl.replace(/\/+$/, "");
-}
-
 function pinGather(d: Deps, prompt: string): string {
   const v = d.settings.voice;
   return twiml(
@@ -144,7 +140,7 @@ async function recordTwiml(d: Deps, line: Line, greeting = ""): Promise<string> 
       timeout: 10,
       action: "/twilio/recorded",
       method: "POST",
-      recordingStatusCallback: `${base(d)}/twilio/recording-status`,
+      recordingStatusCallback: `${d.settings.publicBaseUrl}/twilio/recording-status`,
       recordingStatusCallbackMethod: "POST",
       recordingStatusCallbackEvent: "completed",
     }),
@@ -232,7 +228,7 @@ export async function handleMenu(d: Deps, p: URLSearchParams, url: URL): Promise
     return twimlResponse(
       twiml(
         say(`Here's ${child}!`, v),
-        play(`${base(d)}/media/${token}`),
+        play(`${d.settings.publicBaseUrl}/media/${token}`),
         pause(1),
         redirect("/twilio/menu"),
       ),

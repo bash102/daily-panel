@@ -102,7 +102,7 @@ function render() {
 
   $("speak").hidden = !canRecord || !(me?.can_send || recorder || unsent);
   $("timer").hidden = !recorder;
-  $("review").hidden = !unsent || recorder !== null;
+  $("review").hidden = !unsent;
   setText("mine-title", t.mine);
   $("send").hidden = !open;
   setText("send", t.send);
@@ -234,6 +234,8 @@ function keep(bytes) {
   $("mine").src = unsent.url;
 }
 
+const release = (stream) => stream?.getTracks().forEach((track) => track.stop());
+
 async function start() {
   pauseAll();
   let stream;
@@ -241,14 +243,14 @@ async function start() {
   let sleep;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    if (!me) return stream.getTracks().forEach((track) => track.stop());
+    if (!me) return release(stream);
     const chunks = [];
     const r = new MediaRecorder(stream);
     r.ondataavailable = (e) => chunks.push(e.data);
     r.onstop = () => {
       clearInterval(timer);
       sleep();
-      stream.getTracks().forEach((track) => track.stop());
+      release(stream);
       recorder = null;
       step(() => finish(new Blob(chunks, { type: r.mimeType })));
     };
@@ -266,7 +268,7 @@ async function start() {
     timer = setInterval(tick, 500);
     show("recording");
   } catch (e) {
-    stream?.getTracks().forEach((track) => track.stop());
+    release(stream);
     show(e.name === "NotAllowedError" ? "blocked" : "failed");
   }
 }

@@ -8,7 +8,7 @@
  *   GET /family/child-message   the child's latest published message (reply contact only)
  */
 
-import { json, readBody } from "./api";
+import { err, json, readBody } from "./api";
 import { sha256Hex } from "./crypto";
 import type { Deps } from "./deps";
 import { MAX_RECORD_S, messagesToday } from "./ivr";
@@ -54,20 +54,20 @@ async function atWebLimit(d: Deps, caller: Caller, timezone: string): Promise<bo
 
 export async function handleFamily(d: Deps, req: Request, path: string): Promise<Response> {
   const secret = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.get("authorization") ?? "")?.[1];
-  if (!secret) return json({ error: "link" }, 401);
+  if (!secret) return err(401, "link");
   // Strict: an unreadable list is a 500 to retry, not a link that looks turned off.
   const cfg = await d.repo.getConfig({ strictLine: true });
   const line = effectiveLine(cfg, d.settings.replyContactNumber);
   const caller = findByLink(line, await sha256Hex(secret));
-  if (!caller) return json({ error: "link" }, 401);
+  if (!caller) return err(401, "link");
   const isReplyContact = caller.id === replyContact(line)?.id;
 
   if (path.startsWith(MESSAGE_PATH)) {
-    if (req.method !== "PUT") return json({ error: "method not allowed" }, 405);
+    if (req.method !== "PUT") return err(405, "method not allowed");
     return putMessage(d, req, path.slice(MESSAGE_PATH.length), caller, cfg.timezone);
   }
-  if (path !== "/family/me" && path !== "/family/child-message") return json({ error: "not found" }, 404);
-  if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
+  if (path !== "/family/me" && path !== "/family/child-message") return err(404, "not found");
+  if (req.method !== "GET") return err(405, "method not allowed");
 
   if (path === "/family/me") {
     const latest = isReplyContact ? await d.repo.latestPublishedChildMessage() : null;
@@ -80,10 +80,10 @@ export async function handleFamily(d: Deps, req: Request, path: string): Promise
     });
   }
 
-  if (!isReplyContact) return json({ error: "forbidden" }, 403);
+  if (!isReplyContact) return err(403, "forbidden");
   const key = (await d.repo.latestPublishedChildMessage())?.media_key;
   const audio = key ? await d.archive.get(key) : null;
-  if (!audio) return json({ error: "not found" }, 404);
+  if (!audio) return err(404, "not found");
   return new Response(audio.body, {
     headers: { "content-type": "audio/wav", "content-length": String(audio.size), "cache-control": "no-store" },
   });
@@ -93,17 +93,17 @@ export async function handleFamily(d: Deps, req: Request, path: string): Promise
 async function answerWithoutStoring(d: Deps, id: string, caller: Caller, timezone: string): Promise<Response | null> {
   // Before the limit: a retry of the day's last message must still get its 200.
   const saved = await d.repo.getCallerMessage(id);
-  if (saved) return saved.caller_id === caller.id ? json({ ok: true }) : json({ error: "id already used" }, 409);
-  return (await atWebLimit(d, caller, timezone)) ? json({ error: "limit" }, 429) : null;
+  if (saved) return saved.caller_id === caller.id ? json({ ok: true }) : err(409, "id already used");
+  return (await atWebLimit(d, caller, timezone)) ? err(429, "limit") : null;
 }
 
 async function putMessage(d: Deps, req: Request, id: string, caller: Caller, timezone: string): Promise<Response> {
-  if (!MESSAGE_ID_RE.test(id)) return json({ error: "bad id" }, 400);
+  if (!MESSAGE_ID_RE.test(id)) return err(400, "bad id");
   const early = await answerWithoutStoring(d, id, caller, timezone);
   if (early) return early;
   const data = await readBody(req, MAX_WAV_BYTES);
-  if (!data) return json({ error: "too large" }, 413);
-  if (!isMessageWav(data)) return json({ error: "bad audio" }, 400);
+  if (!data) return err(413, "too large");
+  if (!isMessageWav(data)) return err(400, "bad audio");
   // Again: other uploads may have been stored while this one arrived.
   const late = await answerWithoutStoring(d, id, caller, timezone);
   if (late) return late;

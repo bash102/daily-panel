@@ -181,22 +181,13 @@ def test_sound_refuses_what_the_button_does_not_play(dash, client):
 
 
 def set_phone_number(dash, number):
-    from zozobox.sync.state import SyncState, save_state, state_path
-
-    state = SyncState()
-    state.status.phone_number = number
-    save_state(state_path(dash.store.data_dir), state)
+    _write_sync_status(dash, phone_number=number)
 
 
 def set_message_page(dash, page, **ago):
     """As the sync client leaves it after its last good pass."""
-    from zozobox.sync.state import SyncState, save_state, state_path
-
-    state = SyncState()
-    state.status.message_page = page
-    state.status.last_run_at = dash.clock().isoformat()
-    state.status.last_ok_at = (dash.clock() - timedelta(**ago)).isoformat()
-    save_state(state_path(dash.store.data_dir), state)
+    _write_sync_status(dash, message_page=page, last_run_at=dash.clock().isoformat(),
+                       last_ok_at=(dash.clock() - timedelta(**ago)).isoformat())
 
 
 @pytest.mark.parametrize("saved, shown", [

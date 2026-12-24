@@ -399,7 +399,7 @@ export class Repo {
         "SELECT recorded_at FROM twilio_ingest WHERE caller_id = ? AND recorded_at >= ? " +
           "AND duration_s > 0 AND status NOT IN ('rejected', 'failed') " +
           "UNION ALL SELECT recorded_at FROM caller_messages WHERE caller_id = ? AND recorded_at >= ? " +
-          "AND id GLOB 'web_*'", // in GLOB, unlike LIKE, _ is not a wildcard
+          "AND +id GLOB 'web_*'", // without +, SQLite reads every web message ever stored
       )
       .bind(callerId, since, callerId, since)
       .all<{ recorded_at: string }>();

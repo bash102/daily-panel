@@ -22,6 +22,7 @@ function env(extra: Record<string, unknown> = {}) {
 describe("worker entry", () => {
   it("maps env to deps", () => {
     const d = depsFromEnv(env({ GLOBAL_PIN_FAILURE_LIMIT: "5" }));
+    expect(depsFromEnv(env({ PUBLIC_BASE_URL: "https://box.example.test/" })).settings.publicBaseUrl).toBe("https://box.example.test");
     expect(d.settings.voice).toBe("Polly.Joanna");
     expect(d.pin.opts.globalLimit).toBe(5);
     expect(d.pin.isExempt("+15550002222")).toBe(true);
