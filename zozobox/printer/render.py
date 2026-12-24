@@ -211,8 +211,8 @@ def _fmt_temp(c: float, units: str = "metric") -> str:
     if not math.isfinite(c):
         return "--"
     if units == "imperial":
-        return f"{round(c * 9 / 5 + 32)}°F"
-    return f"{int(round(c))}°C"
+        c = c * 9 / 5 + 32
+    return f"{round(c)}°{'F' if units == 'imperial' else 'C'}"
 
 
 def render_letter_card(letter: str, words: Sequence[str],
