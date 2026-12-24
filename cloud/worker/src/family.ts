@@ -89,15 +89,24 @@ export async function handleFamily(d: Deps, req: Request, path: string): Promise
   });
 }
 
-async function putMessage(d: Deps, req: Request, id: string, caller: Caller, timezone: string): Promise<Response> {
-  if (!MESSAGE_ID_RE.test(id)) return json({ error: "bad id" }, 400);
+/** The answer to an upload that is already stored or over the day's limit, else null. */
+async function answerWithoutStoring(d: Deps, id: string, caller: Caller, timezone: string): Promise<Response | null> {
   // Before the limit: a retry of the day's last message must still get its 200.
   const saved = await d.repo.getCallerMessage(id);
   if (saved) return saved.caller_id === caller.id ? json({ ok: true }) : json({ error: "id already used" }, 409);
-  if (await atWebLimit(d, caller, timezone)) return json({ error: "limit" }, 429);
+  return (await atWebLimit(d, caller, timezone)) ? json({ error: "limit" }, 429) : null;
+}
+
+async function putMessage(d: Deps, req: Request, id: string, caller: Caller, timezone: string): Promise<Response> {
+  if (!MESSAGE_ID_RE.test(id)) return json({ error: "bad id" }, 400);
+  const early = await answerWithoutStoring(d, id, caller, timezone);
+  if (early) return early;
   const data = await readBody(req, MAX_WAV_BYTES);
   if (!data) return json({ error: "too large" }, 413);
   if (!isMessageWav(data)) return json({ error: "bad audio" }, 400);
+  // Again: other uploads may have been stored while this one arrived.
+  const late = await answerWithoutStoring(d, id, caller, timezone);
+  if (late) return late;
 
   const now = d.now();
   const key = `recordings/allowed_callers/${localDatePath(now, timezone)}/${id}.wav`;

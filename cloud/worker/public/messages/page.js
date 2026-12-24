@@ -17,7 +17,8 @@ const TEXT = {
     recording: "Recording. Press Stop when you're done.",
     review: "Listen to your message, then press Send.",
     sending: "Sending. Please keep this page open.",
-    sent: (child) => `Sent! ${child} will hear it on the box.`,
+    sent: (child) => `Sent! It's on its way to ${child}'s box. If you send another one, it replaces this one.`,
+    refused: "This link isn't working. If you just got it, wait a few minutes and press Try again. Otherwise, ask for a new one.",
     dead: "This link doesn't work any more. Please ask for a new one.",
     limit: "You've already sent your messages for today. Please come back tomorrow!",
     offline: "That didn't send. Check your connection and press Send again.",
@@ -45,7 +46,8 @@ const TEXT = {
     recording: "Registrazione in corso. Premi Ferma quando hai finito.",
     review: "Ascolta il tuo messaggio, poi premi Invia.",
     sending: "Invio in corso. Tieni aperta questa pagina.",
-    sent: (child) => `Inviato! ${child} lo ascolterà sulla sua scatola dei messaggi.`,
+    sent: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Se ne mandi un altro, sostituisce questo.`,
+    refused: "Questo link non funziona. Se l'hai appena ricevuto, aspetta qualche minuto e premi Riprova. Altrimenti, chiedine uno nuovo.",
     dead: "Questo link non funziona più. Chiedine uno nuovo.",
     limit: "Per oggi hai già inviato i tuoi messaggi. Torna domani!",
     offline: "Il messaggio non è partito. Controlla la connessione e premi di nuovo Invia.",
@@ -61,12 +63,13 @@ const TEXT = {
 
 const $ = (id) => document.getElementById(id);
 const secret = location.hash.slice(1);
+const wellFormed = /^[A-Za-z0-9_-]{43}$/.test(secret);
 const canRecord = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder && window.OfflineAudioContext);
 
 let lang = savedLanguage() ?? (navigator.language.startsWith("it") ? "it" : "en");
 let me = null;
-let dead = false;
-let statusKey = "loading";
+let refused = false;
+let statusKey = wellFormed ? "loading" : "dead";
 let childStatusKey = "loading";
 let childAt = null;
 let recorder = null;
@@ -89,25 +92,27 @@ function setText(id, text) {
 function render() {
   const t = TEXT[lang];
   const say = (key) => (typeof t[key] === "function" ? t[key](me.child) : t[key]);
-  const open = me !== null && !dead;
+  const open = me !== null;
   document.documentElement.lang = lang;
   document.title = t.title;
   setText("title", open ? t.hello(me.name) : t.title);
-  setText("status", say(dead ? "dead" : statusKey));
-  $("reload").hidden = dead || statusKey !== "notLoaded";
+  setText("status", say(refused ? "refused" : statusKey));
+  $("reload").hidden = !refused && statusKey !== "notLoaded";
   setText("reload", t.reload);
 
-  $("speak").hidden = !open || !canRecord || !(me.can_send || recorder || unsent);
+  $("speak").hidden = !canRecord || !(me?.can_send || recorder || unsent);
   $("timer").hidden = !recorder;
   $("review").hidden = !unsent || recorder !== null;
   setText("mine-title", t.mine);
+  $("send").hidden = !open;
   setText("send", t.send);
   setText("record", recorder ? t.stop : unsent ? t.again : t.record);
   $("record").hidden = !recorder && !me?.can_send;
   $("record").className = recorder ? "stop" : unsent ? "quiet" : "";
   for (const id of ["reload", "send", "record", "child-reload"]) $(id).setAttribute("aria-disabled", String(busy > 0));
 
-  $("listen").hidden = !open || !me.can_listen;
+  $("listen").hidden = !me?.can_listen;
+  if ($("listen").hidden) $("child").pause();
   if (open) {
     const at = me.child_message_at && childAt;
     setText("latest", t.latest(me.child));
@@ -142,20 +147,25 @@ function onPress(id, act) {
   });
 }
 
-/** The answer's status and, when it is good, its content. Status 0 is no connection. */
+/** The answer's status, and its content or the worker's own error. Status 0 is no connection. */
 async function call(path, read, init = {}) {
   try {
     const r = await fetch(path, { ...init, headers: { authorization: `Bearer ${secret}` } });
-    if (r.status === 401) turnOff();
-    return { status: r.status, content: r.ok ? await read(r) : null };
+    if (r.ok) return { status: r.status, content: await read(r) };
+    const body = await r.json().catch(() => null);
+    if (r.status === 401) refuse();
+    return { status: r.status, error: body?.error };
   } catch {
-    return { status: 0, content: null };
+    return { status: 0 };
   }
 }
 
-function turnOff() {
-  dead = true;
-  pauseAll();
+const askMe = () => call("/family/me", (r) => r.json(), { signal: AbortSignal.timeout?.(30_000) });
+
+/** The worker doesn't know this link, or not yet. A running recording ends and is kept. */
+function refuse() {
+  refused = true;
+  me = null;
   stop();
   render();
 }
@@ -170,9 +180,10 @@ function stayAwake() {
   return () => lock?.then((l) => l?.release());
 }
 
-const idle = () => !dead && !busy && !recorder && !unsent;
+const idle = () => !busy && !recorder && !(me && unsent);
 
 async function load() {
+  refused = false;
   show("loading");
   await refresh();
   if (!me) show("notLoaded");
@@ -180,11 +191,12 @@ async function load() {
 
 /** Asks who this is and what is new. An open page that is in use, or no answer, stays as it was. */
 async function refresh() {
-  const { content } = await call("/family/me", (r) => r.json());
+  const { content } = await askMe();
   if (!content || (me && !idle())) return;
   const could = me?.can_send;
   me = content;
-  if (me.can_send !== could) statusKey = !me.can_send ? "limit" : canRecord ? "ready" : "unsupported";
+  refused = false;
+  if (me.can_send !== could) statusKey = !me.can_send ? "limit" : unsent ? "review" : canRecord ? "ready" : "unsupported";
   render();
   if (me.child_message_at && me.child_message_at !== childAt) loadChildMessage();
 }
@@ -198,7 +210,8 @@ async function loadChildMessage() {
     childStatusKey = "loading";
     render();
   }
-  const { status, content } = await call("/family/child-message", (r) => r.blob());
+  const { status, content, error } = await call("/family/child-message", (r) => r.blob());
+  if (error === "forbidden" && me) me.can_listen = false;
   if (status === 200 && player.paused) {
     URL.revokeObjectURL(player.src);
     player.src = URL.createObjectURL(content);
@@ -206,6 +219,7 @@ async function loadChildMessage() {
     childStatusKey = null;
   } else if (childStatusKey) {
     childStatusKey = "notLoaded";
+    if (!me?.can_listen) childAt = null;
   }
   render();
 }
@@ -227,6 +241,7 @@ async function start() {
   let sleep;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!me) return stream.getTracks().forEach((track) => track.stop());
     const chunks = [];
     const r = new MediaRecorder(stream);
     r.ondataavailable = (e) => chunks.push(e.data);
@@ -250,7 +265,6 @@ async function start() {
     tick();
     timer = setInterval(tick, 500);
     show("recording");
-    if (dead) stop();
   } catch (e) {
     stream?.getTracks().forEach((track) => track.stop());
     show(e.name === "NotAllowedError" ? "blocked" : "failed");
@@ -279,21 +293,21 @@ async function send() {
   pauseAll();
   show("sending");
   const sleep = stayAwake();
-  const { status } = await call(`/family/messages/${unsent.id}`, () => null, {
+  const { status, error } = await call(`/family/messages/${unsent.id}`, () => null, {
     method: "PUT",
     body: unsent.bytes,
-    signal: AbortSignal.timeout?.(300_000),
+    signal: AbortSignal.timeout?.(600_000),
   });
   sleep();
   if (status === 200 || status === 201) {
     keep(null);
     show("sent");
-    const now = await call("/family/me", (r) => r.json());
-    if (now.content) me.can_send = now.content.can_send;
-  } else if (status === 429) {
-    me.can_send = false;
+    const now = await askMe();
+    if (me && now.content) me.can_send = now.content.can_send;
+  } else if (error === "limit") {
+    if (me) me.can_send = false;
     show("limit");
-  } else if (status === 400 || status === 413) {
+  } else if (error === "bad audio" || error === "too large") {
     keep(null);
     show("unusable");
   } else {
@@ -319,13 +333,13 @@ $("it").addEventListener("click", () => useLanguage("it"));
 addEventListener("hashchange", () => location.reload());
 addEventListener("pagehide", stop);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && idle()) refresh();
+  if (document.visibilityState === "visible" && wellFormed && idle()) refresh();
 });
 addEventListener("beforeunload", (e) => {
-  if (dead || !(recorder || unsent)) return;
+  if (!recorder && !unsent) return;
   e.preventDefault();
   e.returnValue = true; // still needed by browsers from before 2024
 });
 
-if (/^[A-Za-z0-9_-]{43}$/.test(secret)) load();
-else turnOff();
+if (wellFormed) load();
+else render();

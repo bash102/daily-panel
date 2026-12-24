@@ -156,7 +156,7 @@ A missing or unknown secret gets `401 {"error":"link"}` on every route. A stored
 An upload:
 - The id is `web_` and 32 lowercase hex characters, else `400`. The page makes one for each recording, so sending again can't store it twice. An id another caller used gets `409`.
 - The body is a PCM WAV, mono, 16-bit, 16,000 Hz, with a plain 44-byte header. Over 3,840,044 bytes (120 s) gets `413`, anything else that doesn't match `400`.
-- A caller can send `per_day` messages a day, or 20 without a `per_day`. Calls and page messages both count, and midnight is in `timezone`. At the limit the answer is `429`. Without a `per_day`, calls themselves have no limit. Two uploads at the same moment can go one over.
+- A caller can send `per_day` messages a day, or 20 without a `per_day`. Calls and page messages both count, and midnight is in `timezone`. At the limit the answer is `429 {"error":"limit"}`. Without a `per_day`, calls themselves have no limit. An upload is checked when it starts and again when it has arrived, so only messages stored within moments of each other, or a call that was already recording, can go over.
 - It is stored as `recordings/allowed_callers/YYYY/MM/DD/<id>.wav`, using the box's local date, and listed with the callers' messages. The box imports it like a call.
 
 ## What the Pi sync client does (`zozobox/sync/`)

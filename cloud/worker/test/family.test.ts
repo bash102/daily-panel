@@ -259,6 +259,32 @@ describe("PUT /family/messages/<id>", () => {
     expect((await put(newId())).status).toBe(201); // someone else's messages don't count
   });
 
+  it("checks again once an upload has arrived", async () => {
+    await saveLine([{ ...NANA, per_day: 1 }]);
+    const slowPut = (id: string) => {
+      let arrive!: () => void;
+      const body = new Promise<ArrayBuffer>((done) => (arrive = () => done(new Uint8Array(wav()).buffer)));
+      const req = apiRequest("PUT", `/family/messages/${id}`, new Uint8Array(wav()), { token: NANA_SECRET });
+      const reading = new Promise<void>((started) => {
+        vi.spyOn(req, "arrayBuffer").mockImplementation(() => (started(), body));
+      });
+      return { answer: handleRequest(w.deps, req), reading, arrive };
+    };
+    const [id, other] = [newId(), newId()];
+    const [first, sameAgain, second] = [slowPut(id), slowPut(id), slowPut(other)];
+    await Promise.all([first.reading, sameAgain.reading, second.reading]);
+    first.arrive();
+    expect((await first.answer).status).toBe(201);
+    second.arrive();
+    const late = await second.answer;
+    expect(late.status).toBe(429);
+    expect(await late.json()).toEqual({ error: "limit" });
+    sameAgain.arrive();
+    expect((await sameAgain.answer).status).toBe(200);
+    expect(await rows()).toMatchObject([{ id }]);
+    expect(w.r2.objects.size).toBe(1);
+  });
+
   it("without per_day, takes 20 a day until midnight in the box's time zone; calls go on", async () => {
     w.clock.set("2026-11-26T04:59:00.000Z");
     for (let i = 0; i < MAX_WEB_PER_DAY; i++) expect((await put(newId(), wav(), BO_SECRET)).status).toBe(201);

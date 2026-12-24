@@ -414,26 +414,27 @@ The test caller has no number, so no text is sent while they hear the child's me
 4. [ ] Share it, or copy it, into a WhatsApp chat with the test phone. Wait a minute.
 
 **Send a message**
-5. [ ] On the phone, tap the link in the chat. It opens in the phone's browser or in WhatsApp's own. If it says the link doesn't work any more, wait a minute and open it again. You see "Hello, Nana!" and a line asking you to press **Record** and talk to the child. **Italiano** switches the language; switch back with **English**.
+5. [ ] On the phone, tap the link in the chat. It opens in the phone's browser or in WhatsApp's own. If it says "This link isn't working. If you just got it, wait a few minutes and press Try again. Otherwise, ask for a new one.", the box hasn't synced yet: wait, then press **Try again**. You see "Hello, Nana!" and a line asking you to press **Record** and talk to the child. **Italiano** switches the language; switch back with **English**.
 6. [ ] Press **Record** and allow the microphone. A timer counts toward 2:00. Say a short sentence and press **Stop**.
 7. [ ] If the page says the microphone is blocked or the browser can't record, copy the link from the chat, open it in Safari (iPhone) or Chrome (Android), and go on there. Which one worked: ____
-8. [ ] Play **Your message**: you hear your sentence. Press **Send**: you see "Sent!" and that the child will hear it on the box.
+8. [ ] Play **Your message**: you hear your sentence. Press **Send**: you see "Sent! It's on its way to" the child's box, and "If you send another one, it replaces this one."
 9. [ ] Wait a minute. The red button pulses gently. Press it: you hear your sentence, after "A message from Nana!" once that name is voiced. If Nana is set to **Wait for my OK**, approve it in **Approvals** first.
+10. [ ] Send a full message too. Press **Record**, keep talking until it stops by itself at 2:00, and press **Send**. You see "Sent!" again. Then listen as in step 9: you hear this message to its end, and not the first one. If it doesn't send, the recording stays on the page: note what the page says: ____ Then run `npx wrangler tail` in `cloud/worker`, press **Send** again and note the error: ____ If only the long message fails, the suspect is the Cloudflare free plan's CPU limit for each request.
 
 **Hear the child's message**
-10. [ ] On **Recordings**, press **Record a message for Nana**. The box beeps, after inviting the child to talk once that sentence is voiced. Say a test sentence into the handset. Press red to stop. If the child's messages wait for your OK, approve it.
-11. [ ] Wait about seven minutes, then reload the page on the phone. Under the child's latest message there is the date and a player. Play it: you hear the test sentence.
-12. [ ] Do this even if step 11 failed. On **Recordings**, play the child's message at the top. If it is your test sentence, press **Withhold** and confirm, then reload the page until **History** shows **Cloud confirmed withholding** next to it. If the test message still waits in **Approvals**, reject it there instead. If nothing was recorded, withhold nothing. Go on only when one of these is done: the person you noted must never be able to hear the test message.
+11. [ ] On **Recordings**, press **Record a message for Nana**. The box beeps, after inviting the child to talk once that sentence is voiced. Say a test sentence into the handset. Press red to stop. If the child's messages wait for your OK, approve it.
+12. [ ] Wait about seven minutes, then reload the page on the phone. Under the child's latest message there is the date and a player. Play it: you hear the test sentence.
+13. [ ] Do this even if step 12 failed. On **Recordings**, play the child's message at the top. If it is your test sentence, press **Withhold** and confirm, then reload the page until **History** shows **Cloud confirmed withholding** next to it. If the test message still waits in **Approvals**, reject it there instead. If nothing was recorded, withhold nothing. Go on only when one of these is done: the person you noted must never be able to hear the test message.
 
 **An ordinary caller**
-13. [ ] In **Settings → Phone line**, choose the noted person to hear the child's messages again and press **Save phone line**. Wait a minute and reload the page on the phone: the child's message is gone, and **Record** is still there.
+14. [ ] In **Settings → Phone line**, choose the noted person to hear the child's messages again and press **Save phone line**. Wait a minute and reload the page on the phone: the child's message is gone, and **Record** is still there.
 
 **Turn the link off**
-14. [ ] In **Settings → Private links**, press **Turn off link** for Nana and confirm. The dashboard says "The link is off." Wait a minute.
-15. [ ] Reload the page on the phone: it says "This link doesn't work any more. Please ask for a new one."
+15. [ ] In **Settings → Private links**, press **Turn off link** for Nana and confirm. The dashboard says "The link is off." Wait a minute.
+16. [ ] Reload the page on the phone: it says "This link isn't working. If you just got it, wait a few minutes and press Try again. Otherwise, ask for a new one."
 
 **Finish**
-16. [ ] Under **Parental controls**, set the review delay back and press **Save settings**. In **Settings → Phone line**, clear Nana's name and press **Save phone line**. Nana is gone from **Private links**.
+17. [ ] Under **Parental controls**, set the review delay back and press **Save settings**. In **Settings → Phone line**, clear Nana's name and press **Save phone line**. Nana is gone from **Private links**.
 
 ## Bring-up log: raspberryfly, 2026-11-28
 

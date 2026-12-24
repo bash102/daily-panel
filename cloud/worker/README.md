@@ -121,7 +121,7 @@ No migration: deploy it, before the box gets the new version. See [docs/DEPLOY.m
 - The line-wide limit locks the line for every number except `REPLY_CONTACT_NUMBER`, and also sends one text.
 
 **Daily limit**
-- A caller with `per_day` in the list can leave that many messages between midnights in the configured timezone, by phone and from the message page together. Empty, rejected and failed recordings don't count. Two at the same moment can go one over. The page has its own limit for a caller without `per_day` ([docs/SYNC.md, "The message page"](../../docs/SYNC.md#the-message-page)).
+- A caller with `per_day` in the list can leave that many messages between midnights in the configured timezone, by phone and from the message page together. Empty, rejected and failed recordings don't count. Only messages stored within moments of each other, or a call that was already recording, can go over. The page has its own limit for a caller without `per_day` ([docs/SYNC.md, "The message page"](../../docs/SYNC.md#the-message-page)).
 
 **Message page**
 - Each `/family/*` request needs the secret from a private link. It is checked against the hashes in the list, read at that moment. Turning a link off takes effect when the box's config arrives. The routes are in [docs/SYNC.md, "The message page"](../../docs/SYNC.md#the-message-page).
