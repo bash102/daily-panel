@@ -513,6 +513,8 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to Microsoft (the voice and, through OpenRouter, the drawings), and kept in your cloud archive.</p>
 <label for="care">Caregivers (one name per line)</label><textarea id="care" name="caregivers" rows="4">
 {{ f.caregivers }}</textarea>
+<label for="friends">Friends (one first name per line)</label><textarea id="friends" name="friends" rows="4">
+{{ f.friends }}</textarea>
 <label for="comfort">Comfort things (one per line, as Name: what it is)</label><textarea id="comfort" name="comfort_things" rows="4">
 {{ f.comfort_things }}</textarea>
 <label for="places">Places (one per line)</label><textarea id="places" name="places" rows="5">

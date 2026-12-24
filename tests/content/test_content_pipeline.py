@@ -1021,7 +1021,7 @@ def test_name_change_makes_new_evergreen_audio_and_never_plays_the_old(store, cl
 # The Claude calls that get the child's world, by purpose.
 WORLD_PURPOSES = {"story", "story_review", "coloring_theme", "coloring page theme_review",
                   "coloring_image_review"}
-PRIVATE_NAMES = ("Nana Jo", "Papi", "Bunny", "Lovey")
+PRIVATE_NAMES = ("Nana Jo", "Papi", "Mia", "Bunny", "Lovey")
 PLACE = "Maple Pond"
 
 
@@ -1033,6 +1033,7 @@ def coloring(subject="a smiling turtle", **extra):
 @pytest.fixture
 def world(store):
     store.settings.caregivers = ["Nana Jo", "Papi"]
+    store.settings.friends = ["Mia"]
     store.settings.comfort_things = [{"name": "Bunny", "what": "a gray stuffed rabbit"},
                                      {"name": "Lovey", "what": ""}]
     store.settings.places = [PLACE]

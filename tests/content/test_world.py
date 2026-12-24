@@ -16,6 +16,7 @@ def settings(store):
     s = store.settings
     s.child_name = "Ada"
     s.caregivers = ["Mama", "Nana"]
+    s.friends = ["Mia"]
     s.comfort_things = [
         ComfortThing("Bunny", "a gray stuffed rabbit"),
         ComfortThing("Bear", "a brown stuffed bear"),
@@ -50,20 +51,20 @@ def test_empty_world_leaves_every_prompt_unchanged(store):
 def test_world_block_lists_every_entry(settings):
     lines = world_block(settings).splitlines()
     assert lines[0] == "Ada's world"
-    for entry in ("Mama", "Nana", "Bunny: a gray stuffed rabbit", "Bear: a brown stuffed bear",
+    for entry in ("Mama", "Nana", "Mia", "Bunny: a gray stuffed rabbit", "Bear: a brown stuffed bear",
                   "Lovey", "Quilt: a quilt Nana made", "the duck pond", "the library"):
         assert f"- {entry}" in lines
 
 
 @pytest.mark.parametrize("name, heading", [
-    ("caregivers", "Caregivers:"), ("comfort_things", "Comfort things:"), ("places", "Places:"),
+    ("caregivers", "Caregivers:"), ("friends", "Friends:"), ("comfort_things", "Comfort things:"), ("places", "Places:"),
 ])
 def test_a_missing_list_has_no_heading(settings, name, heading):
     assert heading in world_block(settings).splitlines()
     setattr(settings, name, [])
     block = world_block(settings)
     assert heading not in block
-    assert block.count(":\n") == 2  # the other two headings stay
+    assert block.count(":\n") == 3
 
 
 def test_rules_with_a_world(settings):
@@ -86,8 +87,8 @@ def test_rules_with_a_world(settings):
 def test_story_and_coloring_prompts_with_a_world(settings):
     world = world_block(settings)
     assert (
-        "You may include one caregiver, one comfort thing or one place from Ada's world when it "
-        "fits naturally. Most stories use one or none; never all of them."
+        "You may include one caregiver, one friend (another child), one comfort thing or one place "
+        "from Ada's world when it fits naturally. Most stories use one or none; never all of them."
     ) in P.story_prompt([], "sharing", "Ada", world)
     assert (
         "Now and then the subject can be one of Ada's comfort things or places. If it is a "
@@ -155,6 +156,15 @@ def test_longer_names_win_across_both_lists(store):
     s.caregivers = ["Nana", "Nana Bear"]
     s.comfort_things = [ComfortThing("Bear", "a brown cub"), ComfortThing("Bear Junior", "a cub")]
     assert image_subject("Nana Bear and Bear Junior", "", s) == "a friendly grown-up and a cub"
+
+
+def test_friends_are_drawn_as_children(store):
+    s = store.settings
+    s.caregivers, s.friends = ["Nana", "Sam"], ["Mia", "Nana Rose", "Sam"]
+    assert image_subject("Nana and MIA\u2019s kite", "", s) == (
+        "a friendly grown-up and a friendly child\u2019s kite")
+    assert image_subject("Nana Rose on a swing", "", s) == "a friendly child on a swing"
+    assert image_subject("Sam", "", s) == "a friendly grown-up"
 
 
 def test_replacement_text_is_not_a_template(store):

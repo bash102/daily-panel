@@ -787,6 +787,7 @@ def create_app(
             "approval_required_until": until.isoformat() if until else "",
             "child_name": s.child_name,
             "caregivers": "\n".join(s.caregivers),
+            "friends": "\n".join(s.friends),
             "comfort_things": "\n".join(f"{t.name}: {t.what}" if t.what else t.name
                                         for t in s.comfort_things),
             "places": "\n".join(s.places),
@@ -1017,7 +1018,8 @@ SETTINGS_LABELS = {
     "location": "Weather location", "units": "Weather units", "rec_cap_s": "Recording cap", "volume": "Volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
     "approval_required_until": "Approval required until", "child_name": "Child's name",
-    "caregivers": "Caregivers", "comfort_things": "Comfort things", "places": "Places",
+    "caregivers": "Caregivers", "friends": "Friends",
+    "comfort_things": "Comfort things", "places": "Places",
 }
 
 
@@ -1071,7 +1073,7 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
     # Every line is passed on, so the store's "entry 3" is the third line.
     if "units" in form:
         raw["units"] = form["units"]
-    for key in ("caregivers", "places"):
+    for key in ("caregivers", "friends", "places"):
         if key in form:
             raw[key] = form[key].splitlines()
     comfort_lines: list[int] = []  # line number of each entry: blank lines aren't entries

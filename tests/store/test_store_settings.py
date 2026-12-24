@@ -197,7 +197,7 @@ def test_child_name_is_normalized(store):
     assert len(store.settings.child_name) == 30
 
 
-LISTS = ("caregivers", "comfort_things", "places")
+LISTS = ("caregivers", "friends", "comfort_things", "places")
 
 
 def thing(name="Bear", what=""):
@@ -232,6 +232,7 @@ def test_lists_are_cleaned_and_deduplicated(store):
 
 @pytest.mark.parametrize("key, limit, make", [
     ("caregivers", 6, str),
+    ("friends", 10, str),
     ("comfort_things", 6, thing),
     ("places", 8, str),
 ])
@@ -255,6 +256,7 @@ def test_caregivers_are_one_name_each(store, line):
 
 @pytest.mark.parametrize("key, lo_hi, make", [
     ("caregivers", 30, lambda v: v),
+    ("friends", 30, lambda v: v),
     ("comfort_things", 30, thing),
     ("comfort_things", 60, lambda v: thing(what=v)),
     ("places", 40, lambda v: v),

@@ -291,7 +291,8 @@ class Pipeline:
         both see the same lists when the settings change during a job."""
         s = self.store.settings
         return SimpleNamespace(child_name=s.child_name, caregivers=s.caregivers,
-                               comfort_things=s.comfort_things, places=s.places)
+                               friends=s.friends, comfort_things=s.comfort_things,
+                               places=s.places)
 
     # -- cancellation ---------------------------------------------------------
     def _checkpoint(self) -> None:

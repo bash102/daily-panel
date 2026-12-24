@@ -1,4 +1,4 @@
-"""The child's world: the caregivers, comfort things and places parents entered.
+"""The child's world: the caregivers, friends, comfort things and places parents entered.
 
 `world_block` puts them into the Claude prompts. `image_subject` keeps the names
 of people and comfort things out of what is sent to the image model.
@@ -13,12 +13,14 @@ from ..store.settings import Settings
 
 SOFT_TOY = "a soft toy"
 GROWN_UP = "a friendly grown-up"
+CHILD = "a friendly child"
 
 
 def world_block(settings: Settings) -> str:
     """The section for the system prompts; "" when every list is empty."""
     lists = (
         ("Caregivers", settings.caregivers),
+        ("Friends", settings.friends),
         ("Comfort things",
          [f"{t.name}: {t.what}" if t.what else t.name for t in settings.comfort_things]),
         ("Places", settings.places),
@@ -67,7 +69,7 @@ def _is_everyday_word(name: str, what: str) -> bool:
 
 
 def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
-    """`subject` with no saved caregiver or comfort-thing name (see `_name_forms`) in it,
+    """`subject` with no saved caregiver, friend or comfort-thing name (see `_name_forms`) in it,
     apart from comfort things named with an everyday word (see `_is_everyday_word`).
 
     If `comfort_thing` is a saved one, its description replaces the whole subject.
@@ -76,7 +78,8 @@ def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
     things = {_key(t.name): t.what or SOFT_TOY for t in settings.comfort_things}
     private_things = {_key(t.name) for t in settings.comfort_things
                       if not _is_everyday_word(_key(t.name), t.what)}
-    names = [*private_things, *map(_key, settings.caregivers)]
+    caregivers = [_key(n) for n in settings.caregivers]
+    names = [*private_things, *caregivers, *map(_key, settings.friends)]
     wanted = _key(comfort_thing).casefold()
     if not names:
         return next((w for key, w in things.items() if key.casefold() == wanted), subject)
@@ -90,7 +93,7 @@ def image_subject(subject: str, comfort_thing: str, settings: Settings) -> str:
                 n for n in names if re.fullmatch(_name_forms(n), found))
             if name in private_things:
                 return descriptions.get(name, SOFT_TOY)
-            return GROWN_UP + (m["s"] or "").lower()
+            return (GROWN_UP if name in caregivers else CHILD) + (m["s"] or "").lower()
 
         return pattern.sub(replacement, unicodedata.normalize("NFC", text))
 

@@ -32,9 +32,10 @@ DEFAULT_CHILD_NAME = "Buddy"
 CHILD_NAME_MAX = 30  # characters; the cloud worker has the same rules (control.ts)
 # Personalization lists (SPEC 7.1): most entries, and most characters in each.
 MAX_CAREGIVERS = 6
+MAX_FRIENDS = 10
 MAX_COMFORT_THINGS = 6
 MAX_PLACES = 8
-CAREGIVER_MAX = 30
+PERSON_MAX = 30
 COMFORT_NAME_MAX = 30
 COMFORT_WHAT_MAX = 60
 PLACE_MAX = 40
@@ -210,11 +211,11 @@ def _parse_list(limit: int, entry: Callable[[Any, str], Any], key: Callable[[Any
     return parse
 
 
-def _parse_caregiver(v: Any, name: str) -> str | None:
+def _parse_person(v: Any, name: str) -> str | None:
     # Two names saved as one would not be recognized in a drawing request (content/world.py).
     if isinstance(v, str) and ("," in v or ";" in v):
         raise SettingsError(f"{name}: put each name on its own line")
-    return _parse_phrase(v, name, 0, CAREGIVER_MAX) or None
+    return _parse_phrase(v, name, 0, PERSON_MAX) or None
 
 
 def _parse_place(v: Any, name: str) -> str | None:
@@ -288,8 +289,9 @@ SPECS: dict[str, _Spec] = {
     ),
     "child_name": _Spec(DEFAULT_CHILD_NAME, _parse_child_name, _ident),
     "caregivers": _Spec(
-        (), _parse_list(MAX_CAREGIVERS, _parse_caregiver, _ident), list, private=True
+        (), _parse_list(MAX_CAREGIVERS, _parse_person, _ident), list, private=True
     ),
+    "friends": _Spec((), _parse_list(MAX_FRIENDS, _parse_person, _ident), list, private=True),
     "comfort_things": _Spec(
         (),
         _parse_list(MAX_COMFORT_THINGS, _parse_comfort_thing, lambda t: t.name),
@@ -405,6 +407,9 @@ class Settings:
 
     caregivers: tuple[str, ...] = property(  # type: ignore[assignment]
         lambda self: self.get("caregivers"), lambda self, v: self.set("caregivers", v)
+    )
+    friends: tuple[str, ...] = property(  # type: ignore[assignment]
+        lambda self: self.get("friends"), lambda self, v: self.set("friends", v)
     )
     comfort_things: tuple[ComfortThing, ...] = property(  # type: ignore[assignment]
         lambda self: self.get("comfort_things"), lambda self, v: self.set("comfort_things", v)
