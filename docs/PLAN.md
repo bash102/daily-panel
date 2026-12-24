@@ -51,7 +51,7 @@ Remaining:
 - [ ] Measure the button LEDs' Vf and current with a multimeter, for the BRINGUP 1.3 table.
 
 **Audio**
-- [ ] dBA ceiling with a meter: handset (`max_fraction 0.84`) and speaker (taped amp knob) at most 80 dBA (BRINGUP 5).
+- [ ] dBA ceiling with a meter: handset (`max_fraction 0.84`) and speaker (taped amp knob) at most 80 dBA (BRINGUP 5). Measure with the dashboard volume at 1; it is at 0.7 now.
 - [ ] Mic threshold with the child's real voice (BRINGUP 6).
 
 **Phone line and sync**
