@@ -110,10 +110,10 @@ What the relative sees, in this order: "Hello, Nana!", **Record**, then the play
 
 - [ ] **Step 1: Write failing tests.**
   - `phone_line`: `new_link()` gives a 43-character secret whose SHA-256 is `link`, and two calls differ. `parse_phone_line` accepts `number: ""`, twice in one list; accepts a list without `link`; and refuses a `link` that isn't 64 lowercase hex, or one used twice, without quoting it. `repr` of a caller shows neither the number nor the link.
-  - Form: a row with a name and no number saves. Saving a form keeps each caller's `link`, also after a rename or a new number. Two callers without numbers keep their own ids and links when their rows are saved unchanged, and when one is renamed. A caller replaced by someone else in the same row gets a new id and no link.
+  - Form: a row with a name and no number saves. Saving a form keeps each caller's `link`, also after a rename or a new number. Two callers without numbers keep their own ids and links when their rows are saved unchanged, and when one is renamed. A row whose name and number both change is someone else: new id, no link. That includes a row that had no number and now has one, with another name.
   - Sync: `config_record` carries `link`. `message_page` is saved to the status, and cleared when an older worker sends none. A `web_` message with `caller: null` is imported, and one from a caller on "Wait for my OK" is held.
 - [ ] **Step 2: Run** the three files. Expected: the new tests fail.
-- [ ] **Step 3: Implement.** In `_with_saved_ids`, an empty number never counts as a match.
+- [ ] **Step 3: Implement.** In `_with_saved_ids`, an empty number never matches in the last pass, the one that looks for a saved id by number. With the posted id, a caller without a number who gets a new name is a rename, so they keep their id and link.
 - [ ] **Step 4: Run** all of `tests`. Expected: pass. Existing tests that require a number change to the new rule; list them in the report.
 - [ ] **Step 5: Commit** `feat: callers can have a private link and no phone number`.
 
@@ -129,14 +129,14 @@ What the relative sees, in this order: "Hello, Nana!", **Record**, then the play
 
 A "Private links" section after the Phone line form, with one row for each saved caller: the name, "Link on" or "No link", **Create link** (or **Replace link**) and **Turn off link**. Text above it: "A private link lets someone leave a message from their phone's browser, without calling. Send it only to that person: anyone who has it can leave a message as them." When `message_page` is empty, the section says "Update the phone line to use private links." and has no buttons.
 
-- `create` saves the new hash and answers with the Settings page itself, not a redirect, showing once: the full address, **Share link** (`navigator.share` with `url`), **Copy**, and "This link is shown only now. You can send it again from the chat, or create a new one." If the caller already had a link, it adds "The old link stops working within a minute or so."
+- `create` saves the new hash and answers with the Settings page itself, not a redirect, showing once: the full address, **Share link** (`navigator.share` with `url`), **Copy**, and "It starts working within a minute or so. This link is shown only now. You can send it again from the chat, or create a new one." If the caller already had a link, it adds "The old link stops working within a minute or so."
 - `off` saves null and redirects with a flash: "The link is off. It stops working within a minute or so."
 - The events log gets `settings_changed` with key `phone_line` and nothing else.
 - An unknown caller id redirects with the existing `not_found` flash.
 
 - [ ] **Step 1: Write failing tests:** each bullet above; the address's secret hashes to the saved `link`; the secret is in no later page, in no event and in no log line; both posts need a login and the form token; a list with no saved callers shows no rows; names are escaped.
 - [ ] **Step 2: Run** them. Expected: FAIL.
-- [ ] **Step 3: Implement.** Change the phone line's own text where it says only the numbers can call.
+- [ ] **Step 3: Implement.** Change the phone line's own text where it says only the numbers can call, and where it says how to remove someone: clearing the row is the way, because typing a new name over a caller keeps their link.
 - [ ] **Step 4: Run** all of `tests`, then check the section in a browser at 390 px: no sideways scroll, Share and Copy, both themes.
 - [ ] **Step 5: Commit** `feat: create, share and turn off private links in Settings`.
 
