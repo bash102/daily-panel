@@ -55,6 +55,48 @@ Before you start:
 - **Clock:** `timedatectl` should show `System clock synchronized: yes`. The Pi 3 has no RTC. Plain Debian has no `fake-hwclock`; `systemd-timesyncd` saves the time in `/var/lib/systemd/timesync/clock` and restores it at boot, so after a power cut the clock starts at the last saved time until NTP syncs (Raspberry Pi OS also has `fake-hwclock`). Make sure an NTP client runs (`systemd-timesyncd` or `chrony`): the supervisor holds the nightly run, its catch-up and the bootstrap until the clock is synchronized.
 - **Ports:** the box uses `127.0.0.1:8791` and serves the dashboard on tailnet port `8792`. On the pi-ops Pi, `8000`/`8443` (dsdigest) and `8787`/`8788` (emporia-data) are already taken; `443` is the public Funnel for `/hooks` and is never used for apps.
 
+### Wi-Fi
+
+`raspberryfly` has two Wi-Fi radios: a TP-Link Archer T3U USB adapter (preferred; the kernel's own `rtw88_8822bu` driver, nothing to install) and the Pi's built-in one as a backup. pi-ops sets up neither, so after a rebuild do this by hand, over Ethernet or the connection you set up while imaging the card:
+
+1. Find each radio's permanent address (`nmcli` can show a random one while a radio is not connected). To tell which one is the USB adapter, unplug it: its name disappears from `nmcli device`.
+
+   ```bash
+   cat /sys/class/net/wlan0/phy80211/macaddress
+   cat /sys/class/net/wlan1/phy80211/macaddress
+   ```
+
+2. Add two profiles per network, one for each radio. Tie them to the radio's address, because `wlan0` and `wlan1` can swap. Give the USB adapter's profile route metric `100` and the built-in radio's `600`, so traffic uses the USB adapter while both are connected.
+
+   ```bash
+   sudo nmcli con add type wifi ifname '*' con-name home-usb ssid '<network>' \
+     802-11-wireless.mac-address '<USB address>' 802-11-wireless.powersave 2 \
+     wifi-sec.key-mgmt wpa-psk ipv4.route-metric 100 connection.autoconnect-priority 30
+   sudo nmcli con add type wifi ifname '*' con-name home-builtin ssid '<network>' \
+     802-11-wireless.mac-address '<built-in address>' 802-11-wireless.powersave 2 \
+     wifi-sec.key-mgmt wpa-psk ipv4.route-metric 600 connection.autoconnect-priority 30
+   ```
+
+   `powersave 2` turns Wi-Fi power saving off. To save more than one network, give each its own profile names and a different priority: the highest one in range is used.
+
+3. Enter each profile's password with `sudo nmtui` ("Edit a connection"), which keeps it out of the shell history. Then connect and check: both radios should be `connected`, and the USB adapter's default route should have metric 100.
+
+   ```bash
+   sudo nmcli con up home-usb && sudo nmcli con up home-builtin
+   nmcli device && ip route show default
+   ```
+
+4. Install the watchdog once section 6 below has cloned the app. NetworkManager can give up on a network after a few failed tries; every minute, this reconnects any radio that is not connected.
+
+   ```bash
+   cd ~/apps/daily-panel/deploy/wifi
+   sudo install -m 755 wifi-watchdog /usr/local/sbin/
+   sudo install -m 644 wifi-watchdog.service wifi-watchdog.timer /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now wifi-watchdog.timer
+   ```
+
+   Its log: `journalctl -u wifi-watchdog`.
+
 ## 2. Deploy key and ssh alias
 
 As in pi-ops' "Add an app", step 2. On the Pi, as the service user:
@@ -158,6 +200,8 @@ On the Pi, as the service user:
 git-deploy install daily-panel
 git-deploy status daily-panel
 ```
+
+On a rebuilt Pi, install the Wi-Fi watchdog now (section 1, "Wi-Fi", step 4).
 
 `install` clones into `~/apps/daily-panel`, creates `.venv`, runs the manifest's `install` (re-running `python3 -m venv --system-site-packages .venv` over git-deploy's plain venv, which switches it to see the system packages and keeps what is installed, then `pip install -e '.[pi]'`), writes and enables `app-zozobox.service`, starts it, waits up to 30 s for `http://127.0.0.1:8791/healthz`, and then runs `sudo tailscale serve --bg --https=8792 http://127.0.0.1:8791`. The first `pip install` on a Pi 3 takes several minutes.
 

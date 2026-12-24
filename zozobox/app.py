@@ -51,6 +51,7 @@ from .engine import (DirPhraseBook, Engine, FakeMoodClassifier, MoodResult, Stor
                      StoreSoundboard)
 from .leds import FakeLedBackend, LedController, LedState
 from .printer import FakePrinter, LockedPrinter, SupervisedPrinter, brother_factory, lock_path
+from .stopping import stop_on_signals
 from .store import Store
 from .store.events import EventType
 
@@ -496,11 +497,7 @@ def main(argv: Sequence[str] | None = None, *, stop: threading.Event | None = No
     stop = stop or threading.Event()
     previous: dict[int, Any] = {}
     if install_signals and threading.current_thread() is threading.main_thread():
-        def _sig(signum, frame):
-            log.info("signal %s: stopping", signal.Signals(signum).name)
-            stop.set()
-        for s in (signal.SIGTERM, signal.SIGINT):
-            previous[s] = signal.signal(s, _sig)
+        previous = stop_on_signals(stop)
 
     app = App(cfg, fake=args.fake, backends=backends)
     try:

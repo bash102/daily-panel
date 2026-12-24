@@ -40,19 +40,18 @@ Done so far on `raspberryfly` (see the bring-up log at the end of docs/BRINGUP.m
 - host-setup run
 - handset and speaker routing, and the by-ear levels
 - the Cloudflare Worker, R2, D1 and the Twilio line (a real call reached the Pi)
-- content bootstrap, re-recorded in the chosen voice (marin)
+- content bootstrap, re-recorded in the chosen voice (Azure's Tiana)
+- the new Pi case, the buttons and their lights, and the first cards on the printer
 - spend prices verified
 
 Remaining:
 
 **Hardware**
-- [ ] **New Pi case.** The Flirc case does not fit a 40-pin ribbon cable, so the GPIO breakout cannot be used with it; a replacement case is on order. When it arrives: check that the ribbon (or the jumpers) reaches the header, update the case row in docs/BOM.md (name and link), and move the Pi over.
-- [ ] Bridge the button LED resistors; wire the buttons, the PCA9685 and the LEDs (BRINGUP 1). `sudo i2cdetect -y 1` shows `40`.
-- [ ] `bench buttons`, `bench leds`: invert, flicker, balance/`trim` (BRINGUP 2-3). Put the measured Vf and current values in the BRINGUP 1.3 table.
-- [ ] Printer: Editor Lite off, udev rule, `bench print all` (BRINGUP 7).
+- [ ] Finish the button checks: the lockout, two at once and the parent chord (BRINGUP 3).
+- [ ] Measure the button LEDs' Vf and current with a multimeter, for the BRINGUP 1.3 table.
 
 **Audio**
-- [ ] dBA ceiling with a meter: handset (`max_fraction 0.84`) and speaker (taped amp knob) at most 80 dBA (BRINGUP 5).
+- [ ] dBA ceiling with a meter: handset (`max_fraction 0.84`) and speaker (taped amp knob) at most 80 dBA (BRINGUP 5). Measure with the dashboard volume at 1; it is at 0.7 now.
 - [ ] Mic threshold with the child's real voice (BRINGUP 6).
 
 **Phone line and sync**
@@ -61,7 +60,6 @@ Remaining:
 - [ ] Sync test: 10 minutes offline, then the outbox drains (BRINGUP 10).
 
 **Content and dashboard**
-- [ ] Approve the re-recorded phrases, soundboard and evergreen items; set the dashboard volume to 1.
 - [ ] Listen to an evergreen story; decide whether stories need a calmer style than the cheers.
 - [ ] After the first nightly run: check the output, its spend and `MemoryPeak` (450M cap, at least 25% headroom; DEPLOY.md "Memory").
 
@@ -71,10 +69,6 @@ Remaining:
 **Docs and ops**
 - [ ] BOM (docs/BOM.md): purchase links for the parts that still have none: Pi 3B+, the replacement Pi case, microSD, power supply, hook-up wire, resistors, heat-shrink and cable ties, USB-C adapter, amp, 3.5 mm cable, QL-800, DK-2205 paper, M2.5 standoffs, hot glue gun, soldering iron, multimeter. Add more parts as they are chosen.
 - [ ] Record the calibration and test results in the BRINGUP bring-up log.
-- [ ] Document the Wi-Fi setup for a rebuild: the USB adapter's NetworkManager profiles and the watchdog live only on the Pi, not in pi-ops.
-- [ ] `ssh pi` (Tailscale SSH) times out; `ssh bash102@raspberryfly.local` works. Fix it or note it.
-- [ ] Flaky test: `tests/integration/test_app_process.py::test_fake_app_stops_cleanly_on_signal` sometimes fails when the machine is slow (seen at 62 s suite runs instead of 32 s), and passes on rerun. Make its shutdown timing robust.
-- [ ] Remove the bring-up scratch files from the Pi's `/tmp`: the audition and helper scripts, `/tmp/aud`, the test tones, `rerecord.log`, and `/tmp/mic.wav` (a voice recording). A reboot also clears them.
 
 ## Module contracts
 These signatures are what parallel milestones build against. Implementations may add helpers, but must not change these without updating this file.

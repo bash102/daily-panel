@@ -395,7 +395,7 @@ Step 5 must pass before use. Recheck the measurements after any audio change. Re
 What was found and changed on the real Pi. Owner-side values that are not in the repo (they live in `~/.config/zozobox/box.toml` and `/etc/asound.conf`) are listed so a rebuild can restore them.
 
 - **Pi:** Raspberry Pi 3 Model B Plus Rev 1.3, 905 MB RAM plus 905 MB zram swap (zstd, priority 100). Debian 13 (trixie), kernel 6.18.50+rpt-rpi-v8, America/New_York, NTP synced. Shared with dsdigest, emporia-data and babyburn. Hence `memory_max = "450M"` and `ZOZOBOX_JOB_MEMORY_MB` 256 (PR #1); resize from MemoryPeak after a nightly run.
-- **SSH:** `ssh pi` (the Tailscale name) timed out; `ssh bash102@raspberryfly.local` worked.
+- **SSH:** `ssh pi` (the Tailscale name) timed out; `ssh bash102@raspberryfly.local` worked. In December 2026 `ssh pi` worked again.
 - **host-setup.sh:** installed 180 packages (ffmpeg pulls most of them, +682 MB). As dependencies, it also upgraded `libexpat1` and `zlib1g`. I2C was already on (`dtparam=i2c_arm=on`, `/dev/i2c-1`), so no reboot was needed. `i2cdetect` lives in `/usr/sbin` (use `sudo i2cdetect -y 1`). The bus was empty because the PCA9685 was not wired yet.
 - **USB:** QL-800 `04f9:209b`, POP Phone `2d1d:000f`, TP-Link Archer T3U Wi-Fi. There is no separate speaker DAC: the speaker is the Pi's 3.5 mm jack (`Headphones`) into an externally powered amp.
 - **Speaker without dmix:** dmix on `hw:CARD=Headphones` hangs on the first write (stock `dmix:CARD=Headphones` too, with any period/buffer size, `slowptr` or `hw_ptr_alignment`), while `hw` and `plughw` play fine. The card has 8 firmware-mixed subdevices, and three overlapping `aplay`s through softvol -> hw all completed. `deploy/asound.conf` now has no speaker dmix.

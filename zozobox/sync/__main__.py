@@ -23,11 +23,11 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import signal
 import sys
 import threading
 from typing import Callable, Sequence
 
+from ..stopping import stop_on_signals
 from .config import cloud_settings
 
 DATA_DIR_ENV = "ZOZOBOX_DATA_DIR"
@@ -94,8 +94,7 @@ def main(
             return 0 if rep.ok else 2
         stop = stop or threading.Event()
         if threading.current_thread() is threading.main_thread():
-            for sig in (signal.SIGTERM, signal.SIGINT):
-                signal.signal(sig, lambda *_: stop.set())
+            stop_on_signals(stop)
         client.run(stop, interval_s=args.interval, max_backoff_s=args.max_backoff)
         return 0
     finally:
