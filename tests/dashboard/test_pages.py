@@ -649,6 +649,8 @@ def test_weather_units_switch_the_card(dash, client, items):
     assert "max-age" in client.get(f"/card/{items['letter'].id}.png").headers["cache-control"]
     client.post("/settings", _form())
     assert dash.store.settings.units == "imperial"
+    client.post("/settings", _form(units="metric"))
+    assert client.get(url).content == celsius.content
 
 
 def test_settings_clear_location_and_approval(dash, client):
