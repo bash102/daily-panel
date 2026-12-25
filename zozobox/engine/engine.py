@@ -110,7 +110,7 @@ class Engine:
         self._chord_thread: threading.Thread | None = None  # the app handling the chord
         self._request_write_failed = False  # logged already
         self._last_sleepy = -math.inf
-        self._volume: float | None = None
+        self._volume: tuple[float, float] | None = None
         self._base: dict[Btn, LedState] = {b: LedState.OFF for b in self.roles}
         self._day = None
         self._quiet: bool | None = None
@@ -562,15 +562,16 @@ class Engine:
 
     def _check_volume(self) -> None:
         try:
-            v = float(self.store.settings.volume)
+            s = self.store.settings
+            v = (float(s.handset_volume), float(s.speaker_volume))
         except Exception:
             log.exception("could not read volume")
             return
         if v != self._volume:
             try:
-                self.audio_out.set_volume(v)
+                self.audio_out.set_volume(handset=v[0], speaker=v[1])
                 self._volume = v
-                log.info("volume set to %.2f", v)
+                log.info("volume set to handset %.2f, speaker %.2f", *v)
             except Exception:
                 log.exception("set_volume failed")
 

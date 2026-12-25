@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
+from .alsa import clamp01
 from .base import Output, Playback, Recording, SpeakerMuter, muted
 
 
@@ -75,11 +76,11 @@ class FakeAudioOut:
     def __init__(self, *, auto_finish: bool = False, volume: float = 0.7, check_files: bool = False):
         self.auto_finish = auto_finish
         self.check_files = check_files
-        self.volume = volume
+        self.volumes = (volume, volume)
         self.plays: list[Played] = []
         self.muted_plays: list[tuple[Path, Output]] = []
         self.failed_plays: list[tuple[Path, Output]] = []
-        self.volume_calls: list[float] = []
+        self.volume_calls: list[tuple[float, float]] = []
         self.stop_all_calls = 0
         self._mute_depth = 0
         self._lock = threading.Lock()
@@ -107,9 +108,9 @@ class FakeAudioOut:
         for p in plays:
             p.playback.stop()
 
-    def set_volume(self, level: float) -> None:
-        self.volume_calls.append(level)
-        self.volume = min(max(float(level), 0.0), 1.0)
+    def set_volume(self, handset: float, speaker: float) -> None:
+        self.volume_calls.append((handset, speaker))
+        self.volumes = (clamp01(handset), clamp01(speaker))
 
     # -- test helpers -----------------------------------------------------
     def finish_all(self) -> None:

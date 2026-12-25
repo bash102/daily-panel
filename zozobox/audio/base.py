@@ -147,7 +147,7 @@ class SpeakerMuter(Protocol):
 class AudioOut(Protocol):
     def play(self, path: Path, output: Output = Output.BOTH) -> Playback: ...  # non-blocking
     def stop_all(self) -> None: ...
-    def set_volume(self, level: float) -> None: ...  # 0..1, always under the ceiling
+    def set_volume(self, handset: float, speaker: float) -> None: ...  # 0..1 each, always under the ceiling
 
 
 @dataclass(frozen=True)

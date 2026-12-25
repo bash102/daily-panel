@@ -162,10 +162,10 @@ class App:
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
         if self.store is None:
             self.store = Store(cfg.data_dir)  # never recover_outbox: the sync process owns it
-        # [audio] default_volume is the volume until the dashboard sets one. The
-        # engine applies the store's volume, so seed it once (first run only).
-        if not self.store.settings.is_set("volume"):
-            self.store.settings.volume = cfg.audio.default_volume
+        # Without this the engine ignores [audio] default_volume.
+        for key in ("handset_volume", "speaker_volume"):
+            if not self.store.settings.is_set(key):
+                self.store.settings.set(key, cfg.audio.default_volume)
         try:
             self.chimes = ensure_chimes(cfg.chimes_dir)
         except Exception as e:

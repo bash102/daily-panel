@@ -56,4 +56,4 @@ def test_fake_app_stops_cleanly_on_signal(tmp_path, sig):
     assert "engine stopped" in out and "Traceback" not in out
     assert (data / "chimes" / "click.wav").is_file()
     with Store(data) as s:  # the DB was closed cleanly and opens again
-        assert s.settings.volume is not None
+        assert s.settings.is_set("handset_volume") and s.settings.is_set("speaker_volume")

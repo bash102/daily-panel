@@ -23,7 +23,7 @@ def test_defaults(store):
     assert s.rec_cap_s == 30
     assert s.spend_cap_usd == 30
     assert s.review_delay_s == 3600
-    assert 0 <= s.volume <= 1
+    assert 0 <= s.handset_volume <= 1 and 0 <= s.speaker_volume <= 1
     assert s.location is None
     assert isinstance(s.quiet_hours, QuietHours)
     assert s.print_rotation == PRINT_ROTATION == ("letter", "weather", "mood", "coloring")
@@ -89,8 +89,8 @@ def test_persisted_across_reopen(tmp_path, clock):
         ("rec_cap_s", "30"),
         ("rec_cap_s", True),
         ("rec_cap_s", float("nan")),
-        ("volume", -0.1),
-        ("volume", 1.01),
+        ("handset_volume", -0.1),
+        ("speaker_volume", 1.01),
         ("spend_cap_usd", -1),
         ("review_delay_s", -5),
         ("review_delay_s", 1.5),
@@ -128,8 +128,8 @@ def test_rec_cap_bounds_accepted(store):
 
 def test_update_is_all_or_nothing(store):
     with pytest.raises(SettingsError):
-        store.settings.update({"volume": 0.2, "rec_cap_s": 999})
-    assert store.settings.volume != 0.2
+        store.settings.update({"speaker_volume": 0.2, "rec_cap_s": 999})
+    assert store.settings.speaker_volume != 0.2
 
 
 def test_as_dict_is_json_ready(store):
@@ -144,14 +144,14 @@ def test_as_dict_is_json_ready(store):
 
 def test_corrupt_stored_value_falls_back_to_default(store):
     with store.db.tx() as c:
-        c.execute("INSERT INTO settings VALUES ('volume', '\"loud\"', 'x')")
-    assert store.settings.volume == 0.7
+        c.execute("INSERT INTO settings VALUES ('speaker_volume', '\"loud\"', 'x')")
+    assert store.settings.speaker_volume == 0.7
 
 
 def test_reset(store):
-    store.settings.volume = 0.1
-    store.settings.reset("volume")
-    assert store.settings.volume == 0.7
+    store.settings.speaker_volume = 0.1
+    store.settings.reset("speaker_volume")
+    assert store.settings.speaker_volume == 0.7
 
 
 def test_quiet_hours_spanning_midnight(store):
@@ -304,3 +304,16 @@ def test_lists_reject_wrong_shapes(store, key, bad):
     with pytest.raises(SettingsError):
         store.settings.set(key, bad)
     assert not store.settings.is_set(key)
+
+
+def test_old_single_volume_is_copied_to_both_outputs_once(tmp_path, clock):
+    with Store(tmp_path, clock=clock) as s:
+        s.db.conn.execute("DELETE FROM settings WHERE key LIKE '%_volume'")
+        s.db.conn.execute("INSERT INTO settings VALUES ('volume', '0.35', 'x')")
+    with Store(tmp_path, clock=clock) as s:
+        assert (s.settings.handset_volume, s.settings.speaker_volume) == (0.35, 0.35)
+        s.settings.speaker_volume = 0.9
+    with Store(tmp_path, clock=clock) as s:
+        assert (s.settings.handset_volume, s.settings.speaker_volume) == (0.35, 0.9)
+        old = s.db.query_one("SELECT value FROM settings WHERE key='volume'")
+        assert old["value"] == "0.35"  # an older version of the box still reads it

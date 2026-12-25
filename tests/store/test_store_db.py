@@ -19,10 +19,10 @@ def test_creates_db_and_media_dir(tmp_path, clock):
 
 def test_reopen_keeps_data_and_does_not_remigrate(tmp_path, clock):
     with Store(tmp_path, clock=clock) as s:
-        s.settings.volume = 0.25
+        s.settings.speaker_volume = 0.25
         s.events.append("press", {"button": "red"})
     with Store(tmp_path, clock=clock) as s:
-        assert s.settings.volume == 0.25
+        assert s.settings.speaker_volume == 0.25
         assert s.events.count("press") == 1
         assert s.db.version == SCHEMA_VERSION
 

@@ -620,8 +620,10 @@ SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block 
 <p class="hint" id="cl-hint">Only for the contact card you share.</p>
 <label for="rc">Recording cap (seconds)</label><input id="rc" type="number" name="rec_cap_s" min="1" max="300" step="1" value="{{ f.rec_cap_s }}" required aria-describedby="rc-hint">
 <p class="hint" id="rc-hint">1 to 300.</p>
-<label for="vol">Volume</label><input id="vol" type="number" name="volume" min="0" max="1" step="0.05" value="{{ f.volume }}" required aria-describedby="vol-hint">
-<p class="hint" id="vol-hint">0 to 1, always under the hearing-safe ceiling.</p>
+<label for="hv">Handset volume</label><input id="hv" type="number" name="handset_volume" min="0" max="1" step="0.05" value="{{ f.handset_volume }}" required aria-describedby="hv-hint">
+<p class="hint" id="hv-hint">0 to 1, always under the hearing-safe ceiling.</p>
+<label for="sv">Speaker volume</label><input id="sv" type="number" name="speaker_volume" min="0" max="1" step="0.05" value="{{ f.speaker_volume }}" required aria-describedby="sv-hint">
+<p class="hint" id="sv-hint">0 to 1, always under its own ceiling. The knob on the amp is separate.</p>
 <h2>Cloud</h2>
 <label for="sc">Monthly spend cap (USD)</label><input id="sc" type="number" name="spend_cap_usd" min="0" step="0.5" value="{{ f.spend_cap_usd }}" required>
 <h2>Parental controls</h2>
