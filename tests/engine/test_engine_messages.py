@@ -944,6 +944,27 @@ def test_long_hold_during_a_message_stops_it_and_then_records(quiet_names):
     assert box.eng.current.name == "record_message" and heard(box, "c")
 
 
+def test_long_hold_just_after_the_message_ended_leaves_it_heard(quiet_names):
+    box = quiet_names
+    line = box.store.settings.phone_line
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, "ben"))
+    box.press(RED)
+    box.audio.plays[-1].proc.finish()  # played to its end, not polled yet
+    box.long_hold(RED)
+    assert box.eng.current.name == "record_message" and heard(box, "c")
+    assert box.store.daily.message_cursor == "c"
+
+
+def test_long_hold_records_when_the_message_was_purged_meanwhile(quiet_names):
+    box = quiet_names
+    line = box.store.settings.phone_line
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, "ben"))
+    box.press(RED)
+    box.store.recordings.purge("c", confirm=True)
+    box.long_hold(RED)
+    assert box.eng.current is not None and box.eng.current.name == "record_message"
+
+
 def test_the_press_that_ends_a_recording_does_not_start_another(make_box):
     box = make_box(takes=[FakeTake(duration_s=60.0, wait_for_stop=True)])
     box.record_reply()

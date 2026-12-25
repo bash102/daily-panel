@@ -386,6 +386,7 @@ class Engine:
 
     def _on_long_hold(self, ev: LongHold) -> None:
         """Record a message from the child, as when a parent asks for it."""
+        self._drive()  # the message may have ended since the last tick
         cur = self.current
         if (not self._may_record or self.roles.get(ev.button) is not Role.MESSAGES or self._is_quiet()
                 or (cur is not None and cur.name != "messages")):
@@ -396,9 +397,12 @@ class Engine:
         if cur is not None:  # this same press started it, so it wasn't listened to
             self._cancel(cur, "record")
             cursor, heard_at = cur.data["before"]
-            self.store.daily.set_message_cursor(cursor)
-            if heard_at is None:
-                self.store.recordings.mark_unheard(cur.data["message"])
+            try:
+                self.store.daily.set_message_cursor(cursor)
+                if heard_at is None:
+                    self.store.recordings.mark_unheard(cur.data["message"])
+            except Exception:  # purged meanwhile, say: the child still records
+                log.exception("could not put message %s back", cur.data["message"])
         if self._idle():
             self._begin(exp)
         else:
