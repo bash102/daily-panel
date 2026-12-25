@@ -309,12 +309,15 @@ class RecordingSlots:
                           (before.name, before.id, Slot.CHILD_USER.value))
             if after is None:
                 return []
+            if after.id == DEFAULT_ID:  # else she loses them when she is listed again
+                c.execute("UPDATE recordings SET meta=json_set(meta, '$.to_id', ?) "
+                          "WHERE slot=? AND lower(json_extract(meta, '$.to'))=lower(?)",
+                          (DEFAULT_ID, Slot.CHILD_USER.value, after.name))
             rows = c.execute(
-                "SELECT id FROM recordings WHERE slot=? AND status<>'withheld' "
-                "AND json_extract(meta, '$.to_id')<>? AND NOT (? IN (json_extract(meta, '$.to_id'), ?) "
-                "AND lower(json_extract(meta, '$.to'))=lower(?))",
-                (Slot.CHILD_USER.value, after.id, DEFAULT_ID, after.id, after.name)).fetchall()
-        return [r["id"] for r in rows]
+                "SELECT id, json_extract(meta, '$.to_id') AS to_id, json_extract(meta, '$.to') AS name "
+                "FROM recordings WHERE slot=? AND status<>'withheld'", (Slot.CHILD_USER.value,)).fetchall()
+        return [r["id"] for r in rows if r["to_id"] != after.id and not (
+            r["to_id"] == DEFAULT_ID and r["name"].lower() == after.name.lower())]
 
     def mark_heard(self, rec_id: str, at: datetime | None = None) -> Recording:
         return self._update(

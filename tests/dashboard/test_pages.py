@@ -1808,6 +1808,22 @@ def test_phone_line_asks_when_the_listener_comes_or_goes_with_the_list(
     assert dash.store.recordings.get(rec).status is (RecStatus.WITHHELD if stops else RecStatus.LIVE)
 
 
+def test_unmarked_messages_are_not_for_someone_chosen_after_nobody(dash, client):
+    _save_line(dash, AVA, LA)
+    rec = _child_message(dash)
+    assert _post_phone(client, _phone(_row(AVA), _row(LA), reply="2")).status_code == 303
+    assert _withheld_in_cloud(dash) == {rec}
+
+
+def test_grandma_la_keeps_her_messages_when_the_list_is_emptied_and_made_again(dash, client):
+    _save_line(dash, LA, reply="la1")
+    rec = _child_message(dash, LA)
+    for rows in ([("la1", "", "")], [("", LA.name, LA.number)]):
+        assert _post_phone(client, _phone(*rows, reply="1")).status_code == 303
+    assert dash.store.settings.phone_line.reply_contact not in (None, "la1", "default")
+    assert not _withheld_in_cloud(dash) and dash.store.recordings.get(rec).status is RecStatus.LIVE
+
+
 def test_messages_without_a_caller_stay_with_the_listener_they_counted_for(dash, client):
     _save_line(dash, AVA, reply="ava1")
     rel = "recordings/allowed_callers/late.wav"
