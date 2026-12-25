@@ -129,13 +129,3 @@ def test_migration_adds_caller_and_keeps_the_live_message(tmp_path, clock):
         clock.advance(minutes=1)
         s.recordings.put(Slot.ALLOWED_CALLERS, "rec/new.wav", rec_id="new", caller_id="default")
         assert s.recordings.get("live").superseded_by == "new"
-
-
-def test_migration_copies_the_volume_to_both_outputs(tmp_path, clock):
-    db = Database(tmp_path / "zozobox.db", migrations=MIGRATIONS[:4])
-    db.conn.execute("INSERT INTO settings VALUES ('volume', '0.35', ?)", (ts_str(clock()),))
-    db.close()
-    with Store(tmp_path, clock=clock) as s:
-        assert (s.settings.handset_volume, s.settings.speaker_volume) == (0.35, 0.35)
-        old = s.db.query_one("SELECT value FROM settings WHERE key='volume'")
-        assert old["value"] == "0.35"  # still read by the previous code

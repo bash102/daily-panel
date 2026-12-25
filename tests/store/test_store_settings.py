@@ -304,3 +304,16 @@ def test_lists_reject_wrong_shapes(store, key, bad):
     with pytest.raises(SettingsError):
         store.settings.set(key, bad)
     assert not store.settings.is_set(key)
+
+
+def test_old_single_volume_is_copied_to_both_outputs_once(tmp_path, clock):
+    with Store(tmp_path, clock=clock) as s:
+        s.db.conn.execute("DELETE FROM settings WHERE key LIKE '%_volume'")
+        s.db.conn.execute("INSERT INTO settings VALUES ('volume', '0.35', 'x')")
+    with Store(tmp_path, clock=clock) as s:
+        assert (s.settings.handset_volume, s.settings.speaker_volume) == (0.35, 0.35)
+        s.settings.speaker_volume = 0.9
+    with Store(tmp_path, clock=clock) as s:
+        assert (s.settings.handset_volume, s.settings.speaker_volume) == (0.35, 0.9)
+        old = s.db.query_one("SELECT value FROM settings WHERE key='volume'")
+        assert old["value"] == "0.35"  # an older version of the box still reads it

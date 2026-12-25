@@ -791,6 +791,15 @@ def test_world_lists_save_and_reload(dash, client):
     assert _textarea(t, "places") == "the big orange bridge\nthe duck pond"
 
 
+def test_volumes_stay_when_the_page_is_from_before_them(dash, client):
+    client.post("/settings", _form())
+    old = _form(volume="0.1", rec_cap_s="50")
+    del old["handset_volume"], old["speaker_volume"]
+    assert client.post("/settings", old).status_code == 303
+    s = dash.store.settings
+    assert (s.rec_cap_s, s.handset_volume, s.speaker_volume) == (50, 0.5, 0.8)
+
+
 def test_world_lists_clear_or_stay_when_absent(dash, client):
     client.post("/settings", _form(caregivers="Mama", friends="Mia", comfort_things="Bunny",
                                    places="the pond"))

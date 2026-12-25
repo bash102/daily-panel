@@ -140,14 +140,6 @@ MIGRATIONS: list[list[str]] = [
         )""",
         "CREATE UNIQUE INDEX box_requests_pending ON box_requests(kind) WHERE status='pending'",
     ],
-    # v4 -> v5: one volume per output. Keep the old row: a process still on
-    # the previous code during a deploy would otherwise jump to the default.
-    [
-        """INSERT INTO settings (key, value, updated_at)
-            SELECT 'handset_volume', value, updated_at FROM settings WHERE key = 'volume'""",
-        """INSERT INTO settings (key, value, updated_at)
-            SELECT 'speaker_volume', value, updated_at FROM settings WHERE key = 'volume'""",
-    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

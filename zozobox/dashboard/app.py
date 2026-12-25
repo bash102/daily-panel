@@ -1134,6 +1134,8 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         "child_name": g("child_name") or (DEFAULT_CHILD_NAME if "child_name" in form else ""),
     }
     for key in ("rec_cap_s", "handset_volume", "speaker_volume", "spend_cap_usd"):
+        if key.endswith("_volume") and key not in form:
+            continue  # a page opened before these fields existed: keep what is saved
         v = number(key, SETTINGS_LABELS[key])
         if v is not None:
             raw[key] = v

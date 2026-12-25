@@ -463,10 +463,16 @@ class Settings:
         return d
 
     def init_defaults(self) -> None:
-        """Seed `holds` once. A box that still has the old approval date keeps
-        holding the default kinds only while that date is in the future; an
-        unreadable date holds them too."""
-        with self._db.tx():  # several processes open the store at once
+        """Copy the old single volume to both outputs, and seed `holds`, once
+        each. A box that still has the old approval date keeps holding the
+        default kinds only while that date is in the future; an unreadable date
+        holds them too."""
+        with self._db.tx() as c:  # several processes open the store at once
+            for key in ("handset_volume", "speaker_volume"):
+                # The old row stays: an older version of the box still reads it.
+                c.execute(
+                    "INSERT OR IGNORE INTO settings (key, value, updated_at)"
+                    " SELECT ?, value, updated_at FROM settings WHERE key='volume'", (key,))
             if self.is_set("holds"):
                 return
             holds = SPECS["holds"].default
