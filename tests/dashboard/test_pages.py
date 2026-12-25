@@ -1,7 +1,10 @@
 import html
 import io
+import json
 import logging
 import re
+import shutil
+import subprocess
 import sys
 from dataclasses import replace
 from datetime import timedelta
@@ -18,7 +21,7 @@ from zozobox.content import ClaudeError
 from zozobox.dashboard import create_app
 from zozobox.dashboard.queries import describe_messages, sync_info, withhold_status
 from zozobox.dashboard.templates import CSS, JS
-from zozobox.phone_line import Caller, PhoneLine
+from zozobox.phone_line import Caller, PhoneLine, effective
 from zozobox.store import PRINT_ROTATION, RECORD_MESSAGE, Kind, RecStatus, RequestStatus, Slot
 from zozobox.store.settings import HOLD_KINDS, ComfortThing
 from zozobox.sync.client import child_withhold_key
@@ -1414,14 +1417,14 @@ def test_phone_line_add_callers(dash, client):
     assert rows == [*map(_row, line.callers)] and reply == "2"
 
 
-def test_phone_line_rename_change_number_and_remove(dash, client):
+def test_phone_line_change_number_add_and_remove(dash, client):
     ben = Caller("ben1", "Ben", "+15553456789")
     _save_line(dash, AVA, LA, ben, reply="la1")
-    r = _post_phone(client, _phone(("ava1", "Ava's dad", AVA.number), ("la1", LA.name, "5559876543"),
+    r = _post_phone(client, _phone(("ava1", AVA.name, ""), ("la1", LA.name, "5559876543"),
                                   ("ben1", "", " "), ("", "Cleo", "5554567890"), reply="2"))
     assert r.status_code == 303
     line = dash.store.settings.phone_line
-    assert line.callers[:2] == (Caller("ava1", "Ava's dad", AVA.number),
+    assert line.callers[:2] == (Caller("ava1", AVA.name, ""),
                                 Caller("la1", LA.name, "+15559876543"))
     assert line.callers[2].name == "Cleo" and line.callers[2].id not in ("", "ben1")
     assert len(line.callers) == 3 and line.reply_contact == "la1"
@@ -1475,9 +1478,9 @@ def test_phone_line_settings_follow_the_person(dash, client):
     _save_line(dash, AVA, replace(LA, hold=True), ben)
     _post_phone(client, _phone(("ava1", "", ""), (*_row(LA), "1", ""), (*_row(ben), "", "5")))
     assert dash.store.settings.phone_line.callers == (replace(LA, hold=True), ben)
-    _post_phone(client, _phone(("la1", "Nana", LA.number, "1", ""), (*_row(ben), "", "5")))
+    _post_phone(client, _phone(("la1", LA.name, "5553456780", "1", ""), (*_row(ben), "", "5")))
     assert dash.store.settings.phone_line.callers == (
-        replace(LA, name="Nana", hold=True), ben)
+        replace(LA, number="+15553456780", hold=True), ben)
 
 
 @pytest.mark.parametrize("saved", [(), (replace(AVA, hold=True, per_day=2),)])
@@ -1585,11 +1588,11 @@ def test_phone_line_empty_list_needs_no_choice(dash, client, reply):
 
 
 @pytest.mark.parametrize("rows,ids", [
-    ([("ava1", "Ava's dad", AVA.number), _row(LA)], ["ava1", "la1"]),              # name only
+    ([("ava1", "Ava's dad", AVA.number), _row(LA)], [None, "la1"]),                # name only
     ([("ava1", AVA.name, "5553456789"), _row(LA)], ["ava1", "la1"]),               # number only
     ([("ava1", "Ben", "5553456789"), _row(LA)], [None, "la1"]),                    # both
     ([("ava1", " Ava's  mom", "(555) 123-4567"), _row(LA)], ["ava1", "la1"]),      # neither
-    ([("ava1", "", ""), _row(LA), ("", "Ava", "555 123 4567")], ["la1", "ava1"]),  # retyped
+    ([("ava1", "", ""), _row(LA), ("", AVA.name, "555 123 4567")], ["la1", "ava1"]),  # retyped
     ([("ava1", LA.name, LA.number), ("la1", AVA.name, AVA.number)], ["la1", "ava1"]),
     ([_row(LA), _row(AVA)], ["la1", "ava1"]),
     ([("", "Ben", AVA.number), ("ava1", AVA.name, "5553456789")], [None, "ava1"]),  # id in use
@@ -1616,11 +1619,12 @@ POP = Caller("pop1", "Pop", "", link="b" * 64)
 @pytest.mark.parametrize("rows,kept", [
     ([_row(AVA), _row(NANA), _row(POP)], ["ava1", "nana1", "pop1"]),
     ([_row(POP), _row(NANA), _row(AVA)], ["pop1", "nana1", "ava1"]),
-    pytest.param([("ava1", "Ava's dad", AVA.number)], ["ava1"], id="name only"),
+    pytest.param([("ava1", "Ava's dad", AVA.number)], [None], id="name only"),
     pytest.param([("ava1", AVA.name, "5553456789")], ["ava1"], id="number only"),
     pytest.param([("ava1", AVA.name, "")], ["ava1"], id="number removed"),
-    pytest.param([("", "Ava", AVA.number)], ["ava1"], id="retyped, same number"),
-    pytest.param([_row(NANA), ("pop1", "Grandpa", "")], ["nana1", "pop1"], id="one is renamed"),
+    pytest.param([("", AVA.name, AVA.number)], ["ava1"], id="retyped"),
+    pytest.param([("", "Ava", AVA.number)], [None], id="retyped, same number only"),
+    pytest.param([_row(NANA), ("pop1", "Grandpa", "")], ["nana1", None], id="one is renamed"),
     pytest.param([("nana1", "Nana", "5553456789")], ["nana1"], id="got a number"),
     pytest.param([("ava1", "Ben", "5553456789")], [None], id="someone else"),
     ([("ava1", "Ben", "")], [None]),
@@ -1637,9 +1641,217 @@ def test_phone_line_links_follow_the_person(dash, client, rows, kept):
     _save_line(dash, ava, NANA, POP, LA)
     assert _post_phone(client, _phone(*rows)).status_code == 303
     got = [(c.id, c.link) for c in dash.store.settings.phone_line.callers]
-    assert [(i, link) if i in saved else (None, link) for i, link in got] == [
-        (i, saved.get(i)) for i in kept]
+    assert [(i if i in saved else None, link) for i, link in got] == [(k, saved.get(k)) for k in kept]
     assert len({i for i, _ in got}) == len(kept)
+
+
+def _stop(who, link=False):
+    return (f"{who}'s messages stop playing and stay in the archive under that name."
+            + (f" {who}'s private link stops working." if link else ""))
+
+
+def _new(who, name, link=False):
+    return f"Change {who} to {name}? {name} starts with no messages. {_stop(who, link)}"
+
+
+CHOOSE = "Nobody will hear your child's messages until you choose someone."
+
+
+def _hears(who, old):
+    return (f"{who} will hear your child's new messages. The ones for {old} stop playing on the "
+            "phone line for good, and stay in the archive.")
+
+
+def _questions(dash, client, rows, reply):
+    """What the page's script asks before these rows are saved."""
+    fields = {html.unescape(name): dict(re.findall(r'(data-[a-z]+)(?:="([^"]*)")?', html.unescape(tag)))
+              for tag, name in re.findall(r'<input ([^>]*data-saved="([^"]*)"[^>]*)>', client.get("/settings").text)}
+    names = {c.id: c.name for c in dash.store.settings.phone_line.callers}
+    data = [{"value": name, "number": number, "hears": reply == str(n),
+             "attrs": fields[names[cid]] if cid else {}}
+            for n, (cid, name, number) in enumerate(rows, 1)]
+    code = JS[JS.index("function callerChanges("):JS.index("function isSettings(")]
+    return subprocess.run(["node", "-e", code + """
+      const rows=JSON.parse(process.argv[1]).map(r=>({value:r.value,
+        hasAttribute:n=>n in r.attrs,getAttribute:n=>r.attrs[n]??null,
+        closest:()=>({querySelector:()=>({value:r.number,checked:r.hears})})}));
+      process.stdout.write(callerChanges({querySelectorAll:()=>rows,
+        getAttribute:()=>"your child"}));""", json.dumps(data)],
+                          capture_output=True, text=True, check=True, timeout=30).stdout.splitlines()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize("rows,reply,asks", [
+    ([_row(AVA), _row(NANA), _row(LA)], "1", []),
+    ([_row(LA), _row(NANA), _row(AVA)], "3", []),
+    ([("ava1", " Ava's  mom", "(555) 123-4567"), _row(NANA), _row(LA)], "1", []),
+    ([("ava1", AVA.name, "5553456789"), _row(NANA), _row(LA)], "1", []),
+    ([_row(AVA), _row(NANA), _row(LA)], "", []),
+    ([_row(AVA), _row(NANA), _row(LA)], "2", [_hears("Nana", "Ava's mom")]),
+    ([("ava1", "Ben", AVA.number), _row(NANA), _row(LA)], "1", [_new("Ava's mom", "Ben", True), CHOOSE]),
+    ([("ava1", "Ben", AVA.number), _row(NANA), _row(LA)], "", [_new("Ava's mom", "Ben", True)]),
+    ([("ava1", "Ben", AVA.number), _row(NANA), _row(LA)], "3",
+     [_new("Ava's mom", "Ben", True), _hears("Grandma-La", "Ava's mom")]),
+    ([_row(AVA), _row(NANA), ("la1", "Ben", LA.number)], "1", [_new("Grandma-La", "Ben")]),
+    ([_row(AVA), _row(NANA), ("la1", "Ben", "5553456789")], "1", [_new("Grandma-La", "Ben")]),
+    ([_row(AVA), ("nana1", "Ben", ""), _row(LA)], "1", [_new("Nana", "Ben", True)]),
+    ([_row(AVA), ("nana1", "", ""), ("la1", "", "")], "1",
+     ["Remove Nana? " + _stop("Nana", True), "Remove Grandma-La? " + _stop("Grandma-La")]),
+    pytest.param([("ava1", "Nana", ""), ("nana1", "", ""), _row(LA)], "1",
+                 ["Remove Ava's mom? " + _stop("Ava's mom", True), CHOOSE], id="another saved caller's name"),
+    pytest.param([("ava1", LA.name, LA.number), _row(NANA), ("la1", AVA.name, AVA.number)], "3", [],
+                 id="swapped"),
+    pytest.param([("ava1", LA.name, LA.number), _row(NANA), ("la1", AVA.name, AVA.number)], "1",
+                 [CHOOSE], id="swapped, but not the choice"),
+    pytest.param([("ava1", "", ""), _row(NANA), _row(LA), ("", AVA.name, AVA.number)], "4", [], id="retyped"),
+    pytest.param([("ava1", "", ""), _row(NANA), _row(LA), ("", "Ben", AVA.number)], "4",
+                 ["Remove Ava's mom? " + _stop("Ava's mom", True), _hears("Ben", "Ava's mom")],
+                 id="retyped, same number only"),
+    pytest.param([("ava1", "", AVA.number), ("nana1", "", ""), _row(LA)], "", [], id="refused"),
+    pytest.param([("ava1", "", ""), _row(NANA), _row(LA)], "1", [], id="refused, empty row chosen"),
+])
+def test_phone_line_asks_about_what_the_save_does(dash, client, rows, reply, asks):
+    """The questions come from the page's script, and the save must do what they say."""
+    ava = replace(AVA, link="c" * 64)
+    _save_line(dash, ava, NANA, LA, reply="ava1")
+    old = _child_message(dash, ava)
+    assert _questions(dash, client, rows, reply) == asks
+    refused = any((number or reply == str(n)) and not name for n, (_, name, number) in enumerate(rows, 1))
+    assert _post_phone(client, _phone(*rows, reply=reply)).status_code == (400 if refused else 303)
+    line = dash.store.settings.phone_line
+    after = {c.id: c for c in line.callers}
+    for c in (ava, NANA, LA):
+        asked = [a for a in asks if a.startswith((f"Change {c.name} to ", f"Remove {c.name}?"))]
+        assert bool(asked) == (c.id not in after)
+        assert ("private link stops" in "".join(asked)) == bool(c.link and c.id not in after)
+    if not refused:
+        assert (line.reply_contact is None) == (reply == "" or CHOOSE in asks)
+    stops = any("for good" in a for a in asks)
+    assert dash.store.recordings.get(old).status is (RecStatus.WITHHELD if stops else RecStatus.LIVE)
+
+
+def _sound(dash, rel):
+    path = dash.store.media_path(rel)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"RIFF")
+
+
+def _child_message(dash, to=None, name="msg"):
+    rel = f"recordings/child_user/{name}.wav"
+    _sound(dash, rel)
+    return dash.store.recordings.put(Slot.CHILD_USER, rel, meta={"to": to.name, "to_id": to.id} if to else None).id
+
+
+def _withheld_in_cloud(dash):
+    return {r["remote_key"].split("/")[-1].removesuffix("-withhold.json") for r in dash.store.db.query(
+        "SELECT remote_key FROM outbox WHERE remote_key GLOB 'control/child_user/*-withhold.json'")}
+
+
+def test_a_new_listener_hears_nothing_recorded_for_the_old_one(dash, client):
+    """The older ones too: the cloud plays the newest message that isn't withheld."""
+    _save_line(dash, AVA, LA, reply="ava1")
+    old = [_child_message(dash, name="before-names-were-kept"), _child_message(dash, AVA, "newer")]
+    assert _post_phone(client, _phone(_row(AVA), _row(LA), reply="2")).status_code == 303
+    assert _withheld_in_cloud(dash) == set(old)
+    assert {dash.store.recordings.get(i).meta["to"] for i in old} == {AVA.name}
+    assert html.unescape(client.get("/recordings").text).count(f"to {AVA.name}") >= 2
+    new = _child_message(dash, LA, "for-la")
+    assert _post_phone(client, _phone(_row(AVA), ("la1", LA.name, "5553456789"), reply="2")).status_code == 303
+    assert dash.store.recordings.get(new).status is RecStatus.LIVE
+
+
+def test_nobody_for_a_while_keeps_the_messages_for_the_same_listener(dash, client):
+    _save_line(dash, AVA, LA, reply="ava1")
+    rec = _child_message(dash)
+    for reply in ("", "1"):
+        assert _post_phone(client, _phone(_row(AVA), _row(LA), reply=reply)).status_code == 303
+        assert _withheld_in_cloud(dash) == set()
+    assert _post_phone(client, _phone(_row(AVA), _row(LA), reply="")).status_code == 303
+    assert _post_phone(client, _phone(_row(AVA), _row(LA), reply="2")).status_code == 303
+    assert _withheld_in_cloud(dash) == {rec}
+
+
+@pytest.mark.parametrize("name", ["Grandma-La", "Grandma-la"])
+def test_the_first_saved_list_keeps_messages_for_grandma_la(dash, client, name):
+    rec = _child_message(dash)
+    assert _post_phone(client, _phone(("", name, LA.number), reply="1")).status_code == 303
+    assert dash.store.recordings.get(rec).status is RecStatus.LIVE and not _withheld_in_cloud(dash)
+
+
+FALLBACK_CALLER = effective(PhoneLine((), None)).callers[0]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize("line,to,rows,reply,asks,stops", [
+    pytest.param(((AVA, LA), None), AVA, [_row(AVA), _row(LA)], "2",
+                 [_hears("Grandma-La", "anyone else")], True, id="nobody, then someone new"),
+    pytest.param(((AVA, LA), None), AVA, [_row(AVA), _row(LA)], "1",
+                 [_hears("Ava's mom", "anyone else")], False, id="nobody, then the same person"),
+    pytest.param(((), None), FALLBACK_CALLER, [("", "Nana", LA.number)], "1",
+                 [_hears("Nana", "anyone else")], True, id="first list"),
+    pytest.param(((AVA,), "ava1"), AVA, [("ava1", "", "")], "1",
+                 ["Remove Ava's mom? " + _stop("Ava's mom"), _hears("Grandma-La", "anyone else")],
+                 True, id="emptied, removed row still chosen"),
+    pytest.param(((AVA,), None), AVA, [("ava1", "", "")], "",
+                 ["Remove Ava's mom? " + _stop("Ava's mom"), _hears("Grandma-La", "anyone else")],
+                 True, id="emptied, nobody chosen"),
+    pytest.param(((LA,), "la1"), LA, [("la1", "", "")], "1",
+                 ["Remove Grandma-La? " + _stop("Grandma-La"), _hears("Grandma-La", "anyone else")],
+                 False, id="emptied, the fallback has the same name"),
+])
+def test_phone_line_asks_when_the_listener_comes_or_goes_with_the_list(
+        dash, client, line, to, rows, reply, asks, stops):
+    _save_line(dash, *line[0], reply=line[1])
+    rec = _child_message(dash, to)
+    assert _questions(dash, client, rows, reply) == asks
+    assert _post_phone(client, _phone(*rows, reply=reply)).status_code == 303
+    assert dash.store.recordings.get(rec).status is (RecStatus.WITHHELD if stops else RecStatus.LIVE)
+
+
+def test_unmarked_messages_are_not_for_someone_chosen_after_nobody(dash, client):
+    _save_line(dash, AVA, LA)
+    rec = _child_message(dash)
+    assert _post_phone(client, _phone(_row(AVA), _row(LA), reply="2")).status_code == 303
+    assert _withheld_in_cloud(dash) == {rec}
+
+
+def test_grandma_la_keeps_her_messages_when_the_list_is_emptied_and_made_again(dash, client):
+    _save_line(dash, LA, reply="la1")
+    rec = _child_message(dash, LA)
+    for rows in ([("la1", "", "")], [("", LA.name, LA.number)]):
+        assert _post_phone(client, _phone(*rows, reply="1")).status_code == 303
+    assert dash.store.settings.phone_line.reply_contact not in (None, "la1", "default")
+    assert not _withheld_in_cloud(dash) and dash.store.recordings.get(rec).status is RecStatus.LIVE
+
+
+def test_messages_without_a_caller_stay_with_the_listener_they_counted_for(dash, client):
+    _save_line(dash, AVA, reply="ava1")
+    rel = "recordings/allowed_callers/late.wav"
+    _sound(dash, rel)
+    rec = dash.store.recordings.put(Slot.ALLOWED_CALLERS, rel, caller_id="default")
+    assert _post_phone(client, _phone(("ava1", "Ben", AVA.number))).status_code == 303
+    ben = dash.store.settings.phone_line.callers[0]
+    assert _post_phone(client, _phone(_row(ben), reply="1")).status_code == 303
+    m = describe_messages(dash.store, [dash.store.recordings.get(rec.id)])[rec.id]
+    assert (m.name, m.state) == (AVA.name, "removed")
+
+
+def test_a_new_name_leaves_the_messages_with_the_old_name(dash, client):
+    _save_line(dash, AVA, LA, reply="la1")
+    rel = "recordings/allowed_callers/hi.wav"
+    _sound(dash, rel)
+    rec = dash.store.recordings.put(Slot.ALLOWED_CALLERS, rel, caller_id="ava1")
+    assert _post_phone(client, _phone(("ava1", "Ben", AVA.number), _row(LA), reply="2")).status_code == 303
+    m = describe_messages(dash.store, [dash.store.recordings.get(rec.id)])[rec.id]
+    assert (m.name, m.state) == (AVA.name, "removed")
+
+
+def test_a_new_name_does_not_inherit_the_childs_messages(dash, client):
+    _save_line(dash, AVA, LA, reply="ava1")
+    r = _post_phone(client, _phone(("ava1", "Ben", AVA.number), _row(LA), reply="1"))
+    assert r.headers["location"] == "/settings?msg=phone_line_no_listener"
+    assert dash.store.settings.phone_line.reply_contact is None
+    assert "nobody hears your child's messages now" in html.unescape(client.get(r.headers["location"]).text)
 
 
 def test_phone_line_same_new_row_sent_twice(dash, client):
@@ -1713,13 +1925,10 @@ def test_phone_line_needs_login_and_csrf(dash, client):
 def test_phone_line_card_explains_itself(dash, client):
     t = client.get("/settings").text
     assert EMPTY_LIST_WARNING in t and FALLBACK in t
-    assert ("To remove someone, clear both the name and the number, then save. Their "
-            "messages stop playing but stay in the archive.") in t
-    assert ('Someone who only uses a <a href="#private-links">private link</a> doesn\'t need a '
-            "phone number.") in t
-    assert ("Clearing only the number keeps the person and their link. To replace someone, turn "
-            "off their link first. Then clear their row, save, and add the new person in a new row. If you "
-            "only type a new name over the old one, the old link keeps working.") in t
+    assert ("To remove someone, clear both the name and the number, then save. A new name counts as a "
+            "new person. The old person's messages stop playing and stay in the archive under the old "
+            "name.") in t
+    assert "Someone new hears only messages recorded for them." in t
     assert "Messages left with a private link go to the Cloudflare account, not to Twilio." in t
     assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
             "phone service. They are used to recognize callers, greet them by name and text "
@@ -1751,15 +1960,16 @@ OUTDATED = ("Phone line: the list was changed in another tab or on another devic
 
 
 def _links(t):
-    """The Private links section."""
-    return re.search(r'<section [^>]*id="private-links".*?</section>', t, re.S)[0]
+    """The phone line card, with the link forms that follow it."""
+    return re.search(r'id="phone-line".*?(?=<form [^>]*action="/settings/password")', t, re.S)[0]
 
 
 def _link_rows(t):
-    """(name and state, the buttons' accessible names) of each row."""
-    return [(_text(re.search(r"<h3>(.*?)</h3>", row, re.S)[1]),
+    """(saved name, the link's state, the buttons' accessible names) of each saved caller."""
+    return [(html.unescape(re.search(r'data-saved="([^"]*)"', row)[1]),
+             re.search(r'Private link: <span class="chip">(\w+)</span>', row)[1],
              [html.unescape(b) for b in re.findall(r'<button [^>]*aria-label="([^"]*)"', row)])
-            for row in _links(t).split('<div class="today">')[1:]]
+            for row in re.findall(r"<fieldset>(.*?)</fieldset>", _links(t), re.S) if "data-saved" in row]
 
 
 def _link_forms(t):
@@ -1791,12 +2001,12 @@ def test_private_links_lists_the_saved_callers(dash, client):
     dash.store.settings.child_name = "Ada"
     t = client.get("/settings").text
     assert ("A private link lets someone leave a message from their phone's browser, without "
-            "calling. Send it only to that person: anyone who has it can leave a message as "
+            "calling and without a phone number here. Send it only to that person: anyone who has it can leave a message as "
             "them. The link of whoever hears Ada's messages also plays the latest one.") in _links(t)
     assert _link_rows(t) == [
-        ("Ava's mom Link on", ["Replace link for Ava's mom", "Turn off link for Ava's mom"]),
-        ("Nana Link on", ["Replace link for Nana", "Turn off link for Nana"]),
-        ("Pop No link", ["Create link for Pop"])]
+        ("Ava's mom", "On", ["Replace link for Ava's mom", "Turn off link for Ava's mom"]),
+        ("Nana", "On", ["Replace link for Nana", "Turn off link for Nana"]),
+        ("Pop", "None", ["Create link for Pop"])]
     assert NOT_YET not in t and 'id="link-address"' not in t
     assert "a" * 64 not in t and "c" * 64 not in t
 
@@ -1811,8 +2021,9 @@ def test_settings_say_who_has_neither_a_number_nor_a_link(dash, client):
 def test_private_links_without_saved_callers(dash, client):
     set_message_page(dash, PAGE)
     t = client.get("/settings").text
-    assert _link_rows(t) == [] and "<button" not in _links(t)
-    assert "Save someone in the list above first." in _links(t)
+    assert _link_forms(t) == {} and "data-saved" not in t
+    row = re.search(r"<fieldset>(.*?)</fieldset>", _links(t), re.S)[1]
+    assert "Save the list first to create a private link." in row and "<button" not in row
 
 
 @pytest.mark.parametrize("page", [None, ""])
@@ -1820,10 +2031,11 @@ def test_private_links_need_a_phone_line_that_has_them(dash, client, page):
     set_message_page(dash, page)
     _save_line(dash, LINK_ON, POP)
     before = dash.store.settings.phone_line
-    section = _links(client.get("/settings").text)
-    assert NOT_YET in section and "<button" not in section
+    t = client.get("/settings").text
+    assert NOT_YET in _links(t) and _link_forms(t) == {}
+    assert " link</button>" not in t and "Private link:" not in t
     r = _post_link(client, "ava1")
-    assert r.status_code == 303 and r.headers["location"] == "/settings#private-links"
+    assert r.status_code == 303 and r.headers["location"] == "/settings#phone-line"
     assert dash.store.settings.phone_line == before
 
 
@@ -1833,6 +2045,25 @@ def test_private_links_say_when_the_box_is_not_syncing(dash, client, page):
         set_message_page(dash, page, minutes=minutes)
         assert (STALE in html.unescape(_links(client.get("/settings").text))) == stale
         assert (STALE in html.unescape(client.get("/").text)) == stale
+
+
+def test_private_link_buttons_belong_to_their_own_forms(dash, client):
+    """Inside the list's form, a button without its own form would save the list."""
+    set_message_page(dash, PAGE)
+    _save_line(dash, LINK_ON, replace(POP, link=None))
+    t = client.get("/settings").text
+    buttons = re.findall(r'<button form="([^"]*)"[^>]*>\w+(?: off)? link</button>', t)
+    assert buttons == ["link-ava1-create", "link-ava1-off", "link-pop1-create"]
+    assert re.findall(r'<form class="link" id="([^"]*)"', t[t.index("Recent unknown"):]) == buttons
+
+
+def test_phone_line_names_carry_what_the_confirmation_needs(dash, client):
+    _save_line(dash, LINK_ON, replace(POP, link=None))
+    for r in (client.get("/settings"),
+              _post_phone(client, _phone(("ava1", "", "123"), ("pop1", "Bo", ""), ("", "Cy", "")))):
+        assert re.findall(r'data-saved="([^"]*)" data-who="([^"]*)" data-number="(\d*)"( data-link)?>',
+                          html.unescape(r.text)) == [
+            ("Ava's mom", "Ava's mom", AVA.number[1:], " data-link"), ("Pop", "Pop", "", "")]
 
 
 def test_private_links_ask_before_a_link_stops(dash, client):
@@ -1869,11 +2100,11 @@ def test_private_links_tell_callers_with_the_same_name_apart(dash, client):
     _save_line(dash, LA, NANA, replace(POP, name="Nana", link=None))
     t = client.get("/settings").text
     assert _link_rows(t) == [
-        ("Grandma-La No link", ["Create link for Grandma-La"]),
-        ("Nana (caller 2) Link on", ["Replace link for Nana (caller 2)",
-                                     "Turn off link for Nana (caller 2)"]),
-        ("Nana (caller 3) No link", ["Create link for Nana (caller 3)"])]
+        ("Grandma-La", "None", ["Create link for Grandma-La"]),
+        ("Nana", "On", ["Replace link for Nana (caller 2)", "Turn off link for Nana (caller 2)"]),
+        ("Nana", "None", ["Create link for Nana (caller 3)"])]
     assert "for Nana (caller 2)?" in _link_forms(t)["nana1", "off"][1]
+    assert re.findall(r'data-who="([^"]*)"', t) == ["Grandma-La", "Nana (caller 2)", "Nana (caller 3)"]
     assert "Private link for Nana (caller 3)</h2>" in _post_link(client, "pop1").text
 
 
@@ -1927,7 +2158,7 @@ def test_private_link_is_turned_off(dash, client):
             {"keys": ["phone_line"]}]
     t = client.get(r.headers["location"]).text
     assert "The link is off. It stops working within a minute or so while the box is online." in t
-    assert _link_rows(t)[0] == ("Ava's mom No link", ["Create link for Ava's mom"])
+    assert _link_rows(t)[0] == ("Ava's mom", "None", ["Create link for Ava's mom"])
 
 
 def test_private_link_refuses_what_it_does_not_know(dash, client):
@@ -2444,7 +2675,7 @@ NO_NAME_PAGES = ("/", "/approvals", "/recordings", "/settings", "/mood", "/stats
 def _assert_reads_without_a_name(t: str, page: str) -> None:
     for word in ("the child", "The child"):
         assert word not in t, (page, word)
-    assert not re.findall(r'(?:>|="|[.!?] )\s*your child.{0,40}', t), page
+    assert not re.findall(r'(?:>|(?<!data-child)="|[.!?] )\s*your child.{0,40}', t), page
 
 
 def test_every_page_without_a_name(dash, client):

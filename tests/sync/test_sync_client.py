@@ -447,6 +447,20 @@ def test_withhold_goes_first_and_ignores_its_backoff(client, cloud, store, clock
     assert cloud.child[rec.id].status == "withheld"
 
 
+def test_a_new_listener_reaches_the_cloud_after_the_withholds(client, cloud, store):
+    """Else they could hear what was recorded for the old one."""
+    rec = save_child_take(store)
+    client.run_once()
+    sent = []
+    put_json = client.api.put_json
+    client.api.put_json = lambda key, record: (sent.append(key), put_json(key, record))[1]
+    store.settings.child_name = "Ada"
+    store.recordings.withhold(rec.id)
+    enqueue_withhold(store, rec.id)
+    client.run_once()
+    assert sent.index(child_withhold_key(rec.id)) < sent.index("control/config.json")
+
+
 def test_new_command_for_purged_reply_is_dropped(client, cloud, store):
     cloud.offline = True
     rec = save_child_take(store)

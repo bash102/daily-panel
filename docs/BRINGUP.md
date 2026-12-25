@@ -405,11 +405,13 @@ Do this after [DEPLOY.md, "Updating the phone line for private links"](DEPLOY.md
 
 Start only when **Recordings** shows no message from the child in review or waiting to be published, and none waits in **Approvals**: the test would replace it.
 
+Step 2 also withholds, for good, everything the child recorded for the person who hears the messages now. It stays in the archive, but they can't play it again after step 14. If they should keep it, leave the choice as it is in step 2 and skip steps 11 to 14.
+
 The test caller has no number, so no text is sent while they hear the child's messages. A message from the child that is published during this check is texted to nobody.
 
 **Create and share the link**
 1. [ ] In **Settings → Phone line**, note who hears the child's messages: ____. Under **Parental controls**, note the **Review delay**: ____, set it to 1 minute and press **Save settings**.
-2. [ ] Add a caller `Nana` with no number, choose Nana to hear the child's messages, and press **Save phone line**. Under **Private links**, Nana shows **No link**.
+2. [ ] Add a caller `Nana` with no number, choose Nana to hear the child's messages, and press **Save phone line**. Nana's row shows **Private link: None**.
 3. [ ] Press **Create link** for Nana. A card **Private link for Nana** shows an address ending in `/messages/#` and a long code, with **Copy** and, on most phones, **Share link**.
 4. [ ] Share it, or copy it, into a WhatsApp chat with the test phone. Wait a minute.
 
@@ -430,11 +432,11 @@ The test caller has no number, so no text is sent while they hear the child's me
 14. [ ] In **Settings → Phone line**, choose the noted person to hear the child's messages again and press **Save phone line**. Wait a minute and reload the page on the phone: the child's message is gone, and **Record** is still there.
 
 **Turn the link off**
-15. [ ] In **Settings → Private links**, press **Turn off link** for Nana and confirm. The dashboard says "The link is off." Wait a minute.
+15. [ ] In **Settings → Phone line**, press **Turn off link** in Nana's row and confirm. The dashboard says "The link is off." Wait a minute.
 16. [ ] Reload the page on the phone: it says "This link isn't working. If you just got it, wait a few minutes and press Try again. Otherwise, ask for a new one."
 
 **Finish**
-17. [ ] Under **Parental controls**, set the review delay back and press **Save settings**. In **Settings → Phone line**, clear Nana's name and press **Save phone line**. Nana is gone from **Private links**.
+17. [ ] Under **Parental controls**, set the review delay back and press **Save settings**. In **Settings → Phone line**, clear Nana's name, press **Save phone line** and confirm. Nana is gone from the list.
 
 ## Bring-up log: raspberryfly, 2026-11-28
 

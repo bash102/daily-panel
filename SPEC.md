@@ -158,6 +158,7 @@ Total about $8–12/month, under the $30 cap.
 - Until a parent saves a list, and again when the list is emptied, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La.
 - Callers are greeted by name and leave a message of up to 120s, then hear "Thank you! Your message is saved. Goodbye!"
 - Parents can give a caller a daily limit of 1 to 20 messages, counted from midnight to midnight in the box's time zone. Hanging up without a message doesn't count. Calls and messages from a private link both count. A caller at the limit who calls hears "You've already left your messages for today. Please call again tomorrow!" The reply contact still gets the menu and can hear the child's message.
+- A caller is known by name: a new name is a new person. Recordings stay with the old name in the archive, and stop playing on the box and on the phone line. A new number for the same name changes nothing else. The same goes for what the child recorded: only the person it was recorded for can hear it.
 - One listed caller, or nobody, is the **reply contact**. Only they get the menu (press 1 to hear the child's latest published message, press 2 to record a new one) and the text when a message is published, if they have a number. With nobody chosen, messages are still published but nobody is texted, then or later.
 - **No PIN by default.** With the worker's `REQUIRE_PIN` on, listed callers must also enter a 4-digit PIN; after 3 wrong tries the line hangs up, locks that number out and texts the parents. The PIN code stays until the owner signs off the testing cycle (docs/BRINGUP.md, step 9).
 - Accepted risk: caller ID can be faked. Parents see every message on the dashboard and can withhold it.
@@ -168,7 +169,7 @@ Total about $8–12/month, under the $30 cap.
 - A parent creates a link for a saved caller in Settings and sends it to that person. They open it in their phone's browser, where the page greets them by name, in English or Italian.
 - They record up to 2 minutes, can listen back, and nothing is sent until they press Send. The message reaches the box like a phone message, with the same hold and daily limit. Without a daily limit, at most 20 messages a day can be sent from the page, calls counted.
 - The reply contact also hears the child's latest published message there. Nobody else can.
-- The link works like a password: whoever has it can use it, without a PIN. It can be replaced or turned off, and it stops when the caller is removed. Each change takes effect at the box's next sync, within about a minute while the box is online. Only a hash of its secret is stored.
+- The link works like a password: whoever has it can use it, without a PIN. It can be replaced or turned off, and it stops when the caller is removed or gets a new name. Each change takes effect at the box's next sync, within about a minute while the box is online. Only a hash of its secret is stored.
 - The recordings go from the phone to the family's own Cloudflare account. Neither Twilio nor Meta receives the audio. The protocol and limits are in docs/SYNC.md, "The message page".
 
 ### 7.3 Archive (cloud is the primary copy)
@@ -200,8 +201,7 @@ Total about $8–12/month, under the $30 cap.
 - Settings:
   - The child's name (up to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it. While it is empty, the dashboard says "your child" and everything else says "the child".
   - The child's last name (optional, up to 30 characters). Only the contact file uses it. It is never sent to the cloud or the AI services, or logged.
-  - Phone line: who can call, and who hears the child's messages (7.2). It also shows recent unknown callers.
-  - Private links: create, share, replace and turn off each saved caller's link (7.2).
+  - Phone line: who can call, who hears the child's messages, and each saved caller's private link: create, share, replace, turn off (7.2). A new name, a removal or a new listener asks first. It also shows recent unknown callers.
   - Parental controls: which kinds wait for a parent's approval (7.1).
   - Quiet hours.
   - Weather location.

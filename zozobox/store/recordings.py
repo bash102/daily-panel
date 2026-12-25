@@ -289,6 +289,36 @@ class RecordingSlots:
             (ts_str(self._clock()),),
         )
 
+    def keep_name(self, caller: Caller) -> None:
+        """Before `caller` leaves the list: their messages stay under this name."""
+        with self._db.tx() as c:
+            c.execute("UPDATE recordings SET meta=json_set(meta, '$.caller_name', ?) "
+                      "WHERE slot=? AND caller_id=?",
+                      (caller.name, Slot.ALLOWED_CALLERS.value, caller.id))
+
+    def not_for(self, before: Caller | None, after: Caller | None) -> list[str]:
+        """The child's messages that `after` must not hear, because they were
+        recorded for someone else. The older ones count too: the cloud plays the
+        newest one that is not withheld. Those that don't say whom they are for
+        are from before that was kept, so they are marked as for `before`. The fallback
+        caller and a listed one with that name are the same person."""
+        with self._db.tx() as c:
+            if before is not None:
+                c.execute("UPDATE recordings SET meta=json_set(meta, '$.to', ?, '$.to_id', ?) "
+                          "WHERE slot=? AND json_extract(meta, '$.to_id') IS NULL",
+                          (before.name, before.id, Slot.CHILD_USER.value))
+            if after is None:
+                return []
+            if after.id == DEFAULT_ID:  # else she loses them when she is listed again
+                c.execute("UPDATE recordings SET meta=json_set(meta, '$.to_id', ?) "
+                          "WHERE slot=? AND lower(json_extract(meta, '$.to'))=lower(?)",
+                          (DEFAULT_ID, Slot.CHILD_USER.value, after.name))
+            rows = c.execute(
+                "SELECT id, json_extract(meta, '$.to_id') AS to_id, json_extract(meta, '$.to') AS name "
+                "FROM recordings WHERE slot=? AND status<>'withheld'", (Slot.CHILD_USER.value,)).fetchall()
+        return [r["id"] for r in rows if r["to_id"] != after.id and not (
+            r["to_id"] == DEFAULT_ID and r["name"].lower() == after.name.lower())]
+
     def mark_heard(self, rec_id: str, at: datetime | None = None) -> Recording:
         return self._update(
             rec_id, "heard_at=COALESCE(heard_at, ?)", (ts_str(at or self._clock()),)
