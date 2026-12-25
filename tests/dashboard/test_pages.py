@@ -1,7 +1,10 @@
 import html
 import io
+import json
 import logging
 import re
+import shutil
+import subprocess
 import sys
 from dataclasses import replace
 from datetime import timedelta
@@ -1644,6 +1647,63 @@ def test_phone_line_links_follow_the_person(dash, client, rows, kept):
     assert len({i for i, _ in got}) == len(kept)
 
 
+STAY, STOP = "The messages stay, under the new name.", "The number changes too, so this is a new person:"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize("rows,asks", [
+    ([_row(AVA), _row(NANA), _row(LA)], []),
+    ([_row(LA), _row(NANA), _row(AVA)], []),
+    ([("ava1", " Ava's  mom", "(555) 123-4567"), _row(NANA), _row(LA)], []),
+    ([("ava1", AVA.name, "5553456789"), _row(NANA), _row(LA)], []),
+    ([("ava1", "Ben", AVA.number), _row(NANA), _row(LA)],
+     [f"Change Ava's mom to Ben? {STAY} Ava's mom's private link stops working."]),
+    ([_row(AVA), _row(NANA), ("la1", "Ben", LA.number)], [f"Change Grandma-La to Ben? {STAY}"]),
+    ([_row(AVA), ("nana1", "Ben", ""), _row(LA)],
+     [f"Change Nana to Ben? {STAY} Nana's private link stops working."]),
+    ([_row(AVA), _row(NANA), ("la1", "Ben", "5553456789")],
+     [f"Change Grandma-La to Ben? {STOP} Grandma-La's messages stop playing."]),
+    pytest.param([_row(AVA), _row(NANA), ("la1", "Ben", "")],
+                 [f"Change Grandma-La to Ben? {STOP} Grandma-La's messages stop playing."], id="number cleared"),
+    ([_row(AVA), ("nana1", "", ""), ("la1", "", "")],
+     ["Remove Nana? Their messages stop playing. Nana's private link stops working.",
+      "Remove Grandma-La? Their messages stop playing."]),
+    pytest.param([("ava1", "Nana", ""), ("nana1", "", ""), _row(LA)],
+                 ["Remove Ava's mom? Their messages stop playing. Ava's mom's private link stops working."],
+                 id="another saved caller's name"),
+    pytest.param([("ava1", LA.name, LA.number), _row(NANA), ("la1", AVA.name, AVA.number)], [], id="swapped"),
+    pytest.param([("ava1", "", ""), _row(NANA), _row(LA), ("", AVA.name, AVA.number)], [], id="retyped"),
+    pytest.param([("ava1", "", ""), _row(NANA), _row(LA), ("", "Ben", AVA.number)],
+                 [f"Change Ava's mom to Ben? {STAY} Ava's mom's private link stops working."],
+                 id="retyped, same number only"),
+    pytest.param([("ava1", "", AVA.number), ("nana1", "", ""), _row(LA)], [], id="refused"),
+])
+def test_phone_line_asks_about_what_the_save_does(dash, client, rows, asks):
+    """The questions come from the page's script, and the save must do what they say."""
+    ava = replace(AVA, link="c" * 64)
+    _save_line(dash, ava, NANA, LA)
+    fields = {html.unescape(name): dict(re.findall(r'(data-[a-z]+)(?:="([^"]*)")?', html.unescape(tag)))
+              for tag, name in re.findall(r'<input ([^>]*data-saved="([^"]*)"[^>]*)>', client.get("/settings").text)}
+    names = {c.id: c.name for c in (ava, NANA, LA)}
+    data = [{"value": name, "number": number, "attrs": fields[names[cid]] if cid else {}}
+            for cid, name, number in rows]
+    code = JS[JS.index("function callerChanges("):JS.index("function isSettings(")]
+    out = subprocess.run(["node", "-e", code + """
+      const rows=JSON.parse(process.argv[1]).map(r=>({value:r.value,
+        hasAttribute:n=>n in r.attrs,getAttribute:n=>r.attrs[n]??null,
+        closest:()=>({querySelector:()=>({value:r.number})})}));
+      process.stdout.write(callerChanges({querySelectorAll:()=>rows}));""", json.dumps(data)],
+                         capture_output=True, text=True, check=True, timeout=30).stdout
+    assert out.splitlines() == asks
+    if _post_phone(client, _phone(*rows)).status_code == 303:
+        after = {c.id: c for c in dash.store.settings.phone_line.callers}
+        for c in (ava, NANA, LA):
+            now, asked = after.get(c.id), [a for a in asks if a.split(" ", 1)[1].startswith(c.name)]
+            assert bool(asked) == (now is None or now.name != c.name)
+            assert ("messages stop playing" in "".join(asked)) == (now is None)
+            assert ("private link stops" in "".join(asked)) == bool(c.link and not (now and now.link))
+
+
 def test_phone_line_same_new_row_sent_twice(dash, client):
     seen, data = _seen(client), _phone(EMPTY, ("", "Ben", "5553456789"), reply="2")
     assert _post_phone(client, data, seen).status_code == 303
@@ -1852,8 +1912,9 @@ def test_phone_line_names_carry_what_the_confirmation_needs(dash, client):
     _save_line(dash, LINK_ON, replace(POP, link=None))
     for r in (client.get("/settings"),
               _post_phone(client, _phone(("ava1", "", "123"), ("pop1", "Bo", ""), ("", "Cy", "")))):
-        assert re.findall(r'data-saved="([^"]*)" data-number="(\d*)"( data-link)?>', html.unescape(r.text)) == [
-            ("Ava's mom", AVA.number[1:], " data-link"), ("Pop", "", "")]
+        assert re.findall(r'data-saved="([^"]*)" data-who="([^"]*)" data-number="(\d*)"( data-link)?>',
+                          html.unescape(r.text)) == [
+            ("Ava's mom", "Ava's mom", AVA.number[1:], " data-link"), ("Pop", "Pop", "", "")]
 
 
 def test_private_links_ask_before_a_link_stops(dash, client):
@@ -1894,6 +1955,7 @@ def test_private_links_tell_callers_with_the_same_name_apart(dash, client):
         ("Nana", "On", ["Replace link for Nana (caller 2)", "Turn off link for Nana (caller 2)"]),
         ("Nana", "None", ["Create link for Nana (caller 3)"])]
     assert "for Nana (caller 2)?" in _link_forms(t)["nana1", "off"][1]
+    assert re.findall(r'data-who="([^"]*)"', t) == ["Grandma-La", "Nana (caller 2)", "Nana (caller 3)"]
     assert "Private link for Nana (caller 3)</h2>" in _post_link(client, "pop1").text
 
 

@@ -106,20 +106,31 @@ JS = r"""
     // A second click would make another link, and the first address would be lost.
     else if(f.classList.contains("link"))[].forEach.call(f.elements,function(e){
       if(e.type==="submit")e.disabled=true;});});
-  // Follows _with_saved_ids in app.py, which decides what a changed row means.
+  // Follows _with_saved_ids in app.py, which decides who each row is.
   function callerChanges(f){
-    return [].map.call(f.querySelectorAll("[data-saved]"),function(e){
-      var was=e.getAttribute("data-saved"),now=e.value.trim();
-      var number=e.closest("fieldset").querySelector("[name=caller_number]").value.trim();
-      var old=e.getAttribute("data-number"),digits=number.replace(/\D/g,"");
-      var same=digits===old||"1"+digits===old;
-      var link=e.hasAttribute("data-link");
-      if(now===was||!now&&number)return "";
-      if(!now)return "Remove "+was+"? Their messages stop playing"+
-        (link?" and their private link stops working.":".");
-      return "Change "+was+" to "+now+"? "+(same?"The messages stay, under the new name.":
-        "With a new number too, this is a new person: "+was+"'s messages stop playing.")+
-        (link?" "+was+"'s private link stops working.":"");
+    var rows=[].map.call(f.querySelectorAll("[name=caller_name]"),function(e){
+      var typed=e.closest("fieldset").querySelector("[name=caller_number]").value;
+      var digits=typed.replace(/\D/g,"");
+      return {name:e.value.normalize("NFC").trim().replace(/ {2,}/g," "),
+        number:digits.length===10&&typed.indexOf("+")<0?"1"+digits:digits,
+        was:e.getAttribute("data-saved"),old:e.getAttribute("data-number"),
+        who:e.getAttribute("data-who"),link:e.hasAttribute("data-link")};});
+    if(rows.some(function(r){return r.number&&!r.name;}))return ""; // refused, so nothing changes
+    var people=rows.filter(function(r){return r.was;});
+    [function(r,p){return r===p&&(r.name===p.was||r.number&&r.number===p.old);},
+     function(r,p){return r.number&&r.number===p.old;},
+     function(r,p){return r.was&&!r.number&&!p.old&&r.name===p.was;},
+     function(r,p){return r===p&&!r.number&&!p.old;}
+    ].forEach(function(rule){rows.forEach(function(r){
+      var p=r.name&&!r.is&&people.find(function(p){return !p.now&&rule(r,p);});
+      if(p){r.is=p;p.now=r;}});});
+    return people.map(function(p){
+      var link=p.link?" "+p.who+"'s private link stops working.":"";
+      if(p.now)return p.now.name===p.was?"":
+        "Change "+p.who+" to "+p.now.name+"? The messages stay, under the new name."+link;
+      if(p.name&&!p.is)return "Change "+p.who+" to "+p.name+"? The number changes too, so this is "+
+        "a new person: "+p.who+"'s messages stop playing."+link;
+      return "Remove "+p.who+"? Their messages stop playing."+link;
     }).filter(Boolean).join("\n");}
   function isSettings(f){return f.getAttribute("action").indexOf("/settings")===0;}
   // Compares with what the server sent, so it also sees what a button filled in.
@@ -626,7 +637,7 @@ SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block 
 {% macro link_button(c, action, text) %}<button form="link-{{ c.id }}-{{ action }}"{{ ' class="danger"'|safe if action == 'off' }} aria-label="{{ text }} link for {{ link_names[c.id] }}">{{ text }} link</button>{% endmacro %}
 {% macro caller_row(n, id="", name="", number="", hold="", per_day="") %}{% set c = saved.get(id) %}<fieldset><legend>Caller {{ n }}</legend>
 <input type="hidden" name="caller_id" value="{{ id }}">
-<div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"{% if c %} data-saved="{{ c.name }}" data-number="{{ c.number|replace('+', '') }}"{{ ' data-link' if c.link }}{% endif %}></div>
+<div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"{% if c %} data-saved="{{ c.name }}" data-who="{{ link_names[id] }}" data-number="{{ c.number|replace('+', '') }}"{{ ' data-link' if c.link }}{% endif %}></div>
 <div><label for="pp{{ n }}">Phone number</label><input id="pp{{ n }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
 <div class="row"><div><label for="ph{{ n }}">Their messages</label><select id="ph{{ n }}" name="caller_hold"><option value=""{{ ' selected' if hold != '1' }}>Play right away</option><option value="1"{{ ' selected' if hold == '1' }}>Wait for my OK</option></select></div>
 <div><label for="pd{{ n }}">Messages per day</label><input id="pd{{ n }}" type="number" name="caller_per_day" value="{{ per_day }}" min="1" max="{{ max_per_day }}" placeholder="No limit"></div></div>
