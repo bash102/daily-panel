@@ -400,9 +400,10 @@ class Engine:
             self.store.daily.set_message_cursor(cursor)
             if heard_at is None:
                 self.store.recordings.mark_unheard(cur.data["message"])
-            self._refresh_leds()
         if self._idle():
             self._begin(exp)
+        else:
+            self._refresh_leds()
 
     def _quiet_press(self, btn: Btn, role: Role, cur: Experience | None) -> None:
         now = self.clock()

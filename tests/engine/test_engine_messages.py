@@ -928,7 +928,8 @@ def test_long_hold_leaves_the_message_it_interrupts_unheard(make_box, announced)
     box.release(RED)
     box.tick()
     box.press(RED)
-    box.finish_audio() if announced else None
+    if announced:
+        box.finish_audio()
     assert box.playing() == ["c"]
 
 
