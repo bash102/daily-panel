@@ -1822,9 +1822,9 @@ def test_private_links_need_a_phone_line_that_has_them(dash, client, page):
     set_message_page(dash, page)
     _save_line(dash, LINK_ON, POP)
     before = dash.store.settings.phone_line
-    section = _links(client.get("/settings").text)
-    assert NOT_YET in section and _link_forms(section + '<form action="/settings/password"') == {}
-    assert " link</button>" not in section and "Private link:" not in section
+    t = client.get("/settings").text
+    assert NOT_YET in _links(t) and _link_forms(t) == {}
+    assert " link</button>" not in t and "Private link:" not in t
     r = _post_link(client, "ava1")
     assert r.status_code == 303 and r.headers["location"] == "/settings#phone-line"
     assert dash.store.settings.phone_line == before
@@ -1891,8 +1891,7 @@ def test_private_links_tell_callers_with_the_same_name_apart(dash, client):
     t = client.get("/settings").text
     assert _link_rows(t) == [
         ("Grandma-La", "None", ["Create link for Grandma-La"]),
-        ("Nana", "On", ["Replace link for Nana (caller 2)",
-                              "Turn off link for Nana (caller 2)"]),
+        ("Nana", "On", ["Replace link for Nana (caller 2)", "Turn off link for Nana (caller 2)"]),
         ("Nana", "None", ["Create link for Nana (caller 3)"])]
     assert "for Nana (caller 2)?" in _link_forms(t)["nana1", "off"][1]
     assert "Private link for Nana (caller 3)</h2>" in _post_link(client, "pop1").text
