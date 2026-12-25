@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
+from .alsa import clamp01
 from .base import Output, Playback, Recording, SpeakerMuter, muted
 
 
@@ -109,7 +110,7 @@ class FakeAudioOut:
 
     def set_volume(self, handset: float, speaker: float) -> None:
         self.volume_calls.append((handset, speaker))
-        self.volumes = (min(max(float(handset), 0.0), 1.0), min(max(float(speaker), 0.0), 1.0))
+        self.volumes = (clamp01(handset), clamp01(speaker))
 
     # -- test helpers -----------------------------------------------------
     def finish_all(self) -> None:

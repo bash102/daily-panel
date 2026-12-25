@@ -660,7 +660,7 @@ def create_app(
             "location_name": loc.name if loc else "",
             "location_lat": f"{loc.lat:g}" if loc else "",
             "location_lon": f"{loc.lon:g}" if loc else "",
-            "rec_cap_s": f"{s.rec_cap_s:g}", 
+            "rec_cap_s": f"{s.rec_cap_s:g}",
             "handset_volume": f"{s.handset_volume:g}", "speaker_volume": f"{s.speaker_volume:g}",
             "spend_cap_usd": f"{s.spend_cap_usd:g}",
             "review_delay_min": f"{s.review_delay_s / 60:g}",
@@ -837,11 +837,8 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         "day_start": g("day_start"),
         "approval_required_until": g("approval_required_until") or None,
     }
-    for key, field, label in (("rec_cap_s", "rec_cap_s", "Recording cap"),
-                              ("handset_volume", "handset_volume", "Handset volume"),
-                              ("speaker_volume", "speaker_volume", "Speaker volume"),
-                              ("spend_cap_usd", "spend_cap_usd", "Spend cap")):
-        v = number(field, label)
+    for key in ("rec_cap_s", "handset_volume", "speaker_volume", "spend_cap_usd"):
+        v = number(key, SETTINGS_LABELS[key])
         if v is not None:
             raw[key] = v
     minutes = number("review_delay_min", "Review delay")
