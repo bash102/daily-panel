@@ -7,7 +7,7 @@
   (`Playback.suppressed`); M5 should play a stop-press click after `record()`
   returns.
 - Each output has a fixed hearing-safe ceiling (`CardConfig.max_fraction`);
-  `set_volume(0..1)` scales below it.
+  `set_volume(handset, speaker)` (0..1 each) scales below it.
 - Assets are pre-normalised to -16 LUFS 48 kHz 16-bit WAV with `normalize()`.
 
 Real backends: `AlsaAudioOut` / `AlsaAudioIn` (alsa-utils). Test doubles:

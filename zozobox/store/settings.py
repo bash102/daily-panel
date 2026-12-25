@@ -177,7 +177,8 @@ SPECS: dict[str, _Spec] = {
         lambda l: None if l is None else {"name": l.name, "lat": l.lat, "lon": l.lon},
     ),
     "rec_cap_s": _Spec(30.0, _range(REC_CAP_MIN_S, REC_CAP_MAX_S, "rec_cap_s"), _ident),
-    "volume": _Spec(0.7, _range(0.0, 1.0, "volume"), _ident),
+    "handset_volume": _Spec(0.7, _range(0.0, 1.0, "handset_volume"), _ident),
+    "speaker_volume": _Spec(0.7, _range(0.0, 1.0, "speaker_volume"), _ident),
     "spend_cap_usd": _Spec(30.0, _range(0.0, 10_000.0, "spend_cap_usd"), _ident),
     "review_delay_s": _Spec(3600, _parse_int_range(0, 7 * 86400, "review_delay_s"), _ident),
     "approval_required_until": _Spec(
@@ -255,8 +256,11 @@ class Settings:
     rec_cap_s: float = property(  # type: ignore[assignment]
         lambda self: self.get("rec_cap_s"), lambda self, v: self.set("rec_cap_s", v)
     )
-    volume: float = property(  # type: ignore[assignment]
-        lambda self: self.get("volume"), lambda self, v: self.set("volume", v)
+    handset_volume: float = property(  # type: ignore[assignment]
+        lambda self: self.get("handset_volume"), lambda self, v: self.set("handset_volume", v)
+    )
+    speaker_volume: float = property(  # type: ignore[assignment]
+        lambda self: self.get("speaker_volume"), lambda self, v: self.set("speaker_volume", v)
     )
     spend_cap_usd: float = property(  # type: ignore[assignment]
         lambda self: self.get("spend_cap_usd"), lambda self, v: self.set("spend_cap_usd", v)

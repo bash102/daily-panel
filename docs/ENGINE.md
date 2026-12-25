@@ -59,7 +59,7 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 | Press of the same button | Print: ignored entirely (no click, no skip; logged `action=ignored`). Grandma: during her message or "say hi", skip to the beep; during recording, stop and save, and the experience ends. Soundboard: stop the clip and play another. Story: next chunk (skipping the last chunk finishes the story). |
 | ParentChord | Cancel the experience (saving a reply being recorded), `audio_out.stop_all()`, log `parent_chord`, call `on_parent_chord`. |
 | Quiet hours | LEDs off. No click. Every press is logged as `quiet_press`. The `sleepy` phrase plays at most once per `sleepy_interval_s` (it replaces a running experience). A grandma recording is stopped and saved on any press. Otherwise a running experience that started before quiet hours finishes, and its LED keeps pulsing. `PrintStep` refuses to print in quiet hours. |
-| Volume | `store.settings.volume` is applied at construction and re-checked every `state_poll_s`. |
+| Volume | `store.settings.handset_volume` and `speaker_volume` are applied at construction and re-checked every `state_poll_s`. |
 | Day rollover / quiet start-end | Checked every `state_poll_s`. LEDs are recomputed. Rotation and printed state reset by themselves (DailyState is per box day). |
 
 **Print rotation** (`daily.print_item`): letter → weather → mood → coloring.

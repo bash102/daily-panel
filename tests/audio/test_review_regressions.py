@@ -259,7 +259,7 @@ def test_set_volume_during_mute_restore_wins(wav):
     def hook(argv):
         # While the mute-exit restore is mid-run, the dashboard sets 0.2.
         if not threads and argv[4] == "Spk" and argv[-1] != "0%":
-            t = threading.Thread(target=out.set_volume, args=(0.2,))
+            t = threading.Thread(target=out.set_volume, args=(0.6, 0.2))
             threads.append(t)
             t.start()
             t.join(0.2)
@@ -267,7 +267,7 @@ def test_set_volume_during_mute_restore_wins(wav):
     with out.speaker_muted():
         run.hook = hook
     threads[0].join(2)
-    assert out.volume == 0.2
+    assert out.volumes == (0.6, 0.2)
     assert run.for_card("Spk")[-1][-1] == f"{volume_percent(0.2, 0.8)}%"
 
 

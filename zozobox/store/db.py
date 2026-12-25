@@ -122,6 +122,15 @@ MIGRATIONS: list[list[str]] = [
         )""",
         "CREATE INDEX recordings_slot ON recordings(slot, created_at)",
     ],
+    # v1 -> v2: `volume` split into one level per output, both starting at the
+    # old level. The old row stays: a process still running the previous code
+    # during a deploy would otherwise jump to the default volume.
+    [
+        """INSERT INTO settings (key, value, updated_at)
+            SELECT 'handset_volume', value, updated_at FROM settings WHERE key = 'volume'""",
+        """INSERT INTO settings (key, value, updated_at)
+            SELECT 'speaker_volume', value, updated_at FROM settings WHERE key = 'volume'""",
+    ],
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

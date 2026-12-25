@@ -22,8 +22,8 @@ def test_fake_out_records_and_controls_playbacks(tmp_path):
     assert a.done and not b.done
     out.stop_all()
     assert b.done and out.stop_all_calls == 1
-    out.set_volume(3)
-    assert out.volume == 1.0 and out.volume_calls == [3]
+    out.set_volume(3, 0.4)
+    assert out.volumes == (1.0, 0.4) and out.volume_calls == [(3, 0.4)]
 
 
 def test_fake_out_auto_finish_and_finish_all(tmp_path):

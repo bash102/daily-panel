@@ -60,7 +60,7 @@ Remaining:
 - [ ] Sync test: 10 minutes offline, then the outbox drains (BRINGUP 10).
 
 **Content and dashboard**
-- [ ] Approve the re-recorded phrases, soundboard and evergreen items; set the dashboard volume to 1.
+- [ ] Approve the re-recorded phrases, soundboard and evergreen items; set both dashboard volumes to 1.
 - [ ] Listen to an evergreen story; decide whether stories need a calmer style than the cheers.
 - [ ] After the first nightly run: check the output, its spend and `MemoryPeak` (450M cap, at least 25% headroom; DEPLOY.md "Memory").
 
@@ -86,7 +86,7 @@ class Playback:                             # handle for one sound
 class AudioOut(Protocol):
     def play(self, path: Path, output: Output = Output.BOTH) -> Playback  # non-blocking
     def stop_all(self) -> None
-    def set_volume(self, level: float) -> None   # 0..1, always under the fixed ceiling
+    def set_volume(self, handset: float, speaker: float) -> None   # 0..1 each, always under the fixed ceiling
 @dataclass class Recording: path: Path; duration_s: float; silent: bool
 class AudioIn(Protocol):
     def record(self, path: Path, max_s: float, stop: threading.Event) -> Recording  # blocking
@@ -110,7 +110,7 @@ class Printer(Protocol): def print_image(self, img: Image) -> None   # raises Pr
 ### M4 `zozobox/store/`
 ```python
 class Store:  # SQLite at <data_dir>/zozobox.db; media under <data_dir>/media/
-    settings: Settings        # quiet_hours, location, rec_cap_s (<=300), volume, spend_cap_usd, review_delay_s, ...
+    settings: Settings        # quiet_hours, location, rec_cap_s (<=300), handset_volume, speaker_volume, spend_cap_usd, review_delay_s, ...
     content: ContentRepo      # items by kind (story/letter/weather/coloring/phrase), served/approved/safety state
     daily: DailyState         # printed-today per item, rotation index, heard flags; resets at morning time
     events: EventLog          # every press, play, print (with a PNG copy), recording, mood

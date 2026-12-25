@@ -91,7 +91,7 @@ Each item is a multi-step audio sequence that ends in a print.
 - Speech plays on both the handset earpiece and the box speaker. Chimes play on the box speaker only.
 - The box speaker mutes while the mic is recording, to avoid echo and feedback.
 - All audio is loudness-normalized to -16 LUFS.
-- Each output has a fixed hardware/ALSA volume ceiling that is hearing-safe (about 75–80 dBA at the earpiece). The dashboard volume adjusts only below the ceiling.
+- Each output has a fixed hardware/ALSA volume ceiling that is hearing-safe (about 75–80 dBA at the earpiece). The dashboard has one volume per output (handset, speaker); each adjusts only below its ceiling.
 
 ## 6. Quiet hours
 - Set on the dashboard.
@@ -173,7 +173,7 @@ Total about $10–15/month, under the $30 cap.
   - Quiet hours.
   - Weather location.
   - Recording cap (max 5 min).
-  - Volume (below the ceiling).
+  - Handset volume and speaker volume (each below its ceiling).
   - Spend cap.
 - Shows disk use, sync status and safety-check flags.
 

@@ -19,10 +19,10 @@ def test_creates_db_and_media_dir(tmp_path, clock):
 
 def test_reopen_keeps_data_and_does_not_remigrate(tmp_path, clock):
     with Store(tmp_path, clock=clock) as s:
-        s.settings.volume = 0.25
+        s.settings.speaker_volume = 0.25
         s.events.append("press", {"button": "red"})
     with Store(tmp_path, clock=clock) as s:
-        assert s.settings.volume == 0.25
+        assert s.settings.speaker_volume == 0.25
         assert s.events.count("press") == 1
         assert s.db.version == SCHEMA_VERSION
 
@@ -96,3 +96,17 @@ def test_float_clock_is_accepted(tmp_path):
     with Store(tmp_path, clock=lambda: 1_700_000_000.0) as s:
         assert s.now().year == 2023
         assert s.now().tzinfo is not None
+
+
+def test_v2_copies_the_old_volume_to_both_outputs(tmp_path):
+    from zozobox.store.db import MIGRATIONS
+
+    path = tmp_path / "m.db"
+    db = Database(path, migrations=MIGRATIONS[:1])
+    with db.tx() as c:
+        c.execute("INSERT INTO settings VALUES ('volume', '0.35', 'x')")
+    db.close()
+    db = Database(path)
+    rows = {r["key"]: r["value"] for r in db.query("SELECT key, value FROM settings")}
+    db.close()
+    assert rows == {"volume": "0.35", "handset_volume": "0.35", "speaker_volume": "0.35"}

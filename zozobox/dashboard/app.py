@@ -660,7 +660,8 @@ def create_app(
             "location_name": loc.name if loc else "",
             "location_lat": f"{loc.lat:g}" if loc else "",
             "location_lon": f"{loc.lon:g}" if loc else "",
-            "rec_cap_s": f"{s.rec_cap_s:g}", "volume": f"{s.volume:g}",
+            "rec_cap_s": f"{s.rec_cap_s:g}", 
+            "handset_volume": f"{s.handset_volume:g}", "speaker_volume": f"{s.speaker_volume:g}",
             "spend_cap_usd": f"{s.spend_cap_usd:g}",
             "review_delay_min": f"{s.review_delay_s / 60:g}",
             "approval_required_until": until.isoformat() if until else "",
@@ -801,7 +802,8 @@ def reprint_event(store: Store, printer: Any, event_id: int, *, force: bool = Fa
 
 SETTINGS_LABELS = {
     "quiet_hours": "Quiet hours", "timezone": "Time zone", "day_start": "Day start",
-    "location": "Weather location", "rec_cap_s": "Recording cap", "volume": "Volume",
+    "location": "Weather location", "rec_cap_s": "Recording cap",
+    "handset_volume": "Handset volume", "speaker_volume": "Speaker volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
     "approval_required_until": "Approval required until",
 }
@@ -836,7 +838,8 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         "approval_required_until": g("approval_required_until") or None,
     }
     for key, field, label in (("rec_cap_s", "rec_cap_s", "Recording cap"),
-                              ("volume", "volume", "Volume"),
+                              ("handset_volume", "handset_volume", "Handset volume"),
+                              ("speaker_volume", "speaker_volume", "Speaker volume"),
                               ("spend_cap_usd", "spend_cap_usd", "Spend cap")):
         v = number(field, label)
         if v is not None:

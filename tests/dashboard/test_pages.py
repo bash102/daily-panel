@@ -347,7 +347,7 @@ def test_reprint_missing_and_non_print(dash, client, items):
 def _form(**over):
     f = {"quiet_start": "19:30", "quiet_end": "07:00", "timezone": "America/Chicago",
          "day_start": "06:30", "location_name": "Home", "location_lat": "41.88",
-         "location_lon": "-87.63", "rec_cap_s": "45", "volume": "0.5", "spend_cap_usd": "25",
+         "location_lon": "-87.63", "rec_cap_s": "45", "handset_volume": "0.5", "speaker_volume": "0.8", "spend_cap_usd": "25",
          "review_delay_min": "90", "approval_required_until": "2026-04-01"}
     f.update(over)
     return f
@@ -365,7 +365,7 @@ def test_settings_save(dash, client):
     assert s.quiet_hours.start.strftime("%H:%M") == "19:30"
     assert s.timezone == "America/Chicago"
     assert s.location.name == "Home" and s.location.lat == pytest.approx(41.88)
-    assert s.rec_cap_s == 45 and s.volume == 0.5 and s.spend_cap_usd == 25
+    assert s.rec_cap_s == 45 and s.handset_volume == 0.5 and s.speaker_volume == 0.8 and s.spend_cap_usd == 25
     assert s.review_delay_s == 5400
     assert s.approval_required_until.isoformat() == "2026-04-01"
     ev = dash.store.events.query("settings_changed")[-1]
@@ -385,8 +385,8 @@ def test_settings_clear_location_and_approval(dash, client):
     ({"rec_cap_s": "301"}, "Recording cap"),
     ({"rec_cap_s": "0"}, "Recording cap"),
     ({"rec_cap_s": "abc"}, "Recording cap"),
-    ({"volume": "1.5"}, "Volume"),
-    ({"volume": "nan"}, "Volume"),
+    ({"handset_volume": "1.5"}, "Handset volume"),
+    ({"speaker_volume": "nan"}, "Speaker volume"),
     ({"spend_cap_usd": "-1"}, "Spend cap"),
     ({"timezone": "Mars/Olympus"}, "Time zone"),
     ({"quiet_start": "25:00"}, "Quiet hours"),

@@ -152,12 +152,12 @@ def test_volume_percent_never_exceeds_ceiling(level, ceiling, pct):
 def test_set_volume_applies_ceiling_per_card():
     out, _, run = make()
     run.cmds.clear()
-    out.set_volume(0.5)
+    out.set_volume(handset=0.5, speaker=0.25)
     assert run.cmds == [
         ["amixer", "-q", "-M", "-c", "Phone", "sset", "PCM", "25%"],
-        ["amixer", "-q", "-M", "-c", "Spk", "sset", "Speaker", "40%"],
+        ["amixer", "-q", "-M", "-c", "Spk", "sset", "Speaker", "20%"],
     ]
-    out.set_volume(5)
+    out.set_volume(5, 5)
     assert run.cmds[-1][-1] == "80%" and run.cmds[-2][-1] == "50%"
 
 
@@ -176,8 +176,8 @@ def test_card_without_mixer_is_skipped():
 
 def test_amixer_failure_is_logged_not_raised(caplog):
     out = AlsaAudioOut(CFG, spawn=Spawner(), run=Runner(fail=True))
-    out.set_volume(0.3)
-    assert out.volume == 0.3
+    out.set_volume(0.3, 0.6)
+    assert out.volumes == (0.3, 0.6)
     assert "command failed" in caplog.text
 
 
@@ -196,7 +196,7 @@ def test_speaker_muted_stops_speaker_and_blocks_new(wav):
         assert sp.devices()[n:] == ["plughw:CARD=Phone,DEV=0"]
         silent = out.play(wav, Output.SPEAKER)
         assert silent.done and not silent.failed
-        out.set_volume(1.0)  # dashboard change while muted keeps speaker at 0
+        out.set_volume(0.5, 1.0)  # dashboard change while muted keeps speaker at 0
         assert run.cmds[-1][-1] == "0%"
         with out.speaker_muted():  # nested
             pass

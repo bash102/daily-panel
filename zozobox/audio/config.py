@@ -6,8 +6,8 @@ than a card index keeps working when USB enumeration order changes.
 
 `max_fraction` is the hearing-safe ceiling for each output, as a fraction of
 the mixer's (mapped, perceptual) range. Calibrate it once on the real box with
-a sound level meter (target ~75-80 dBA at the earpiece). The dashboard volume
-(0..1) only ever scales below it.
+a sound level meter (target ~75-80 dBA at the earpiece). The dashboard volumes
+(0..1, one per output) only ever scale below it.
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ class AudioConfig:
         default_factory=lambda: CardConfig(card="Headphones", mixer_control="PCM", max_fraction=0.7)
     )
     mic: MicConfig = field(default_factory=MicConfig)
-    default_volume: float = 0.7  # dashboard volume until the store says otherwise
+    default_volume: float = 0.7  # both dashboard volumes until the store says otherwise
     aplay: str = "aplay"
     arecord: str = "arecord"
     amixer: str = "amixer"

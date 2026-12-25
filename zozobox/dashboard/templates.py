@@ -371,7 +371,8 @@ SETTINGS = r"""{% extends "base.html" %}{% block body %}
 <div><label for="lon">Longitude</label><input id="lon" name="location_lon" value="{{ f.location_lon }}" inputmode="decimal"></div></div>
 <h2>Box</h2>
 <label for="rc">Recording cap (seconds, 1–300)</label><input id="rc" type="number" name="rec_cap_s" min="1" max="300" step="1" value="{{ f.rec_cap_s }}" required>
-<label for="vol">Volume (0–1, always under the hearing-safe ceiling)</label><input id="vol" type="number" name="volume" min="0" max="1" step="0.05" value="{{ f.volume }}" required>
+<label for="hv">Handset volume (0–1, always under the hearing-safe ceiling)</label><input id="hv" type="number" name="handset_volume" min="0" max="1" step="0.05" value="{{ f.handset_volume }}" required>
+<label for="sv">Speaker volume (0–1, always under its ceiling; the amp knob is separate)</label><input id="sv" type="number" name="speaker_volume" min="0" max="1" step="0.05" value="{{ f.speaker_volume }}" required>
 <h2>Cloud</h2>
 <label for="sc">Monthly spend cap (USD)</label><input id="sc" type="number" name="spend_cap_usd" min="0" step="0.5" value="{{ f.spend_cap_usd }}" required>
 <label for="rd">Review delay for Zozo's messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>

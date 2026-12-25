@@ -148,12 +148,13 @@ class AlsaAudioOut:
         self._lock = threading.RLock()
         self._active: list[tuple[Playback, list[_Child]]] = []
         self._mute_depth = 0
-        self._volume = clamp01(self.cfg.default_volume)
+        default = clamp01(self.cfg.default_volume)
+        self._volumes = {HANDSET: default, SPEAKER: default}
         # Whether the ceiling is known to be applied on each card. Without
         # apply_volume we trust the caller and only re-apply after a failure.
         self._vol_ok = {HANDSET: not apply_volume, SPEAKER: not apply_volume}
         if apply_volume:
-            self.set_volume(self._volume)
+            self._apply((HANDSET, SPEAKER))
 
     def _card(self, role: str) -> CardConfig:
         return self.cfg.handset if role == HANDSET else self.cfg.speaker
@@ -241,19 +242,10 @@ class AlsaAudioOut:
             return [pb for pb, _ in self._active]
 
     # -- volume -----------------------------------------------------------
-    def _percent(self, role: str, level: float) -> int:
+    def _percent(self, role: str) -> int:
         if role == SPEAKER and self._mute_depth:
             return 0
-        return volume_percent(level, self._card(role).max_fraction)
-
-    def volume_commands(self, level: float) -> list[list[str]]:
-        cmds = []
-        for role in (HANDSET, SPEAKER):
-            card = self._card(role)
-            if card.mixer_control is None:
-                continue
-            cmds.append(amixer_cmd(card.card, card.mixer_control, self._percent(role, level), self.cfg.amixer))
-        return cmds
+        return volume_percent(self._volumes[role], self._card(role).max_fraction)
 
     def _apply(self, roles: Sequence[str]) -> None:
         with self._lock:
@@ -262,17 +254,19 @@ class AlsaAudioOut:
                 if card.mixer_control is None:
                     self._vol_ok[role] = True  # cap must come from asound.conf
                     continue
-                argv = amixer_cmd(card.card, card.mixer_control, self._percent(role, self._volume), self.cfg.amixer)
+                argv = amixer_cmd(card.card, card.mixer_control, self._percent(role), self.cfg.amixer)
                 self._vol_ok[role] = self._try_run(argv)
 
-    def set_volume(self, level: float) -> None:
+    def set_volume(self, handset: float, speaker: float) -> None:
         with self._lock:
-            self._volume = clamp01(level)
+            self._volumes = {HANDSET: clamp01(handset), SPEAKER: clamp01(speaker)}
             self._apply((HANDSET, SPEAKER))
 
     @property
-    def volume(self) -> float:
-        return self._volume
+    def volumes(self) -> tuple[float, float]:
+        """(handset, speaker), 0..1 each."""
+        with self._lock:
+            return self._volumes[HANDSET], self._volumes[SPEAKER]
 
     @property
     def ceiling_ok(self) -> dict[str, bool]:
