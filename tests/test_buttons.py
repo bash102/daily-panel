@@ -1,6 +1,6 @@
 import threading
 
-from zozobox.buttons import (ButtonArbiter, ButtonInput, FakeButtonBackend, Hold, ParentChord, Press,
+from zozobox.buttons import (ButtonArbiter, ButtonInput, FakeButtonBackend, Hold, LongHold, ParentChord, Press,
                              Release)
 from zozobox.config import Btn, ButtonConfig
 
@@ -116,8 +116,26 @@ def test_hold_is_sent_once_while_still_down():
     ev = a.edge(R, True, 10.0) + a.tick(10.99)
     assert ev == [Press(R, 10.0)]
     assert a.tick(11.0) == [Hold(R, 11.0)]
-    assert a.tick(11.01) == [] and a.tick(14.0) == []
+    assert a.tick(11.01) == [] and a.tick(12.99) == []
+    assert a.tick(13.0) == [LongHold(R, 13.0)] and a.tick(14.0) == []
     assert a.edge(R, False, 14.5) == [Release(R, 14.5)]
+
+
+def test_each_press_can_become_a_long_hold():
+    a, _ = arb()
+    a.edge(R, True, 10.0)
+    assert a.tick(13.5) == [Hold(R, 13.5), LongHold(R, 13.5)]
+    a.edge(R, False, 14.0)
+    a.edge(R, True, 20.0)
+    a.tick(21.0)
+    assert a.tick(23.0) == [LongHold(R, 23.0)]
+
+
+def test_a_long_hold_never_comes_before_the_hold():
+    a = ButtonArbiter(ButtonConfig(hold_s=2.0, long_hold_s=1.0), Pins())
+    a.edge(R, True, 10.0)
+    assert a.tick(11.5) == []
+    assert a.tick(12.0) == [Hold(R, 12.0), LongHold(R, 12.0)]
 
 
 def test_hold_time_is_configurable():
@@ -159,9 +177,9 @@ def test_chord_drops_hold_and_release_of_its_buttons():
 def test_chord_given_up_early_still_drops_them():
     a, _ = arb()
     ev = a.edge(R, True, 10.0) + a.edge(Y, True, 10.2) + a.edge(Y, False, 10.6)
-    assert ev + a.tick(12.0) + a.edge(R, False, 12.1) == [Press(R, 10.0)]
+    assert ev + a.tick(13.5) + a.edge(R, False, 13.6) == [Press(R, 10.0)]
     # the next press is a normal one again
-    assert a.edge(R, True, 13.0) + a.edge(R, False, 13.2) == [Press(R, 13.0), Release(R, 13.2)]
+    assert a.edge(R, True, 14.0) + a.edge(R, False, 14.2) == [Press(R, 14.0), Release(R, 14.2)]
 
 
 def test_a_release_cannot_overtake_the_hold():

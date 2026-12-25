@@ -307,12 +307,19 @@ Grandma-La's message is now the newest and Test phone's the next one, whoever el
 - [ ] Look at phone B: it got no text.
 - [ ] Call 6, phone A, and press 1: she hears the message.
 
+**Red held for 3 seconds**
+
+- [ ] Hold red until the box says the invite, then let go. It beeps and records. Press red to stop.
+- [ ] Record again, and stop it by holding red for 5 seconds: it stops, and no other recording starts.
+- [ ] With a new message waiting, hold red: the message stops and the invite plays. Afterwards red still pulses for the new message.
+
 **Nothing is recorded by surprise**
 
 The second half restarts only this box. Don't pull the plug: other apps run on this Pi (step 13).
 
 - [ ] Set quiet hours to start 2 minutes from now, and wait: the lights go off.
 - [ ] Press **Record a message for Grandma-La**: the box stays silent.
+- [ ] Hold red for 5 seconds: no invite plays and nothing is recorded.
 - [ ] Reload **Recordings**: it says that the request was dropped because of quiet hours.
 - [ ] Set the real quiet hours back: the lights come on again.
 - [ ] Start a story, and press **Record a message for Grandma-La** while it plays: the page says that it is waiting.

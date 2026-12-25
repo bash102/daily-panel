@@ -324,6 +324,9 @@ class RecordingSlots:
             rec_id, "heard_at=COALESCE(heard_at, ?)", (ts_str(at or self._clock()),)
         )
 
+    def mark_unheard(self, rec_id: str) -> Recording:
+        return self._update(rec_id, "heard_at=NULL", ())
+
     def mark_published(self, rec_id: str, at: datetime | None = None) -> Recording:
         return self._update(
             rec_id, "published_at=COALESCE(published_at, ?)", (ts_str(at or self._clock()),)

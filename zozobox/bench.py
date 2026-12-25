@@ -24,7 +24,7 @@ import time
 
 from pathlib import Path
 
-from .buttons import ButtonInput, FakeButtonBackend, Hold, ParentChord, Press, Release
+from .buttons import ButtonInput, FakeButtonBackend, Hold, LongHold, ParentChord, Press, Release
 from .config import BoxConfig
 from .leds import FakeLedBackend, LedController, LedState
 
@@ -62,7 +62,7 @@ def run_interactive(buttons: ButtonInput, leds: LedController, cfg: BoxConfig) -
             print(f"press {ev.button.value} -> {cfg.roles[ev.button].value}")
             leds.set(ev.button, LedState.PULSE_FAST)
             revert[ev.button] = now + 1.0
-        elif isinstance(ev, (Hold, Release)):
+        elif isinstance(ev, (Hold, LongHold, Release)):
             print(f"{type(ev).__name__.lower()} {ev.button.value}")
         elif isinstance(ev, ParentChord):
             print("PARENT CHORD")

@@ -2372,6 +2372,7 @@ def test_record_button_adds_one_request(dash, client):
     _save_line(dash, AVA, BEN, reply="ben1")
     t = _recordings(client)
     assert BUTTON in t and "Record a message for Ben" in t and "10:00" not in t
+    assert "can also start one by holding the red button for about 3 seconds." in t
     assert BUTTON not in client.get("/").text
     r = client.post(REQUEST, page="/recordings")
     assert r.status_code == 303 and r.headers["location"] == "/recordings"

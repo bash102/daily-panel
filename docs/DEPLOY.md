@@ -280,7 +280,7 @@ Settings asks before it saves a new name, a removal or a new listener. The quest
 
 **New names are voiced** ("A message from <name>!") usually within a day. If spoken phrases wait for your approval, they then wait in **Approvals**. Until then the message plays without the announcement. To voice them now, run `zbox zozobox.content bootstrap` (see "Run content by hand").
 
-**Record a message** on the **Recordings** page makes the box invite the child to talk. This is the only way the box records for the phone line. It waits up to 5 minutes while the box is busy. The request is dropped in quiet hours, when nobody is chosen, after a restart or power cut, and when the parent buttons are held; the page says what happened, and you can ask again.
+**Record a message** on the **Recordings** page makes the box invite the child to talk. The child can also start it by holding red for 3 seconds. Nothing else records for the phone line. A request from the page waits up to 5 minutes while the box is busy. It is dropped in quiet hours, when nobody is chosen, after a restart or power cut, and when the parent buttons are held; the page says what happened, and you can ask again.
 
 **PIN.** Callers are not asked for one. To ask listed callers for `CALLER_PIN` as well, uncomment `REQUIRE_PIN = "true"` in `cloud/worker/wrangler.toml` and run `npm run deploy` in `cloud/worker`. A private link never asks for it. The PIN code stays until the owner signs off the testing cycle ([BRINGUP.md](BRINGUP.md), step 9).
 
@@ -549,7 +549,7 @@ This applies once, to a box and worker from before the caller list. **Merging de
 |---|---|---|
 | Migrations applied, old worker (after step 3) | As before: anyone with the PIN | As before (stopped for the changeover) |
 | New worker, old box (after step 4) | Only the number in `REPLY_CONTACT_NUMBER`, without a PIN. **Everyone else who used the PIN is turned away** | Messages wait in the cloud while the box is stopped. If you start the old box, it plays them as before |
-| New worker, new box, no saved list (after step 6) | The same | Red only plays messages. The child's message is recorded only when a parent asks. Names are not spoken until their clips are approved |
+| New worker, new box, no saved list (after step 6) | The same | Red plays messages, and records one when held for 3 seconds. Names are not spoken until their clips are approved |
 | List saved (after step 8) | Everyone on the list | Everything, names once their clips are approved |
 
 **Rolling the worker back.** The old worker runs on the migrated tables, so nothing in D1 is undone. On the computer, at the top of the repo, check out the last commit of `main` before this change and deploy it:
@@ -574,7 +574,7 @@ It asks for the PIN again, lets in anyone who has it, ignores the caller list an
      cp -a "$backup" ~/.local/share/zozobox && echo restored
    ```
    If it does not print `restored`, stop: do not start the box or revert the merge yet. Check the folder name and the free space (`df -h ~`).
-3. Remove `hold_s` from `~/.config/zozobox/box.toml` if you added it: the old program doesn't know it.
+3. Remove `hold_s` and `long_hold_s` from `~/.config/zozobox/box.toml` if you added them: the old program doesn't know them.
 4. Revert the merge on `main`. Do this after the restore: the revert deploys and starts the box.
 5. On the Pi, run the three `git` commands of step 6. The last line must now be the revert. Then run `sudo systemctl start app-zozobox`.
 

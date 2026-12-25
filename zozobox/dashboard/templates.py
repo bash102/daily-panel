@@ -523,6 +523,7 @@ RECORDINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% bloc
 {% else %}<p class="warn">The box couldn't start the recording you asked for at {{ at }}. It may have been busy or restarted, or the parent buttons were held. You can ask again.</p>{% endif %}{% endif %}
 {% if reply is none %}<p>Nobody is chosen to hear {{ child_name }}'s messages. <a href="/settings">Choose someone in Settings</a></p>
 {% elif not waiting %}<form method="post" action="/recordings/request">""" + CSRF + r"""<button class="primary">Record a message{% if reply %} for {{ reply }}{% endif %}</button></form>
+{% if reply %}<p class="hint">{{ Child_name }} can also start one by holding the red button for about 3 seconds.</p>{% endif %}
 {% if quiet %}<p class="small muted">It's quiet hours, so the box won't record now.</p>{% endif %}{% endif %}
 </div>
 <h2>Messages for {{ child_name }}</h2>

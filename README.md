@@ -3,7 +3,7 @@
 The button box is a wall-mounted toddler box running on a Raspberry Pi 3. It has four big illuminated arcade buttons, a retro phone handset, a speaker and a label printer:
 
 - **Print** prints something new each press: the letter of the day, the weather, a mood card ("How are you feeling?") or a coloring page.
-- **Messages** works like voicemail. Family and friends on a list the parents keep call a Twilio number and leave a message, or leave one from a private web page without calling, and each press plays one. When a parent asks for it on the dashboard, the box records a message from the child for one of them.
+- **Messages** works like voicemail. Family and friends on a list the parents keep call a Twilio number and leave a message, or leave one from a private web page without calling, and each press plays one. When the child holds the red button for 3 seconds, or a parent asks for it on the dashboard, the box records a message from the child for one of them.
 - **Story** plays a short story, generated each night, with the child as the hero. The child's name is a setting on the dashboard; until one is saved, the dashboard says "your child" and callers hear "the child".
 - **Soundboard** plays silly sounds.
 
