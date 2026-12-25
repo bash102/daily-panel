@@ -1695,13 +1695,14 @@ def test_phone_line_asks_about_what_the_save_does(dash, client, rows, asks):
       process.stdout.write(callerChanges({querySelectorAll:()=>rows}));""", json.dumps(data)],
                          capture_output=True, text=True, check=True, timeout=30).stdout
     assert out.splitlines() == asks
-    if _post_phone(client, _phone(*rows)).status_code == 303:
-        after = {c.id: c for c in dash.store.settings.phone_line.callers}
-        for c in (ava, NANA, LA):
-            now, asked = after.get(c.id), [a for a in asks if a.split(" ", 1)[1].startswith(c.name)]
-            assert bool(asked) == (now is None or now.name != c.name)
-            assert ("messages stop playing" in "".join(asked)) == (now is None)
-            assert ("private link stops" in "".join(asked)) == bool(c.link and not (now and now.link))
+    refused = any(number and not name for _, name, number in rows)
+    assert _post_phone(client, _phone(*rows)).status_code == (400 if refused else 303)
+    after = {c.id: c for c in dash.store.settings.phone_line.callers}
+    for c in (ava, NANA, LA):
+        now, asked = after.get(c.id), [a for a in asks if a.split(" ", 1)[1].startswith(c.name)]
+        assert bool(asked) == (now is None or now.name != c.name)
+        assert ("messages stop playing" in "".join(asked)) == (now is None)
+        assert ("private link stops" in "".join(asked)) == bool(c.link and not (now and now.link))
 
 
 def test_phone_line_same_new_row_sent_twice(dash, client):
