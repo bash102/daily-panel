@@ -401,7 +401,7 @@ Step 5 must pass before use. Recheck the measurements after any audio change. Re
 - [ ] **dBA check, both outputs** (step 5), with a meter. The handset (`max_fraction 0.84`) and the speaker (taped amp knob) were set by ear; at most 80 dBA is still required.
 - [ ] **Speaker noise.** If hiss is noticeable in a quiet room at night, fit a USB DAC (cleaner and louder than the Pi jack, so the amp knob can come down); for hum, a 3.5 mm ground-loop isolator. Then redo the speaker settings in "Volume math".
 - [ ] **Chimes.** The click is only "audible" at -3.2 dBFS peak. Try a brighter click (about 3 kHz), a two-tone tick, or a slightly longer one, and watch whether the child notices their presses. Check the beep is friendly, not startling.
-- [ ] **Speaker vs. handset balance.** The dashboard has a volume for each output (both start at `default_volume 1.0`). If one is too loud next to the other, lower its volume there; change `max_fraction` only to move a ceiling.
+- [ ] **Speaker vs. handset balance.** The dashboard has a volume for each output. If one is too loud next to the other, lower its volume there; change `max_fraction` only to move a ceiling.
 - [ ] **Speech loudness.** Every asset is -16 LUFS. Check that stories, letters, callers' messages and the soundboard feel equally loud on both outputs, and that no clip is harsh at the top of the jack's range.
 - [ ] **Mic.** Re-check the threshold with the child's real voice at their usual distance (step 6). Keep `Auto Gain Control` off unless quiet takes keep getting lost.
 - [ ] **Handset pick-up button.** It produced no events in the bring-up test. Decide whether a hook switch (SPEC) is worth adding.

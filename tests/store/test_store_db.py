@@ -137,3 +137,5 @@ def test_migration_copies_the_volume_to_both_outputs(tmp_path, clock):
     db.close()
     with Store(tmp_path, clock=clock) as s:
         assert (s.settings.handset_volume, s.settings.speaker_volume) == (0.35, 0.35)
+        old = s.db.query_one("SELECT value FROM settings WHERE key='volume'")
+        assert old["value"] == "0.35"  # still read by the previous code
