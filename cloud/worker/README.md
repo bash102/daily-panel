@@ -3,7 +3,8 @@
 Cloudflare Worker for the button box (SPEC 7.0, 7.2, 7.3; PLAN M8):
 
 - **The caller line**: a Twilio voice webhook. Only callers on the parents' list get in; anyone else hears one sentence and the call ends. Listed callers record a message for the child (up to 120 s). The reply contact first gets a menu: press 1 to hear the child's latest published message, or press 2 to record.
-- **Review timer**: The child's replies publish `review_delay_s` (default 1 hour) after recording. The review clock pauses during quiet hours. A message a parent approved on the box has no delay. A cron every 5 minutes publishes due messages and texts the reply contact once for each one.
+- **The message page**: a listed caller with a private link records a message in their phone's browser, without calling. The reply contact also hears the child's latest published message there.
+- **Review timer**: The child's replies publish `review_delay_s` (default 1 hour) after recording. The review clock pauses during quiet hours. A message a parent approved on the box has no delay. A cron every 5 minutes publishes due messages and texts the reply contact, if they have a number, once for each one.
 - **Archive**: R2 bucket `ARCHIVE` is the primary copy. Callers' recordings are copied from Twilio into R2, then deleted from Twilio.
 - **Speech-to-text**: turns the child's mood answers into words with Whisper on Workers AI. The clips and the words are not stored or logged.
 - **Pi sync API**: the box uploads its outbox and downloads the callers' messages. The protocol is in [docs/SYNC.md](../../docs/SYNC.md).
@@ -15,7 +16,9 @@ State lives in D1 (`DB`). The schema is in `migrations/`.
 | File | What it does |
 |---|---|
 | `src/index.ts` | Worker entry (`fetch`, `scheduled`). Maps the bindings to `Deps`. |
-| `src/app.ts` | Router. Checks the Twilio signature on `/twilio/*` and serves `/media/<token>` and `/api/*`. |
+| `src/app.ts` | Router. Checks the Twilio signature on `/twilio/*` and serves `/media/<token>`, `/api/*` and `/family/*`. |
+| `src/family.ts` | The message page's routes (`/family/*`), their limits and the upload's WAV check. |
+| `public/messages/` | The message page, served as static assets at `/messages/`. `public/_headers` sets its security headers. |
 | `src/ivr.ts` | TwiML for the call flow, plus recording ingest (Twilio to R2 and D1, then deleting Twilio's copy). |
 | `src/phoneLine.ts` | Who may call and who the reply contact is: the saved list, or `REPLY_CONTACT_NUMBER` without one. |
 | `src/pin.ts` | PIN check, per-caller lockout and the line-wide brute-force limit. Used only with `REQUIRE_PIN` on. |
@@ -59,7 +62,7 @@ Needs Node 22 or later. The tests use `node:sqlite`, which may print an Experime
    - `CALLER_PIN` is exactly 4 digits. It is only asked for with `REQUIRE_PIN` on.
    - These two were called `GRANDMA_NUMBER` and `GRANDMA_PIN`. The old names still work while the new ones are unset.
    - `BOX_TOKEN` and `MEDIA_SIGNING_KEY` are long random strings, for example from `openssl rand -base64 32`. They must be different from each other. Put the same `BOX_TOKEN` on the Pi as `ZOZOBOX_BOX_TOKEN`.
-7. Deploy: `npx wrangler deploy`. The cron trigger (`*/5 * * * *`) is deployed with the worker.
+7. Deploy: `npx wrangler deploy`. The cron trigger (`*/5 * * * *`) and the message page (`[assets]` in `wrangler.toml`) are deployed with the worker.
 8. In the Twilio console, under Phone Numbers, open the number and set:
    - **A call comes in**: Webhook, `POST https://<PUBLIC_BASE_URL host>/twilio/voice`.
    - Leave the SMS webhook empty. The worker only sends texts.
@@ -93,6 +96,10 @@ For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.m
 
 `migrations/0006` only adds a column with a default, so the old worker keeps working on the migrated database. Apply it first, then deploy. See [docs/DEPLOY.md, "Updating the phone line for parental controls"](../../docs/DEPLOY.md#updating-the-phone-line-for-parental-controls).
 
+## Upgrading a worker from before private links
+
+No migration: deploy it, before the box gets the new version. See [docs/DEPLOY.md, "Updating the phone line for private links"](../../docs/DEPLOY.md#updating-the-phone-line-for-private-links), which also says what to do before going back.
+
 ## Behavior notes
 
 **Who can call**
@@ -114,10 +121,14 @@ For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.m
 - The line-wide limit locks the line for every number except `REPLY_CONTACT_NUMBER`, and also sends one text.
 
 **Daily limit**
-- A caller with `per_day` in the list can record that many messages between midnights in the configured timezone. Empty, rejected and failed recordings don't count. Two calls at the same moment can go one over.
+- A caller with `per_day` in the list can leave that many messages between midnights in the configured timezone, by phone and from the message page together. Empty, rejected and failed recordings don't count. Only messages stored within moments of each other, or a call that was already recording, can go over. The page has its own limit for a caller without `per_day` ([docs/SYNC.md, "The message page"](../../docs/SYNC.md#the-message-page)).
+
+**Message page**
+- Each `/family/*` request needs the secret from a private link. It is checked against the hashes in the list, read at that moment. Turning a link off takes effect when the box's config arrives. The routes are in [docs/SYNC.md, "The message page"](../../docs/SYNC.md#the-message-page).
+- Uploads go straight to R2 and D1. Logs show the message id only.
 
 **Playback**
-- Only the reply contact can hear the child's messages: the newest published one that has not been withheld. Someone newly chosen as the reply contact hears it too.
+- Only the reply contact can hear the child's messages, by phone or on their message page: the newest published one that has not been withheld. Someone newly chosen as the reply contact hears it too.
 - `<Play>` uses `/media/<token>`. The token is HMAC-SHA256 signed and expires after 10 minutes, and only keys under `recordings/` can be played.
 
 **Publishing**
@@ -127,7 +138,7 @@ For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.m
 - A message whose audio has not reached R2 yet waits for it.
 - A message sent with `approved` has no review delay. Quiet hours still apply.
 - A newer reply from the child supersedes older pending ones, so only one is published (the single live slot, SPEC 2.2). A withhold is final.
-- The reply contact's text is retried up to 5 times. When nobody is the reply contact at publishing, nobody is texted, then or later.
+- The reply contact's text is retried up to 5 times. When nobody is the reply contact at publishing, or one without a number, nobody is texted, then or later.
 
 **Ingest**
 - On `recordingStatusCallback`, the recording is downloaded as WAV with Basic auth. Downloads are only made from `api.twilio.com`, so the credentials never go anywhere else.

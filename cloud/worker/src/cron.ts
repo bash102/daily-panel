@@ -1,7 +1,7 @@
 /**
  * Every-5-minutes job: publish the child's messages whose review window is over
  * or that a parent approved (never during quiet hours),
- * text the reply contact once per published message, retry recording ingests, prune.
+ * text the reply contact, if they have a number, once per published message, retry recording ingests, prune.
  * An unreadable caller list stops publishing and texting until the box sends a good one.
  */
 
@@ -28,7 +28,7 @@ export function replyContactSmsBody(fromNumber: string, child: string): string {
 export async function publishDue(d: Deps, report: CronReport): Promise<void> {
   const cfg = await d.repo.getConfig({ strictLine: true });
   // Nobody to text when it is published: nobody is texted later either.
-  const smsAttempts = replyContact(effectiveLine(cfg, d.settings.replyContactNumber)) ? 0 : MAX_SMS_ATTEMPTS;
+  const smsAttempts = replyContact(effectiveLine(cfg, d.settings.replyContactNumber))?.number ? 0 : MAX_SMS_ATTEMPTS;
   const now = d.now();
   const quietNow = isQuiet(now, cfg);
   for (const m of await d.repo.pendingChildMessages()) {
@@ -57,7 +57,7 @@ export async function publishDue(d: Deps, report: CronReport): Promise<void> {
 export async function sendReplyContactTexts(d: Deps, report: CronReport): Promise<void> {
   const cfg = await d.repo.getConfig({ strictLine: true });
   const contact = replyContact(effectiveLine(cfg, d.settings.replyContactNumber));
-  if (!contact) return; // a valid choice
+  if (!contact?.number) return;
   for (const m of await d.repo.childMessagesNeedingSms(MAX_SMS_ATTEMPTS)) {
     try {
       await d.twilio.sendSms(contact.number, replyContactSmsBody(d.settings.fromNumber, cfg.child_name));

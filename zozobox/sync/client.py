@@ -465,6 +465,8 @@ class SyncClient:
         theirs = self.api.config()
         if isinstance(number := theirs.get("phone_number"), str):  # an older worker sends none
             self.state.status.phone_number = number or None
+        page = theirs.get("message_page")
+        self.state.status.message_page = page if isinstance(page, str) and page else None
         if "phone_line" not in theirs:
             return  # an older worker drops the list, so it would always differ
         changed = [k for k, v in cfg.items()

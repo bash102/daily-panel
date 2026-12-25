@@ -1,6 +1,6 @@
 # Messages from family who use WhatsApp: plan
 
-Status: the owner accepted the link on 2026-12-24, as long as it works from WhatsApp abroad. The trial page (step 1) decides that. Build the parental controls first.
+Status: the owner accepted the link on 2026-12-24, as long as it works from WhatsApp abroad. The trial page (step 1) worked on the relative's own Android phone the same day, and the sound was good. The parental controls are live. The plan is `docs/superpowers/plans/2026-12-24-message-page.md`.
 
 ## Goal
 
@@ -33,36 +33,36 @@ C needs no work and can be tried today, if they have a US phone plan.
 - Each allowed caller can have a private link. It opens a page that greets them by name.
 - **Record:** up to 120 seconds, listen back, then send or try again.
 - **Listen:** the child's latest message, only for the person who may hear them (the reply contact).
-- The page's language can be chosen per person.
+- The page is in English or Italian. It follows the phone's language, with a switch on the page.
 
 **For parents**
 
-- In Settings, each caller gets "Create link", "Share link" (the phone's share menu, so WhatsApp works) and "Turn off link".
+- In Settings, each saved caller gets "Create link" and "Turn off link". A new link is shown once, with "Share link" (the phone's share menu, so WhatsApp works) and "Copy". Creating another one replaces it.
 - The caller list needs no phone number for someone who only uses a link.
 - Messages arrive as they do from a phone call. Holds and daily limits from the parental controls apply, because they belong to the caller.
 
 **Safety**
 
-- The link works like a password, so it is long and random, and only a scrambled copy is stored. Turning it off, or removing the caller, stops it at once.
+- The link works like a password, so it is long and random, and only a scrambled copy is stored. The secret part comes after a `#`, which browsers don't send, so it stays out of the server's logs. Turning it off, or removing the caller, stops it with the next sync, normally within a minute while the box is online.
 - The page has no other data: no caller list and no history.
-- Failed tries and uploads are limited, and an upload must be a WAV file of at most 120 seconds.
+- An upload must be a WAV file of at most 120 seconds. Each caller can send at most 20 a day, or their own daily limit if that is lower. Failed tries aren't counted: the secret is 32 random bytes, too long to guess.
 - The recordings go to the family's own Cloudflare account. Neither Twilio nor Meta receives the audio.
 
 **How**
 
-- The page and its two routes live in the existing phone line worker.
+- The page and its three routes live in the existing phone line worker.
 - The browser turns the recording into WAV before sending, so the storage, the box and the archive stay as they are.
 
 **Build order**
 
-1. **Trial page**, not connected to the box: record, convert, play back. The relative opens it from WhatsApp on their own phone. Stop here if the microphone or the sound doesn't work.
+1. **Trial page**, not connected to the box: record, convert, play back. Done, and it worked.
 2. The links: create, share, turn off, and callers without a phone number.
 3. Sending and listening, with the limits.
-4. The buttons in Settings, and a second language.
+4. The buttons in Settings.
 
-Each update of the live phone line needs the owner's approval. Build the parental controls first, because this uses their holds and limits.
+Each update of the live phone line needs the owner's approval.
 
 ## Not checked yet
 
-- Whether links from WhatsApp open in a browser that allows the microphone on this person's phone. Step 1 answers it.
+- An iPhone. The trial ran on Android only.
 - How they learn about a new message from the child. The first version has no alert: a parent can send the link again in WhatsApp.

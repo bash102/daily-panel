@@ -1,6 +1,6 @@
 # Pi ↔ cloud sync protocol (M8)
 
-The sync protocol between the box (`zozobox/sync/`) and the Cloudflare Worker (`cloud/worker/`). This file describes what both sides actually implement. The dashboard (M9) and anything else that talks to the cloud must follow it.
+The sync protocol between the box (`zozobox/sync/`) and the Cloudflare Worker (`cloud/worker/`), and the routes the private message page uses. This file describes what both sides actually implement. The dashboard (M9) and anything else that talks to the cloud must follow it.
 
 ## Transport and auth
 
@@ -67,18 +67,18 @@ The object's bytes with their stored `Content-Type`. `404` if it is missing.
 ### `GET /api/allowed_callers/messages?since=<ISO>&limit=<n>`
 The callers' archived messages with `recorded_at >= since`. The bound is **inclusive**. With no `since`, it returns all of them.
 
-The response is ordered oldest first (newest last), up to `limit` messages: the default is 50 and the maximum 200. The id is Twilio's RecordingSid.
+The response is ordered oldest first (newest last), up to `limit` messages: the default is 50 and the maximum 200. The id is Twilio's RecordingSid, or `web_` and 32 hex characters for a message from the [message page](#the-message-page).
 
 ```json
 [{"id": "RE…", "key": "recordings/allowed_callers/2026/11/25/RE….wav", "recorded_at": "2026-11-25T14:59:45.000Z", "duration_s": 15,
   "caller_id": "3f2a…", "caller": "+15555550123", "caller_name": "Grandma-La"}]
 ```
 
-`caller_id`, `caller` (E.164) and `caller_name` say who left it, as listed when the call was let in. All three are `null` on messages from before the caller list. While no list is saved, `caller_id` is `default`.
+`caller_id`, `caller` (E.164) and `caller_name` say who left it, as listed when the call or upload was let in. All three are `null` on messages from before the caller list. `caller` is also `null` for a caller without a number. While no list is saved, `caller_id` is `default`.
 
-The audio is 8 kHz WAV as Twilio recorded it. Download it with `GET /api/objects/<key>`.
+The audio is WAV: 8 kHz as Twilio recorded it, or 16 kHz from the message page. Download it with `GET /api/objects/<key>`.
 
-**Archive format (SPEC 7.3: WAV in v1).** The archive keeps voice audio as WAV: callers' as Twilio's 8 kHz original (`audio/wav`), the child's as the engine saves it. Twilio's `<Play>` cannot play Opus, the worker cannot transcode (there is no ffmpeg in Workers), and the messages are short, so storage stays well within R2's free tier.
+**Archive format (SPEC 7.3: WAV in v1).** The archive keeps voice audio as WAV: callers' as they arrived (`audio/wav`: Twilio's 8 kHz original, or the page's 16 kHz upload), the child's as the engine saves it. Twilio's `<Play>` cannot play Opus, the worker cannot transcode (there is no ffmpeg in Workers), and the messages are short, so storage stays well within R2's free tier.
 
 ### `GET /api/child_user/messages`
 The worker's view of the child's replies, at most the last 50:
@@ -100,14 +100,14 @@ Calls that were turned away because the number is not listed. `since` (inclusive
 The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, with an empty `text` when nobody speaks. The worker runs Whisper on it and keeps neither the clip nor the text. An empty body is `400`, one over 5 MB `413`, and `500` means the model failed.
 
 ### `GET /api/config`, `GET /api/health`
-- `/api/config` returns the config the worker is using (the defaults until the Pi pushes one), and `phone_number`, the number callers dial (`TWILIO_FROM_NUMBER`). The dashboard shows that number.
+- `/api/config` returns the config the worker is using (the defaults until the Pi pushes one), `phone_number`, the number callers dial (`TWILIO_FROM_NUMBER`), and `message_page`, the message page's address (`<PUBLIC_BASE_URL>/messages/`). The dashboard shows the number, and puts a new link's secret after the address: `<message_page>#<secret>`. A worker without the page sends no `message_page`.
 - `/api/health` returns `{"ok": true, "now": "<ISO>"}`.
 
 ## Control commands (`PUT /api/objects/control/...`)
 
 | Key | Body | Effect |
 |---|---|---|
-| `control/config.json` | `{"quiet_hours": {"start": "HH:MM", "end": "HH:MM"}, "timezone": "<IANA>", "review_delay_s": <int 0..604800>, "child_name": "<name>", "phone_line": {"callers": [{"id", "name", "number", "hold", "per_day"}], "reply_contact": "<id>" or null}}` | Replaces the worker's config. `child_name` and `phone_line` are optional (see below). Defaults until the first push: 19:00–07:00, `America/New_York`, 3600, `the child`. |
+| `control/config.json` | `{"quiet_hours": {"start": "HH:MM", "end": "HH:MM"}, "timezone": "<IANA>", "review_delay_s": <int 0..604800>, "child_name": "<name>", "phone_line": {"callers": [{"id", "name", "number", "hold", "per_day", "link"}], "reply_contact": "<id>" or null}}` | Replaces the worker's config. `child_name` and `phone_line` are optional (see below). Defaults until the first push: 19:00–07:00, `America/New_York`, 3600, `the child`. |
 | `control/child_user/<rec_id>.json` | `{"action": "new", "rec_id", "media_key", "recorded_at", "duration_s", "approved"}` | Registers a pending message from the child. `approved` is optional: the box sends `true` for a message a parent approved on the box and omits it otherwise. An `approved` that is not a boolean is refused with 422, and a worker from before the field ignores it. `rec_id` must match the key and be `[A-Za-z0-9_]{1,100}` (the store uses uuid hex). `media_key` must be under `recordings/child_user/`. `duration_s` is a number or null. |
 | `control/child_user/<rec_id>-withhold.json` | `{"action": "withhold", "rec_id"}` | Never publish it. If it is already published, unpublish it. Final. |
 | any other `control/...` | any JSON | Stored, not applied (`applied: false`). |
@@ -115,12 +115,13 @@ The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, wi
 `child_name` is what the phone line and the text call the child. When it is absent (a box from before the setting) the name is `the child`, which is also what the box sends while no name is saved. When present it must be a string of 1 to 30 characters after trimming, with no control characters or line breaks, or the whole config is refused with a 422. The Pi also normalizes it to Unicode NFC and collapses runs of spaces before saving it.
 
 `phone_line` is who may call and who hears the child's messages:
-- At most 20 `callers`. An `id` is `[A-Za-z0-9_]{1,64}` and never `default`. A `name` follows the rules of `child_name`. A `number` is E.164 (`+` and 7 to 15 digits) and not one of the numbers Twilio reports for hidden callers. Ids and numbers are unique.
-- The box also sends each caller's `hold` (a boolean: their messages wait for a parent's OK) and `per_day` (a whole number 1 to 20, or `null` for no limit). The worker ignores `hold`. It keeps `per_day`, returns it on `GET /api/config`, and refuses a config with any other value with a 422; a caller without the field has no limit. At the limit the phone line records nothing from that caller until the next day in `timezone`.
+- At most 20 `callers`. An `id` is `[A-Za-z0-9_]{1,64}` and never `default`. A `name` follows the rules of `child_name`. A `number` is E.164 (`+` and 7 to 15 digits) and not one of the numbers Twilio reports for hidden callers, or `""` for a caller without one, who can't call. Ids are unique, and so are numbers that are not empty.
+- `link` is the SHA-256 of the secret in the caller's private link, as 64 lowercase hex characters, or `null`. It is optional and unique. The secret itself is never part of the config.
+- The box also sends each caller's `hold` (a boolean: their messages wait for a parent's OK) and `per_day` (a whole number 1 to 20, or `null` for no limit). The worker ignores `hold`. It keeps `per_day`, returns it on `GET /api/config`, and refuses a config with any other value with a 422; a caller without the field has no limit. Messages from the message page count too. At the limit the worker takes no more from that caller, by phone or page, until the next day in `timezone`.
 - `reply_contact` is a listed caller's id, or `null` for nobody.
 - Anything else, an explicit `"phone_line": null` included, refuses the whole config with a 422. The error never quotes a number.
 - When it is absent (a box from before the caller list) or the list is empty, the worker uses `REPLY_CONTACT_NUMBER` as the only caller and the reply contact, under the name Grandma-La.
-- A stored list that no longer parses closes the line, and stops publishing and texting, until the box sends a good one. `GET /api/config` then shows `null`, so the box sends its list again.
+- A stored list that no longer parses closes the line and the message page, and stops publishing and texting, until the box sends a good one. `GET /api/config` then shows `null`, so the box sends its list again.
 
 ### Registering a message ("new")
 - Repeating a "new" is a no-op (`result: "exists"`).
@@ -137,8 +138,26 @@ The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, wi
   - `now >= publish_at`
   - it is not quiet hours now
   - its `media_key` object exists in R2. The "new" command may arrive before the audio; the message then waits for it.
-- On publishing, the worker texts the reply contact "New message from <child_name>! Call <TWILIO_FROM_NUMBER> to listen." once per published message (retried up to 5 times on failure, to whoever is the reply contact by then). With no reply contact at that moment, nobody is texted about that message, then or later.
-- The reply contact's "press 1" plays the newest (by `recorded_at`) published, non-withheld message. After a withhold, they hear the previous published one. The message does not record whom it was for, so a new reply contact also hears the latest one already published.
+- On publishing, the worker texts the reply contact "New message from <child_name>! Call <TWILIO_FROM_NUMBER> to listen." once per published message (retried up to 5 times on failure, to whoever is the reply contact by then). With no reply contact at that moment, or one without a number, nobody is texted about that message, then or later.
+- The reply contact's "press 1", and their message page, play the newest (by `recorded_at`) published, non-withheld message. After a withhold, they hear the previous published one. The message does not record whom it was for, so a new reply contact also hears the latest one already published.
+
+## The message page
+
+The worker serves a page at `/messages/` (the files in `cloud/worker/public/messages/`), where a caller leaves a message without calling, and the reply contact also hears the child's. A private link is `<message_page>#<secret>`. The secret is 32 random bytes as 43 base64url characters; the box makes it and saves only its hash (`link`). Browsers don't send the part after `#`, and the page sends the secret only as `Authorization: Bearer <secret>`. No PIN is asked, even with `REQUIRE_PIN` on.
+
+A missing or unknown secret gets `401 {"error":"link"}` on every route. A stored list that no longer parses gets a `500`.
+
+| Route | Answer |
+|---|---|
+| `GET /family/me` | `{"name", "child", "can_send", "can_listen", "child_message_at"}`. `can_send` is false at the daily limit. `can_listen` is true for the reply contact. `child_message_at` is when the child's latest published message was recorded, and `null` when there is none or `can_listen` is false. |
+| `PUT /family/messages/<id>` | `201` when the message is stored, `200` when this caller already stored that id. |
+| `GET /family/child-message` | The child's latest published message as `audio/wav`. `403` for anyone but the reply contact, `404` when there is none. |
+
+An upload:
+- The id is `web_` and 32 lowercase hex characters, else `400`. The page makes one for each recording, so sending again can't store it twice. An id another caller used gets `409`.
+- The body is a PCM WAV, mono, 16-bit, 16,000 Hz, with a plain 44-byte header. Over 3,840,044 bytes (120 s) gets `413`, anything else that doesn't match `400`.
+- A caller can send `per_day` messages a day, or 20 without a `per_day`. Calls and page messages both count, and midnight is in `timezone`. At the limit the answer is `429 {"error":"limit"}`. Without a `per_day`, calls themselves have no limit. An upload is checked when it starts and again when it has arrived, so only messages stored within moments of each other, or a call that was already recording, can go over.
+- It is stored as `recordings/allowed_callers/YYYY/MM/DD/<id>.wav`, using the box's local date, and listed with the callers' messages. The box imports it like a call.
 
 ## What the Pi sync client does (`zozobox/sync/`)
 
@@ -165,8 +184,8 @@ Each pass:
    - When the box is offline, only the item that was actually tried is marked failed. The rest of the batch goes back to the queue, due now, with its attempt count unchanged, and the pass skips its remaining network steps.
    - A 401/403 stops the batch the same way.
    - A file that no longer exists locally is closed out with a warning, because it can never upload.
-4. **Config check.** `GET /api/config`. When the worker reports another config than the box's (a caller's `hold` doesn't count, because only the box uses it), the client queues it again: never while one is still waiting to upload, and at most once an hour. A worker that does not report `phone_line` is too old to store it, so the check is skipped.
-5. **Caller messages.** `GET /api/allowed_callers/messages?since=<watermark minus 2 hours>`, in pages of 50. `recorded_at` is when a recording started, so a long message, or one the worker had to copy again (it retries for about an hour), can appear after a newer one. Such a message is still imported: it goes live, or is archived as superseded when a newer message from the same caller is live. A message is skipped when its id was imported before. The client checks, in order: the `caller_imported` ids in `sync_state.json`, the store, and the `recording` events with `source: "cloud"` in the store's event log. Events survive a purge, so a message the parent purged never comes back, even when `sync_state.json` is lost. Each new message is handled like this:
+4. **Config check.** `GET /api/config`. The client keeps `phone_number` and `message_page` for the dashboard. When the worker reports another config than the box's (a caller's `hold` doesn't count, because only the box uses it), the client queues it again: never while one is still waiting to upload, and at most once an hour. A worker that does not report `phone_line` is too old to store it, so the check is skipped.
+5. **Caller messages.** `GET /api/allowed_callers/messages?since=<watermark minus 2 hours>`, in pages of 50. `recorded_at` is when a call's recording started, or when a page message arrived, so a long call, or one the worker had to copy again (it retries for about an hour), can appear after a newer one. Such a message is still imported: it goes live, or is archived as superseded when a newer message from the same caller is live. A message is skipped when its id was imported before. The client checks, in order: the `caller_imported` ids in `sync_state.json`, the store, and the `recording` events with `source: "cloud"` in the store's event log. Events survive a purge, so a message the parent purged never comes back, even when `sync_state.json` is lost. Each new message is handled like this:
    - The client downloads it and loudness-normalizes it to -16 LUFS, 48 kHz mono WAV (`zozobox.audio.loudness.normalize`, when ffmpeg is present). If normalizing fails, it keeps the original audio.
    - It writes the audio to `media/<key>`, i.e. `media/recordings/allowed_callers/YYYY/MM/DD/<id>.wav`.
    - It calls `store.recordings.put(Slot.ALLOWED_CALLERS, key, rec_id=id, created_at=recorded_at, duration_s=..., caller_id=..., meta={"source": "cloud", "key": key, "caller_id": ..., "caller": ..., "caller_name": ...})`. The new message is live and supersedes that caller's previous one only, and the messages (red) button's LED shows it as unheard. A message older than that caller's live one is archived as superseded. No `caller_id` and `default` count as the same caller. When that caller's messages are held (the caller's `hold`; no `caller_id` and `default` could be anyone, so they are held if any listed caller is), it is stored as `held` instead: it changes nothing on the box until a parent approves it.
@@ -176,7 +195,7 @@ Each pass:
 6. **Rejected calls.** `GET /api/phone/rejected?since=<watermark>`, in pages of 50 and at most 4 pages a pass. Each new call becomes a `phone_rejected` event `{call_id, caller, called_at}`, at most 200 per box day. A 404 (a worker from before the caller list) is ignored.
 7. **Status.** `GET /api/child_user/messages`. When the Worker still lists a locally replaced reply as pending, the client requests withholding in the same pass. This covers a replacement that was itself withheld before sync. A previously uploaded reply can still publish before the Worker receives the cancellation. An acknowledgement cannot undo earlier playback or SMS. For each `published` reply, the client calls `store.recordings.mark_published(rec_id, at=published_at)`.
 
-`zozobox.sync.load_status(data_dir)` returns the last pass's summary for the dashboard: `last_run_at`, `last_ok_at`, `online`, `last_error`, totals and `phone_number` (from the config check; the last one stays when the worker sends none).
+`zozobox.sync.load_status(data_dir)` returns the last pass's summary for the dashboard: `last_run_at`, `last_ok_at`, `online`, `last_error`, totals, `phone_number` (from the config check; the last one stays when the worker sends none) and `message_page` (from the same check; `null` when the worker sends none).
 
 ### Dashboard (M9) obligations
 
@@ -186,9 +205,10 @@ Each pass:
 - Never call the worker directly. The sync client uploads the command.
 - Deleting a caller's message is local only (`store.recordings.withhold`). The archive keeps it.
 - Settings changes, the caller list included, need no action. The next pass notices them and pushes `control/config.json`.
-- Keep a caller's `id` when only the name or only the number changes. The messages belong to the id. Someone new gets a new id.
+- Keep a caller's `id` when only the name or only the number changes. The messages and the link belong to the id. Someone new gets a new id and no link. A caller without a number keeps the id when a new name is typed over the old one.
+- Creating, replacing or turning off a link changes the caller's `link` in `phone_line`, so the next pass pushes it. Show a new secret once, and never store or log it.
 - The dashboard reads rejected calls from the `phone_rejected` events, not from the worker.
-- Phone numbers and names in `phone_line`, message `meta` and `phone_rejected` events must not reach a log.
+- Phone numbers and names in `phone_line`, message `meta` and `phone_rejected` events must not reach a log. Nor may a link's secret or hash.
 
 ## The caller line: PIN lockouts
 

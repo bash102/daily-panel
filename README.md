@@ -3,7 +3,7 @@
 The button box is a wall-mounted toddler box running on a Raspberry Pi 3. It has four big illuminated arcade buttons, a retro phone handset, a speaker and a label printer:
 
 - **Print** prints something new each press: the letter of the day, the weather, a mood card ("How are you feeling?") or a coloring page.
-- **Messages** works like voicemail. Family and friends on a list the parents keep call a Twilio number and leave a message, and each press plays one. When a parent asks for it on the dashboard, the box records a message from the child for one of them.
+- **Messages** works like voicemail. Family and friends on a list the parents keep call a Twilio number and leave a message, or leave one from a private web page without calling, and each press plays one. When a parent asks for it on the dashboard, the box records a message from the child for one of them.
 - **Story** plays a short story, generated each night, with the child as the hero. The child's name is a setting on the dashboard; until one is saved, the dashboard says "your child" and callers hear "the child".
 - **Soundboard** plays silly sounds.
 
@@ -28,7 +28,7 @@ The behavior spec is [SPEC.md](SPEC.md). The build plan and module contracts are
 | `zozobox/sync/` | The Pi side of cloud sync (see [docs/SYNC.md](docs/SYNC.md)). |
 | `zozobox/dashboard/` | The parent dashboard (FastAPI). |
 | `zozobox/assets.py`, `import_clip.py` | Generated click and beep chimes, and the `zozobox-import-clip` command. |
-| `cloud/worker/` | The Cloudflare Worker: the phone line (Twilio) with its caller list and an optional PIN, review timer, SMS, R2 and the sync API ([README](cloud/worker/README.md)). |
+| `cloud/worker/` | The Cloudflare Worker: the phone line (Twilio) with its caller list and an optional PIN, the private message page, review timer, SMS, R2 and the sync API ([README](cloud/worker/README.md)). |
 | `deploy/` | `pi.toml` (the pi-ops manifest), `host-setup.sh` (one-time root setup), the `box.toml` and `env` templates, `asound.conf`, the udev rules and the sudoers template. |
 | `tests/` | pytest (fakes for all hardware and cloud). `tests/integration/` runs a whole simulated day. |
 

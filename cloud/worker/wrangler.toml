@@ -14,6 +14,9 @@ PUBLIC_BASE_URL = "https://zozobox.bz-xb732zz.workers.dev"
 # Only with REQUIRE_PIN on.
 # GLOBAL_PIN_FAILURE_LIMIT = "10"
 
+[assets]
+directory = "./public"
+
 [[r2_buckets]]
 binding = "ARCHIVE"
 bucket_name = "zozobox-archive"

@@ -31,7 +31,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from ..phone_line import (
     MAX_CALLERS, MAX_PER_DAY, Caller, PhoneLine, dump_phone_line, effective, new_caller_id,
-    parse_phone_line,
+    new_link, parse_phone_line,
 )
 from ..store import RECORD_MESSAGE, Kind, RecStatus, Slot, Store, StoreError
 from ..store.settings import DEFAULT_CHILD_NAME, HOLD_KINDS, SPECS, SettingsError, child_names
@@ -102,6 +102,8 @@ FLASH: dict[str, tuple[str, bool]] = {
     "phone_line_new_names": ("Phone line saved. New names are usually voiced within a day. If "
                              "spoken phrases wait for your OK, they then wait in Approvals.",
                              False),
+    "link_off": ("The link is off. It stops working within a minute or so while the box "
+                 "is online.", False),
     "password_changed": ("Password changed. Other devices are logged out.", False),
     "not_found": ("That item no longer exists.", True),
     "error": ("Something went wrong; it has been logged.", True),
@@ -839,18 +841,25 @@ def create_app(
 
     def render_settings(request: Request, form: dict[str, Any], errors: list[str],
                         status: int = 200, phone: dict[str, Any] | None = None,
-                        unsaved: str = ""):
-        """`unsaved` names the form that shows refused input: "settings" or "phone"."""
+                        unsaved: str = "", made: dict[str, Any] | None = None):
+        """`unsaved` names the form that shows refused input: "settings" or "phone".
+        `made` is a new private link to show: name, address, and whether it replaced one."""
         zl = zones()
         if form.get("timezone") and form["timezone"] not in zl:
             zl = [form["timezone"], *zl]
         return render(request, "settings.html", status, active="/settings", title="Settings",
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
                       unsaved=unsaved, max_callers=MAX_CALLERS, max_per_day=MAX_PER_DAY,
-                      no_callers=not store.settings.phone_line.callers,
-                      phone_number=Q.safe(lambda: Q.sync_info(store).phone_number, None, "phone number"),
+                      made=made, saved_callers=store.settings.phone_line.callers,
+                      link_names=link_names(store.settings.phone_line),
+                      sync=Q.safe(lambda: Q.sync_info(store), None, "sync status"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
                       unknown_days=Q.UNKNOWN_CALLER_DAYS)
+
+    def outdated_phone_line(request: Request):
+        return render_settings(request, settings_form(), [
+            "Phone line: the list was changed in another tab or on another device, so "
+            "nothing was saved. The current list is shown below"], 400)
 
     @app.get("/settings")
     def settings_page(request: Request, _s: Session = Depends(authed)):
@@ -901,9 +910,7 @@ def create_app(
                 store.settings.phone_line = line
                 _log_event("settings_changed", {"keys": ["phone_line"]})
         if outdated:
-            return render_settings(request, settings_form(), [
-                "Phone line: the list was changed in another tab or on another device, so "
-                "nothing was saved. The current list is shown below"], 400)
+            return outdated_phone_line(request)
         if errors:
             return render_settings(request, settings_form(),
                                    [f"Phone line: {e}" for e in errors], 400,
@@ -913,6 +920,35 @@ def create_app(
         known = {c.name for c in effective(saved).callers}
         new_names = any(c.name not in known for c in line.callers)
         return redirect("/settings", "phone_line_new_names" if new_names else "phone_line_saved")
+
+    @app.post("/settings/phone-line/{caller_id}/link")
+    def private_link_submit(request: Request, caller_id: str, action: str = Form(""),
+                            shown: str = Form(""), _s: Session = Depends(authed_csrf)):
+        """`shown` is "on" if the row had a link when the page was opened."""
+        if action not in ("create", "off"):
+            raise _NotFound()
+        page = Q.sync_info(store).message_page
+        if action == "create" and not page:
+            return redirect("/settings#private-links")
+        secret, link = new_link() if action == "create" else ("", None)
+        with store.db.tx():
+            line = store.settings.phone_line
+            caller = line.caller(caller_id)
+            if caller is None:
+                return redirect("/settings", "not_found")
+            if caller.link == link:
+                return redirect("/settings", "link_off")
+            outdated = (shown == "on") != (caller.link is not None)
+            if not outdated:
+                store.settings.phone_line = replace(line, callers=tuple(
+                    replace(c, link=link) if c is caller else c for c in line.callers))
+                _log_event("settings_changed", {"keys": ["phone_line"]})
+        if outdated:
+            return outdated_phone_line(request)
+        if link is None:
+            return redirect("/settings", "link_off")
+        return render_settings(request, settings_form(), [], made={
+            "name": link_names(line)[caller_id], "address": f"{page}#{secret}", "replaced": caller.link is not None})
 
     def claude_client() -> "ClaudeAPI":
         with claude_lock:
@@ -1134,6 +1170,13 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
     return values, errors
 
 
+def link_names(line: PhoneLine) -> dict[str, str]:
+    """Each caller's name by id; with a name used twice, also their number in the list."""
+    names = [c.name for c in line.callers]
+    return {c.id: f"{c.name} (caller {i})" if names.count(c.name) > 1 else c.name
+            for i, c in enumerate(line.callers, 1)}
+
+
 def phone_line_fingerprint(line: PhoneLine) -> str:
     """Changes with the list: tells whether a page was opened before the last change."""
     return hashlib.sha256(json.dumps(dump_phone_line(line)).encode()).hexdigest()
@@ -1141,20 +1184,29 @@ def phone_line_fingerprint(line: PhoneLine) -> str:
 
 def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
                     saved: PhoneLine) -> tuple[Caller, ...]:
-    """Give each caller the id of the saved person they are; the others keep
-    their new one. A posted id counts unless both the name and the number
-    changed: that is someone else typed over the row. After that, a saved id
-    nobody claimed goes to the caller with its number."""
+    """Give each caller the id and link of the saved person they are; the others
+    keep their new id and have no link. The rules go in order, each for all rows,
+    and a saved person is given out once. With a number, changing both the name
+    and the number means someone else typed over the row, and a saved caller's
+    number in any other row is that caller. Without one, a new name is a rename
+    and keeps the link, unless it is the name of another saved caller without a
+    number whose own row was cleared or renamed in the same save: then the row
+    is that caller."""
     unused = {c.id: c for c in saved.callers}
+    ids = set(unused)
     out = list(callers)
-    for i, (c, cid) in enumerate(zip(callers, posted, strict=True)):
-        old = unused.get(cid)
-        if old and (c.name == old.name or c.number == old.number):
-            out[i] = replace(c, id=unused.pop(cid).id)
-    by_number = {c.number: c.id for c in unused.values()}
-    for i, c in enumerate(out):
-        if c is callers[i] and c.number in by_number:
-            out[i] = replace(c, id=by_number[c.number])
+    rules: tuple[Callable[[Caller, str, Caller], bool], ...] = (
+        lambda c, cid, old: cid == old.id and (c.name == old.name or c.number == old.number != ""),
+        lambda c, cid, old: c.number == old.number != "",
+        lambda c, cid, old: cid in ids and c.number == old.number == "" and c.name == old.name,
+        lambda c, cid, old: cid == old.id and c.number == old.number == "",
+    )
+    for rule in rules:
+        for i, (c, cid) in enumerate(zip(callers, posted, strict=True)):
+            old = next((o for o in unused.values() if rule(c, cid, o)), None)
+            if old and out[i] is c:
+                del unused[old.id]
+                out[i] = replace(c, id=old.id, link=old.link)
     return tuple(out)
 
 
@@ -1169,11 +1221,9 @@ def parse_phone_form(rows: list[tuple[str, str, str, str, str]], reply: str | No
     if not filled:
         return PhoneLine((), None), []
     limits: list[int | None] = []
-    for pos, (_, name, number, _, per_day) in filled:
+    for pos, (_, name, _, _, per_day) in filled:
         if not name.strip():
             errors.append(f"Caller {pos}: add a name")
-        elif not number.strip():
-            errors.append(f"Caller {pos}: add a phone number")
         text = per_day.strip()
         limit = int(text) if re.fullmatch(r"[0-9]{1,2}", text) else None
         if text and not (limit and limit <= MAX_PER_DAY):
@@ -1190,7 +1240,7 @@ def parse_phone_form(rows: list[tuple[str, str, str, str, str]], reply: str | No
         return None, errors
     try:
         callers = parse_phone_line({"reply_contact": None, "callers": [
-            {"id": new_caller_id(), "name": name, "number": number, "hold": hold == "1",
+            {"id": new_caller_id(), "name": name, "number": number.strip(), "hold": hold == "1",
              "per_day": limit}
             for (_, (_, name, number, hold, _)), limit in zip(filled, limits)]}).callers
     except SettingsError as e:

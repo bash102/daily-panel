@@ -1,14 +1,17 @@
 import hashlib
 import json
 import logging
+import re
 
 import pytest
 
 from zozobox.phone_line import (DEFAULT_ID, Caller, PhoneLine, dump_phone_line, effective,
-                                new_caller_id, normalize_number, parse_phone_line,
+                                new_caller_id, new_link, normalize_number, parse_phone_line,
                                 announce_key, caller_phrases, invite_key)
 from zozobox.store import SettingsError
 from zozobox.store.settings import SPECS
+
+LINK = "0123456789abcdef" * 4
 
 
 def caller(i, number=None, name="Aunt Jo"):
@@ -64,7 +67,7 @@ def test_parse_cleans_and_dumps_the_worker_shape():
     assert p.caller("a_1") == jo and p.caller("nobody") is None
     assert dump_phone_line(p) == line(
         {"id": "a_1", "name": "Aunt Jo", "number": "+15551234567", "hold": False,
-         "per_day": None}, reply_contact="a_1")
+         "per_day": None, "link": None}, reply_contact="a_1")
 
 
 def test_parse_reads_hold_and_per_day():
@@ -85,6 +88,41 @@ def test_parse_rejects_bad_caller_settings(field, value):
     with pytest.raises(SettingsError, match="^caller 2: ") as e:
         parse_phone_line(line(caller(1), {**caller(2), field: value}))
     assert "555" not in str(e.value)
+
+
+def test_new_link_is_a_secret_and_its_hash():
+    secret, link = new_link()
+    assert re.fullmatch(r"[A-Za-z0-9_-]{43}", secret)
+    assert link == hashlib.sha256(secret.encode()).hexdigest()
+    assert new_link()[0] != secret
+
+
+def test_parse_reads_links_and_empty_numbers():
+    """A link isn't required: a list saved before links existed must still load."""
+    p = parse_phone_line(line(caller(1), {**caller(2), "number": "", "link": LINK},
+                              {**caller(3), "number": "", "link": None}))
+    assert [(c.number, c.link) for c in p.callers] == [
+        ("+15551230001", None), ("", LINK), ("", None)]
+    assert parse_phone_line(dump_phone_line(p)) == p
+
+
+@pytest.mark.parametrize("bad", [LINK[:-1], LINK + "a", LINK.upper(), LINK[:-1] + "g", LINK + "\n",
+                                 "", 5, False])
+def test_parse_rejects_a_bad_link_without_quoting_it(bad):
+    with pytest.raises(SettingsError, match="^caller 2: ") as e:
+        parse_phone_line(line(caller(1), {**caller(2), "link": bad}))
+    assert LINK[:10] not in str(e.value).lower()
+
+
+def test_parse_rejects_a_link_used_twice_without_quoting_it():
+    with pytest.raises(SettingsError, match="^caller 2: same link as another caller$"):
+        parse_phone_line(line({**caller(1), "link": LINK}, {**caller(2), "link": LINK}))
+
+
+@pytest.mark.parametrize("number", [None, 5, " "])
+def test_parse_rejects_a_number_that_is_not_text_or_empty(number):
+    with pytest.raises(SettingsError, match="^caller 1: check the phone number$"):
+        parse_phone_line(line({**caller(1), "number": number}))
 
 
 def test_parse_accepts_limits():
@@ -124,14 +162,15 @@ def test_errors_never_quote_a_number():
     assert "86282452253" not in str(e.value)
 
 
-def test_repr_leaves_out_the_number():
-    p = PhoneLine((Caller("c1", "Aunt Jo", "+15551234567"),), None)
-    assert "Aunt Jo" in repr(p) and "5551234567" not in repr(p)
+def test_repr_leaves_out_the_number_and_the_link():
+    p = PhoneLine((Caller("c1", "Aunt Jo", "+15551234567", link=LINK),), None)
+    assert "Aunt Jo" in repr(p) and "5551234567" not in repr(p) and LINK not in repr(p)
 
 
 def test_setting_round_trips(store):
     assert store.settings.phone_line == PhoneLine((), None)
-    p = PhoneLine((Caller(new_caller_id(), "Aunt Jo", "+15551234567"),), None)
+    p = PhoneLine((Caller(new_caller_id(), "Aunt Jo", "+15551234567"),
+                   Caller(new_caller_id(), "Nana", "", link=LINK)), None)
     store.settings.phone_line = p
     assert store.settings.phone_line == p
     assert store.settings.as_dict()["phone_line"] == dump_phone_line(p)

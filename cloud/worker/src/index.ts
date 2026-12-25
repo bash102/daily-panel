@@ -15,7 +15,7 @@ export function depsFromEnv(env: Env): Deps {
     transcribe: (wav) => transcribe(env.AI, wav),
     twilioAccountSid: env.TWILIO_ACCOUNT_SID,
     settings: {
-      publicBaseUrl: env.PUBLIC_BASE_URL ?? "",
+      publicBaseUrl: (env.PUBLIC_BASE_URL ?? "").replace(/\/+$/, ""),
       voice: env.TWILIO_VOICE || DEFAULT_VOICE,
       // || so that an empty new secret falls back to the old one
       callerPin: env.CALLER_PIN || env.GRANDMA_PIN || "", // old name: remove with the PIN code

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice messages</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1 id="title" tabindex="-1">Voice messages</h1>
+<p id="status" role="status"></p>
+<button id="reload" type="button" hidden></button>
+<section id="speak" hidden>
+<div id="review" hidden>
+<h2 id="mine-title"></h2>
+<audio id="mine" controls aria-labelledby="mine-title"></audio>
+<button id="send" type="button"></button>
+</div>
+<button id="record" type="button"></button>
+<p id="timer" role="timer" hidden></p>
+</section>
+<section id="listen" hidden>
+<h2 id="latest"></h2>
+<p id="when"></p>
+<p id="child-status" role="status"></p>
+<audio id="child" controls aria-labelledby="latest" hidden></audio>
+<button id="child-reload" type="button" class="quiet" hidden></button>
+</section>
+<div id="languages" role="group" aria-label="Language / Lingua">
+<button id="en" type="button" lang="en">English</button>
+<button id="it" type="button" lang="it">Italiano</button>
+</div>
+</main>
+<script type="module" src="page.js"></script>
+</body>
+</html>

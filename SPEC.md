@@ -62,7 +62,7 @@ Each item is a multi-step audio sequence that ends in a print.
    - Red during the invite cancels. Red during the recording stops and saves. Another button cancels the invite, or saves the recording, and then does its own thing. Recording also stops at the dashboard-set cap (default 30s, max 5 min).
    - An empty or silent recording is discarded and the previous message is kept.
    - If the box is busy, the request waits, for at most 5 minutes. It is dropped in quiet hours, when nobody is chosen to hear the child's messages, when the box restarts, and when the parent buttons (red and yellow) are held.
-4. The child's new message replaces the old one in the single live slot. After a **1-hour** review window, measured from recording time, it is published to the phone line and the reply contact gets a text. A parent can delete it during the window. The cloud enforces the window. A message a parent approved on the box, when the child's messages wait for approval, has no window; quiet hours still apply.
+4. The child's new message replaces the old one in the single live slot. After a **1-hour** review window, measured from recording time, it is published to the phone line and the reply contact's private page (7.2), and the reply contact gets a text if they have a number. A parent can delete it during the window. The cloud enforces the window. A message a parent approved on the box, when the child's messages wait for approval, has no window; quiet hours still apply.
 5. Callers' messages play without review, unless a parent has set that caller to **Wait for my OK**. Parents can withhold them on the dashboard.
 
 ### 2.3 Soundboard
@@ -120,12 +120,12 @@ Pulse times: `LedConfig` in `zozobox/config.py`.
 | Text-to-speech (stories, prompts, fixed phrases) | **Azure Speech** HD voice (currently Tiana) | Use one fixed warm, gentle voice everywhere so the child hears one consistent "box voice". Fixed phrases ("Shh, the box is sleeping", "A message from <name>!") are generated once and cached permanently. |
 | Speech-to-text (mood answers) | **Whisper** (`whisper-large-v3-turbo`) on Cloudflare Workers AI, through the box's own worker (~$0.0005/min) | The transcript goes to Claude for the mood label. Toddler speech will often fail; the `unknown` path in 2.1 covers that. |
 | Archive | **Cloudflare R2** | See 7.3. |
-| Twilio relay, review timer, SMS | **Cloudflare Workers** (with R2) | Handles the Twilio webhooks, the caller list, the 1-hour publish timer and the SMS. Works while the Pi is offline. |
+| Twilio relay, review timer, SMS | **Cloudflare Workers** (with R2) | Handles the Twilio webhooks, the private message page (7.2), the caller list, the 1-hour publish timer and the SMS. Works while the Pi is offline. |
 | Weather | A free weather API (e.g. Open-Meteo, no key needed) | Fetched daily; Claude turns it into toddler-friendly phrasing. |
 
 **Keys:** reuse the existing Anthropic account (already on the Pi for another project), but create a **separate API key** for the button box in its own Anthropic Console workspace, and set a spend limit there. Give the OpenRouter key a credit limit too. That makes the $30/month cap (7.5) enforceable and the bill traceable.
 
-**Where the nightly job runs:** on the Pi, as a scheduled Python job using the keys above. Generation needs the internet anyway. The Worker only handles Twilio, R2, timers and speech-to-text.
+**Where the nightly job runs:** on the Pi, as a scheduled Python job using the keys above. Generation needs the internet anyway. The Worker only handles Twilio, the message page, R2, timers and speech-to-text.
 
 **Data retention:** Anthropic keeps API data for a limited time for abuse monitoring by default, and doesn't train on it. True zero retention needs its approval. Cloudflare [says](https://developers.cloudflare.com/workers-ai/platform/data-usage/) Workers AI keeps the audio and the text of mood answers only as long as it takes to answer, and doesn't train on them. Drawing requests ask OpenRouter for [zero data retention](https://openrouter.ai/docs/guides/features/zdr), which excludes only content flagged as possible child abuse material and any storage turned on in the account. Unless the account is set to **ZDR only**, OpenRouter also counts providers that keep requests for abuse checks. The Microsoft model is not one of them; Google's are, and may keep flagged requests for up to 90 days. Microsoft [says](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security) it doesn't store the text or audio of real-time speech. From the family, only the child's name, the age range, mood clips and their transcripts, and what 7.1 (Privacy) lists are sent.
 
@@ -153,16 +153,23 @@ Total about $8–12/month, under the $30 cap.
 
 ### 7.2 Phone line (Twilio, fully in the cloud)
 - A US local number (~$1.15/mo). It works even when the Pi is offline.
-- **Only listed numbers can leave a message.** Parents keep the list on the dashboard: up to 20 callers, each with a name (1 to 30 characters) and a number. The number is checked before anything else.
+- **Only people on the list can leave a message**, by phone from a listed number or with their private link (below). Parents keep the list on the dashboard: up to 20 callers, each with a name (1 to 30 characters) and a phone number, which someone who only uses a link doesn't need. On a call, the number is checked before anything else.
 - Anyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." and the call ends. Nothing is recorded. The attempt shows on the dashboard.
 - Until a parent saves a list, and again when the list is emptied, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La.
 - Callers are greeted by name and leave a message of up to 120s, then hear "Thank you! Your message is saved. Goodbye!"
-- Parents can give a caller a daily limit of 1 to 20 messages, counted from midnight to midnight in the box's time zone. Hanging up without a message doesn't count. A caller at the limit hears "You've already left your messages for today. Please call again tomorrow!" The reply contact still gets the menu and can hear the child's message.
-- One listed caller, or nobody, is the **reply contact**. Only they get the menu (press 1 to hear the child's latest published message, press 2 to record a new one) and the text when a message is published. With nobody chosen, messages are still published but nobody is texted, then or later.
+- Parents can give a caller a daily limit of 1 to 20 messages, counted from midnight to midnight in the box's time zone. Hanging up without a message doesn't count. Calls and messages from a private link both count. A caller at the limit who calls hears "You've already left your messages for today. Please call again tomorrow!" The reply contact still gets the menu and can hear the child's message.
+- One listed caller, or nobody, is the **reply contact**. Only they get the menu (press 1 to hear the child's latest published message, press 2 to record a new one) and the text when a message is published, if they have a number. With nobody chosen, messages are still published but nobody is texted, then or later.
 - **No PIN by default.** With the worker's `REQUIRE_PIN` on, listed callers must also enter a 4-digit PIN; after 3 wrong tries the line hangs up, locks that number out and texts the parents. The PIN code stays until the owner signs off the testing cycle (docs/BRINGUP.md, step 9).
 - Accepted risk: caller ID can be faked. Parents see every message on the dashboard and can withhold it.
-- Names and numbers are stored on the box and in the family's own Cloudflare account. Names also go to Twilio (greetings) and Microsoft Azure (voice), and numbers to Twilio. docs/DEPLOY.md, "Phone line", has the full list.
+- Names and numbers are stored on the box and in the family's own Cloudflare account. Names also go to Twilio (greetings) and Microsoft Azure (voice), and numbers to Twilio. A private link's audio doesn't go through Twilio. docs/DEPLOY.md, "Phone line", has the full list.
 - The Pi syncs with the cloud in both directions. Twilio's copies are deleted once they are confirmed archived.
+
+**Private message page**, for family who would rather not call, such as relatives abroad who use WhatsApp. It needs no app and no account.
+- A parent creates a link for a saved caller in Settings and sends it to that person. They open it in their phone's browser, where the page greets them by name, in English or Italian.
+- They record up to 2 minutes, can listen back, and nothing is sent until they press Send. The message reaches the box like a phone message, with the same hold and daily limit. Without a daily limit, at most 20 messages a day can be sent from the page, calls counted.
+- The reply contact also hears the child's latest published message there. Nobody else can.
+- The link works like a password: whoever has it can use it, without a PIN. It can be replaced or turned off, and it stops when the caller is removed. Each change takes effect at the box's next sync, within about a minute while the box is online. Only a hash of its secret is stored.
+- The recordings go from the phone to the family's own Cloudflare account. Neither Twilio nor Meta receives the audio. The protocol and limits are in docs/SYNC.md, "The message page".
 
 ### 7.3 Archive (cloud is the primary copy)
 - A permanent record of every story, caller's message, recording by the child, mood entry and log event, plus a copy of every print (the rendered image).
@@ -171,7 +178,7 @@ Total about $8–12/month, under the $30 cap.
 - Deleting or overwriting only stops publishing. The archive keeps the item with flags and timestamps, including callers' messages he never heard. **Purge permanently** is a separate action that needs confirmation.
 
 ### 7.4 Offline behavior
-- The box runs from its cache, uploads wait in a queue, and mood answers are recognized later. The phone line keeps working in the cloud.
+- The box runs from its cache, uploads wait in a queue, and mood answers are recognized later. The phone line and the message page keep working in the cloud.
 
 ### 7.5 Spend cap
 - About **$30/month** across AI, speech-to-text, Twilio and storage.
@@ -194,6 +201,7 @@ Total about $8–12/month, under the $30 cap.
   - The child's name (up to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it. While it is empty, the dashboard says "your child" and everything else says "the child".
   - The child's last name (optional, up to 30 characters). Only the contact file uses it. It is never sent to the cloud or the AI services, or logged.
   - Phone line: who can call, and who hears the child's messages (7.2). It also shows recent unknown callers.
+  - Private links: create, share, replace and turn off each saved caller's link (7.2).
   - Parental controls: which kinds wait for a parent's approval (7.1).
   - Quiet hours.
   - Weather location.

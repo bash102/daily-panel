@@ -304,6 +304,7 @@ class SyncInfo:
     stale: bool          # no successful pass for SYNC_STALE_S (or never)
     never: bool          # the sync client has never reported
     phone_number: str | None
+    message_page: str | None
 
 
 def _parse_iso(v: Any) -> datetime | None:
@@ -327,7 +328,8 @@ def sync_info(store: Store) -> SyncInfo:
     err = st.last_error if isinstance(st.last_error, str) and st.last_error else None
     online = st.online if isinstance(st.online, bool) else None
     number = st.phone_number if isinstance(st.phone_number, str) else None
-    return SyncInfo(run, ok, online, err, stale, run is None and ok is None, number)
+    page = st.message_page if isinstance(st.message_page, str) else None
+    return SyncInfo(run, ok, online, err, stale, run is None and ok is None, number, page)
 
 
 def process_status(store: Store) -> dict[str, str] | None:

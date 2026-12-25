@@ -34,8 +34,9 @@ const MAX_CALLERS = 20;
 const MAX_PER_DAY = 20;
 const CALLER_ID_RE = /^[A-Za-z0-9_]{1,64}$/;
 const E164_RE = /^\+[1-9]\d{6,14}$/;
+const LINK_RE = /^[0-9a-f]{64}$/;
 
-/** Same limits as the Pi (zozobox.phone_line). Errors never quote a number: they may be logged. */
+/** Same limits as the Pi (zozobox.phone_line). Errors never quote a number or a link: they may be logged. */
 export function parsePhoneLine(v: unknown): PhoneLine {
   const o = obj(v);
   if (!Array.isArray(o.callers)) throw new ControlError("phone_line.callers must be a list");
@@ -43,17 +44,29 @@ export function parsePhoneLine(v: unknown): PhoneLine {
   const callers: Caller[] = [];
   o.callers.forEach((entry: unknown, i) => {
     const where = `phone_line caller ${i + 1}`;
-    const { id, name, number, per_day } = obj(entry);
+    const { id, name, number, per_day, link } = obj(entry);
     if (typeof id !== "string" || !CALLER_ID_RE.test(id) || id === DEFAULT_ID) throw new ControlError(`${where}: bad id`);
-    if (typeof number !== "string" || !E164_RE.test(number)) throw new ControlError(`${where}: number must be E.164`);
+    if (typeof number !== "string" || (number && !E164_RE.test(number))) {
+      throw new ControlError(`${where}: number must be E.164 or empty`);
+    }
     if (HIDDEN_NUMBERS.has(number)) throw new ControlError(`${where}: number stands for hidden callers`);
     if (callers.some((c) => c.id === id)) throw new ControlError(`${where}: same id as another caller`);
-    if (callers.some((c) => c.number === number)) throw new ControlError(`${where}: same number as another caller`);
+    if (number && callers.some((c) => c.number === number)) throw new ControlError(`${where}: same number as another caller`);
     if (per_day != null && (typeof per_day !== "number" || !Number.isInteger(per_day) || per_day < 1 || per_day > MAX_PER_DAY)) {
       throw new ControlError(`${where}: per_day must be a whole number 1..${MAX_PER_DAY} or null`);
     }
+    if (link != null && (typeof link !== "string" || !LINK_RE.test(link))) {
+      throw new ControlError(`${where}: link must be 64 lowercase hex characters or null`);
+    }
+    if (link != null && callers.some((c) => c.link === link)) throw new ControlError(`${where}: same link as another caller`);
     // Kept as sent: the box compares GET /api/config with its own list.
-    callers.push({ id, name: parseName(name, `${where} name`), number, ...(per_day !== undefined && { per_day }) });
+    callers.push({
+      id,
+      name: parseName(name, `${where} name`),
+      number,
+      ...(per_day !== undefined && { per_day }),
+      ...(link !== undefined && { link }),
+    });
   });
   const reply = o.reply_contact;
   if (reply !== null && !callers.some((c) => c.id === reply)) {

@@ -1,0 +1,23 @@
+:root { color-scheme: light dark; --bg: #fdfaf5; --fg: #22252b; --muted: #595d66; --go: #17663a; --stop: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg: #17181c; --fg: #f1efe9; --muted: #b4b7bf; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 1.25rem/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+main { max-width: 34rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+h1 { font-size: 1.9rem; line-height: 1.25; margin: 0 0 .75rem; }
+h2 { font-size: 1.4rem; line-height: 1.25; margin: 0 0 .25rem; }
+p { margin: 0 0 1rem; }
+button { width: 100%; min-height: 6rem; margin: 0 0 1rem; padding: .75rem 1rem; border: 2px solid transparent; border-radius: 1rem; background: var(--go); color: #fff; font: 700 1.6rem/1.2 system-ui, sans-serif; cursor: pointer; }
+button.stop { background: var(--stop); }
+button.quiet { min-height: 4rem; border-color: var(--muted); background: transparent; color: var(--fg); font-size: 1.25rem; }
+button[aria-disabled=true] { opacity: .6; cursor: default; }
+h1:focus-visible, button:focus-visible, audio:focus-visible { outline: 4px solid var(--fg); outline-offset: 4px; }
+audio { display: block; width: 100%; margin: 0 0 1rem; }
+/* Keeps Send clear of where Stop was: a second tap on Stop must not send. */
+#mine { margin-bottom: 2.5rem; }
+#timer { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#listen { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--muted); }
+#when { color: var(--muted); }
+#languages { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.5rem; }
+#languages button { width: auto; min-height: 44px; margin: 0; padding: .5rem 1rem; background: transparent; color: var(--fg); font: 1rem/1.2 system-ui, sans-serif; }
+#languages button[aria-pressed=true] { border-color: var(--muted); font-weight: 700; }

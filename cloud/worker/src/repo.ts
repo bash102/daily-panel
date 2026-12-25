@@ -33,7 +33,7 @@ export interface CallerMessageRow {
   created_at: string;
   /** Who left it, as listed at the time; null on rows from before the caller list. */
   caller_id: string | null;
-  caller: string | null; // E.164
+  caller: string | null; // E.164; null too for a caller without a number
   caller_name: string | null;
 }
 
@@ -312,6 +312,10 @@ export class Repo {
       .run();
   }
 
+  async getCallerMessage(id: string): Promise<CallerMessageRow | null> {
+    return this.db.prepare("SELECT * FROM caller_messages WHERE id = ?").bind(id).first<CallerMessageRow>();
+  }
+
   /** Messages with recorded_at >= since (inclusive), oldest first. */
   async callerMessagesSince(since: string | null, limit: number): Promise<CallerMessageRow[]> {
     const r = await this.db
@@ -385,14 +389,19 @@ export class Repo {
     return r.results;
   }
 
-  /** When this caller's messages since `since` were recorded; not empty, rejected or failed ones. */
-  async ingestTimesSince(callerId: string, since: string): Promise<string[]> {
+  /**
+   * When this caller's messages since `since` were recorded: phone calls, except
+   * empty, rejected or failed ones, and messages from the page.
+   */
+  async messageTimesSince(callerId: string, since: string): Promise<string[]> {
     const r = await this.db
       .prepare(
         "SELECT recorded_at FROM twilio_ingest WHERE caller_id = ? AND recorded_at >= ? " +
-          "AND duration_s > 0 AND status NOT IN ('rejected', 'failed')",
+          "AND duration_s > 0 AND status NOT IN ('rejected', 'failed') " +
+          "UNION ALL SELECT recorded_at FROM caller_messages WHERE caller_id = ? AND recorded_at >= ? " +
+          "AND +id GLOB 'web_*'", // without +, SQLite reads every web message ever stored
       )
-      .bind(callerId, since)
+      .bind(callerId, since, callerId, since)
       .all<{ recorded_at: string }>();
     return r.results.map((row) => row.recorded_at);
   }

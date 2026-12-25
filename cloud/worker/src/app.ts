@@ -2,6 +2,7 @@
 
 import { handleApi } from "./api";
 import type { Deps } from "./deps";
+import { handleFamily } from "./family";
 import {
   handleMenu,
   handlePin,
@@ -53,10 +54,11 @@ export async function handleRequest(d: Deps, req: Request): Promise<Response> {
     }
 
     if (path.startsWith("/api/")) return await handleApi(d, req, url);
+    if (path.startsWith("/family/")) return await handleFamily(d, req, path);
 
     return new Response("not found", { status: 404 });
   } catch (e) {
     d.log.error(`worker: unhandled error: ${String(e)}`);
-    return new Response("internal error", { status: 500 });
+    return new Response("internal error", { status: 500, headers: { "cache-control": "no-store" } });
   }
 }

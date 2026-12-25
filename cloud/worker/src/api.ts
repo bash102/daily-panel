@@ -8,7 +8,7 @@
  *   GET  /api/child_user/messages              review/publish state of the child's messages
  *   GET  /api/phone/rejected?since=            calls that were turned away, oldest first
  *   POST /api/transcribe                       the words in a WAV clip, which is not stored
- *   GET  /api/config                           the config the worker is using, and the number callers dial
+ *   GET  /api/config                           the config the worker is using, the number callers dial and the message page
  *   GET  /api/health                           auth + liveness check
  */
 
@@ -31,7 +31,7 @@ export function json(data: unknown, status = 200): Response {
   });
 }
 
-function err(status: number, message: string): Response {
+export function err(status: number, message: string): Response {
   return json({ error: message }, status);
 }
 
@@ -141,13 +141,19 @@ export async function handleApi(d: Deps, req: Request, url: URL): Promise<Respon
     return json(await d.repo.rejectedSince(range.since, range.limit));
   }
 
-  if (path === "/api/config") return json({ ...(await d.repo.getConfig()), phone_number: d.settings.fromNumber });
+  if (path === "/api/config") {
+    return json({
+      ...(await d.repo.getConfig()),
+      phone_number: d.settings.fromNumber,
+      message_page: `${d.settings.publicBaseUrl}/messages/`,
+    });
+  }
   if (path === "/api/health") return json({ ok: true, now: iso(d.now()) });
   return err(404, "not found");
 }
 
 /** The body, or null when it is over `max` bytes. */
-async function readBody(req: Request, max: number): Promise<ArrayBuffer | null> {
+export async function readBody(req: Request, max: number): Promise<ArrayBuffer | null> {
   if (Number(req.headers.get("content-length") ?? "0") > max) return null;
   const data = await req.arrayBuffer();
   return data.byteLength > max ? null : data;

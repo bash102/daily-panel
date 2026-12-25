@@ -185,6 +185,30 @@ describe("publishing", () => {
       expect((await runCron(w.deps)).texted).toEqual(["m2"]);
     });
 
+    it("publishes and texts nobody when the reply contact has no number, even once they get one", async () => {
+      const nana = { id: "nana", name: "Nana", number: "" };
+      await save({ callers: [nana], reply_contact: "nana" });
+      const sendSms = vi.spyOn(w.twilio, "sendSms");
+      await newMessage("m1", "2026-11-25T15:00:00.000Z");
+      w.clock.set("2026-11-25T16:00:00.000Z");
+      expect((await runCron(w.deps)).published).toEqual(["m1"]);
+      await save({ callers: [{ ...nana, number: "+15550005555" }], reply_contact: "nana" });
+      await runCron(w.deps);
+      expect(sendSms).not.toHaveBeenCalled();
+    });
+
+    it("stops retrying a text when the reply contact's number is removed", async () => {
+      await save({ callers, reply_contact: "ava" });
+      await newMessage("m1", "2026-11-25T15:00:00.000Z");
+      w.clock.set("2026-11-25T16:00:00.000Z");
+      w.twilio.failSms = true;
+      await runCron(w.deps);
+      await save({ callers: [{ ...callers[1]!, number: "" }], reply_contact: "ava" });
+      const sendSms = vi.spyOn(w.twilio, "sendSms");
+      await runCron(w.deps);
+      expect(sendSms).not.toHaveBeenCalled();
+    });
+
     it("an unreadable list never falls back to the secret's number; publishing waits for a good one", async () => {
       await save({ callers, reply_contact: "ava" });
       w.db.raw.exec("UPDATE config SET phone_line = '{broken'");

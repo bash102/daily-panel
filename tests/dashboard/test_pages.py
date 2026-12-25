@@ -16,7 +16,7 @@ from markupsafe import escape
 
 from zozobox.content import ClaudeError
 from zozobox.dashboard import create_app
-from zozobox.dashboard.queries import describe_messages, withhold_status
+from zozobox.dashboard.queries import describe_messages, sync_info, withhold_status
 from zozobox.dashboard.templates import CSS, JS
 from zozobox.phone_line import Caller, PhoneLine
 from zozobox.store import PRINT_ROTATION, RECORD_MESSAGE, Kind, RecStatus, RequestStatus, Slot
@@ -181,11 +181,20 @@ def test_sound_refuses_what_the_button_does_not_play(dash, client):
 
 
 def set_phone_number(dash, number):
-    from zozobox.sync.state import SyncState, save_state, state_path
+    _write_sync_status(dash, phone_number=number)
 
-    state = SyncState()
-    state.status.phone_number = number
-    save_state(state_path(dash.store.data_dir), state)
+
+def set_message_page(dash, page, **ago):
+    """As the sync client leaves it after its last good pass."""
+    _write_sync_status(dash, message_page=page, last_run_at=dash.clock().isoformat(),
+                       last_ok_at=(dash.clock() - timedelta(**ago)).isoformat())
+
+
+@pytest.mark.parametrize("saved, shown", [
+    (None, None), ("https://box.example.test/messages/", "https://box.example.test/messages/"), (5, None)])
+def test_sync_info_has_the_message_page(dash, saved, shown):
+    set_message_page(dash, saved)
+    assert sync_info(dash.store).message_page == shown
 
 
 @pytest.mark.parametrize("number, shown", [
@@ -1519,8 +1528,7 @@ def test_hidden_beats_the_display_of_buttons(client):
 
 
 @pytest.mark.parametrize("rows,messages", [
-    ([EMPTY, ("", "Ben", ""), ("", "", "555 345 6789")],
-     ["Caller 2: add a phone number", "Caller 3: add a name"]),
+    ([EMPTY, ("", "Ben", ""), ("", "", "555 345 6789")], ["Caller 3: add a name"]),
     ([EMPTY, ("", "Ben", "12345")], ["Caller 2: check the phone number"]),
     ([_row(AVA), EMPTY, ("", "Ben", "1 555 123 4567")],
      ["Caller 3: same number as another caller"]),
@@ -1591,6 +1599,47 @@ def test_phone_line_ids_follow_the_person(dash, client, rows, ids):
     assert _post_phone(client, _phone(*rows)).status_code == 303
     got = [c.id for c in dash.store.settings.phone_line.callers]
     assert [i if i in ("ava1", "la1") else None for i in got] == ids and len(set(got)) == len(ids)
+
+
+def test_phone_line_caller_without_a_number(dash, client):
+    assert _post_phone(client, _phone(("", "Nana", " "), ("", "Ben", ""), reply="1")).status_code == 303
+    line = dash.store.settings.phone_line
+    assert [(c.name, c.number, c.link) for c in line.callers] == [("Nana", "", None), ("Ben", "", None)]
+    assert line.reply_contact == line.callers[0].id != line.callers[1].id
+    assert _phone_rows(client.get("/settings").text) == ([*map(_row, line.callers)], "1")
+
+
+NANA = Caller("nana1", "Nana", "", link="a" * 64)
+POP = Caller("pop1", "Pop", "", link="b" * 64)
+
+
+@pytest.mark.parametrize("rows,kept", [
+    ([_row(AVA), _row(NANA), _row(POP)], ["ava1", "nana1", "pop1"]),
+    ([_row(POP), _row(NANA), _row(AVA)], ["pop1", "nana1", "ava1"]),
+    pytest.param([("ava1", "Ava's dad", AVA.number)], ["ava1"], id="name only"),
+    pytest.param([("ava1", AVA.name, "5553456789")], ["ava1"], id="number only"),
+    pytest.param([("ava1", AVA.name, "")], ["ava1"], id="number removed"),
+    pytest.param([("", "Ava", AVA.number)], ["ava1"], id="retyped, same number"),
+    pytest.param([_row(NANA), ("pop1", "Grandpa", "")], ["nana1", "pop1"], id="one is renamed"),
+    pytest.param([("nana1", "Nana", "5553456789")], ["nana1"], id="got a number"),
+    pytest.param([("ava1", "Ben", "5553456789")], [None], id="someone else"),
+    ([("ava1", "Ben", "")], [None]),
+    ([("nana1", "Ben", "5553456789")], [None]),
+    pytest.param([("nana1", "", ""), ("", "Ben", "")], [None], id="new, also without a number"),
+    ([("", "Nana", "")], [None]),
+    pytest.param([("nana1", "Pop", ""), ("pop1", "", "")], ["pop1"], id="another saved caller's name"),
+    ([("nana1", "Pop", ""), ("pop1", "Nana", "")], ["pop1", "nana1"]),
+    ([("ava1", "Nana", ""), ("nana1", AVA.name, AVA.number)], ["nana1", "ava1"]),
+])
+def test_phone_line_links_follow_the_person(dash, client, rows, kept):
+    ava = replace(AVA, link="c" * 64)
+    saved = {c.id: c.link for c in (ava, NANA, POP)}
+    _save_line(dash, ava, NANA, POP, LA)
+    assert _post_phone(client, _phone(*rows)).status_code == 303
+    got = [(c.id, c.link) for c in dash.store.settings.phone_line.callers]
+    assert [(i, link) if i in saved else (None, link) for i, link in got] == [
+        (i, saved.get(i)) for i in kept]
+    assert len({i for i, _ in got}) == len(kept)
 
 
 def test_phone_line_same_new_row_sent_twice(dash, client):
@@ -1666,6 +1715,12 @@ def test_phone_line_card_explains_itself(dash, client):
     assert EMPTY_LIST_WARNING in t and FALLBACK in t
     assert ("To remove someone, clear both the name and the number, then save. Their "
             "messages stop playing but stay in the archive.") in t
+    assert ('Someone who only uses a <a href="#private-links">private link</a> doesn\'t need a '
+            "phone number.") in t
+    assert ("Clearing only the number keeps the person and their link. To replace someone, turn "
+            "off their link first. Then clear their row, save, and add the new person in a new row. If you "
+            "only type a new name over the old one, the old link keeps working.") in t
+    assert "Messages left with a private link go to the Cloudflare account, not to Twilio." in t
     assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
             "phone service. They are used to recognize callers, greet them by name and text "
             "whoever hears your child's messages. Names also go to Microsoft, which makes the box's "
@@ -1683,6 +1738,212 @@ def test_phone_line_text_is_escaped(dash, client):
     assert _phone_rows(r.text)[0] == [(nasty, nasty, nasty)]
     _save_line(dash, Caller("q", '"Q" & co', "+15553456789"))
     assert "&#34;Q&#34; &amp; co" in client.get("/settings").text
+
+
+PAGE = "https://box.example.test/messages/"
+LINK_ON = replace(AVA, link="c" * 64)
+NOT_YET = ("Private links need an updated phone line. If you just updated it, wait a minute and "
+           "reload this page.")
+OLD_LINK = "The old link stops working within a minute or so while the box is online."
+STALE = "No successful sync for a while: the cloud isn't getting updates"
+OUTDATED = ("Phone line: the list was changed in another tab or on another device, so nothing was "
+            "saved. The current list is shown below")
+
+
+def _links(t):
+    """The Private links section."""
+    return re.search(r'<section [^>]*id="private-links".*?</section>', t, re.S)[0]
+
+
+def _link_rows(t):
+    """(name and state, the buttons' accessible names) of each row."""
+    return [(_text(re.search(r"<h3>(.*?)</h3>", row, re.S)[1]),
+             [html.unescape(b) for b in re.findall(r'<button [^>]*aria-label="([^"]*)"', row)])
+            for row in _links(t).split('<div class="today">')[1:]]
+
+
+def _link_forms(t):
+    """{(caller id, action): (what the row showed, the question it asks first)}"""
+    out = {}
+    for tag, cid, body in re.findall(rf'(<form [^>]*action="{PHONE}/(\w+)/link"[^>]*>)(.*?)</form>',
+                                     _links(t), re.S):
+        action, shown = (re.search(rf'name="{n}" value="(\w*)"', body)[1] for n in ("action", "shown"))
+        ask = re.search(r'data-confirm="([^"]*)"', tag)
+        out[cid, action] = shown, ask and ask[1]
+    return out
+
+
+def _post_link(client, caller_id, action="create", shown=None, **kw):
+    """Press the button on a page opened just now, or on one where the row `shown` a link or not."""
+    if shown is None:
+        shown = _link_forms(client.get("/settings").text).get((caller_id, action), ("",))[0]
+    return client.post(f"{PHONE}/{caller_id}/link", {"action": action, "shown": shown}, **kw)
+
+
+def _secret(t):
+    """What follows the # in the address shown on the page."""
+    return re.search(rf'id="link-address">{re.escape(PAGE)}#([^<]*)</p>', t)[1]
+
+
+def test_private_links_lists_the_saved_callers(dash, client):
+    set_message_page(dash, PAGE)
+    _save_line(dash, LINK_ON, NANA, replace(POP, link=None))
+    dash.store.settings.child_name = "Ada"
+    t = client.get("/settings").text
+    assert ("A private link lets someone leave a message from their phone's browser, without "
+            "calling. Send it only to that person: anyone who has it can leave a message as "
+            "them. The link of whoever hears Ada's messages also plays the latest one.") in _links(t)
+    assert _link_rows(t) == [
+        ("Ava's mom Link on", ["Replace link for Ava's mom", "Turn off link for Ava's mom"]),
+        ("Nana Link on", ["Replace link for Nana", "Turn off link for Nana"]),
+        ("Pop No link", ["Create link for Pop"])]
+    assert NOT_YET not in t and 'id="link-address"' not in t
+    assert "a" * 64 not in t and "c" * 64 not in t
+
+
+def test_settings_say_who_has_neither_a_number_nor_a_link(dash, client):
+    _save_line(dash, Caller("b", "Ben", ""), Caller("l", "Lia", "", link="c" * 64),
+               Caller("p", "Pat", "+15553456789"))
+    t = html.unescape(client.get("/settings").text)
+    assert re.findall(r"(\w+) has no phone number and no private link, so they can't leave", t) == ["Ben"]
+
+
+def test_private_links_without_saved_callers(dash, client):
+    set_message_page(dash, PAGE)
+    t = client.get("/settings").text
+    assert _link_rows(t) == [] and "<button" not in _links(t)
+    assert "Save someone in the list above first." in _links(t)
+
+
+@pytest.mark.parametrize("page", [None, ""])
+def test_private_links_need_a_phone_line_that_has_them(dash, client, page):
+    set_message_page(dash, page)
+    _save_line(dash, LINK_ON, POP)
+    before = dash.store.settings.phone_line
+    section = _links(client.get("/settings").text)
+    assert NOT_YET in section and "<button" not in section
+    r = _post_link(client, "ava1")
+    assert r.status_code == 303 and r.headers["location"] == "/settings#private-links"
+    assert dash.store.settings.phone_line == before
+
+
+@pytest.mark.parametrize("page", [PAGE, None])
+def test_private_links_say_when_the_box_is_not_syncing(dash, client, page):
+    for minutes, stale in ((9, False), (11, True)):
+        set_message_page(dash, page, minutes=minutes)
+        assert (STALE in html.unescape(_links(client.get("/settings").text))) == stale
+        assert (STALE in html.unescape(client.get("/").text)) == stale
+
+
+def test_private_links_ask_before_a_link_stops(dash, client):
+    set_message_page(dash, PAGE)
+    _save_line(dash, Caller("q", '"Q" & co', "", link="c" * 64), POP, replace(LA, link=None))
+    forms = _link_forms(client.get("/settings").text)
+    assert forms == {
+        ("q", "create"): ("on", "Replace the link for &#34;Q&#34; &amp; co? The one they have "
+                                "stops working."),
+        ("q", "off"): ("on", "Turn off the link for &#34;Q&#34; &amp; co? They can&#39;t leave "
+                             "messages with it any more."),
+        ("pop1", "create"): ("on", "Replace the link for Pop? The one they have stops working."),
+        ("pop1", "off"): ("on", "Turn off the link for Pop? They can&#39;t leave messages with it "
+                                "any more."),
+        ("la1", "create"): ("", None)}
+
+
+@pytest.mark.parametrize("saved,action,shown", [
+    (NANA, "create", ""), (replace(NANA, link=None), "create", "on"), (NANA, "off", "")])
+def test_private_link_from_an_older_tab_changes_nothing(dash, client, saved, action, shown):
+    set_message_page(dash, PAGE)
+    _save_line(dash, saved)
+    before = dash.store.settings.phone_line
+    r = _post_link(client, "nana1", action, shown)
+    assert r.status_code == 400 and OUTDATED in r.text
+    assert 'id="new-link"' not in r.text and PAGE not in r.text
+    assert _link_rows(r.text) == _link_rows(client.get("/settings").text)
+    assert dash.store.settings.phone_line == before
+    assert dash.store.events.query("settings_changed") == []
+
+
+def test_private_links_tell_callers_with_the_same_name_apart(dash, client):
+    set_message_page(dash, PAGE)
+    _save_line(dash, LA, NANA, replace(POP, name="Nana", link=None))
+    t = client.get("/settings").text
+    assert _link_rows(t) == [
+        ("Grandma-La No link", ["Create link for Grandma-La"]),
+        ("Nana (caller 2) Link on", ["Replace link for Nana (caller 2)",
+                                     "Turn off link for Nana (caller 2)"]),
+        ("Nana (caller 3) No link", ["Create link for Nana (caller 3)"])]
+    assert "for Nana (caller 2)?" in _link_forms(t)["nana1", "off"][1]
+    assert "Private link for Nana (caller 3)</h2>" in _post_link(client, "pop1").text
+
+
+def test_reloading_a_new_link_does_not_post_again():
+    assert 'history.replaceState(null,"","/settings");' in JS
+
+
+@pytest.mark.parametrize("caller", [replace(NANA, link=None), NANA, replace(LINK_ON, hold=True, per_day=3)])
+def test_private_link_is_created_and_shown_once(dash, client, caplog, caller):
+    set_message_page(dash, PAGE)
+    _save_line(dash, LA, caller, POP, reply="la1")
+    with caplog.at_level(logging.DEBUG):
+        r = _post_link(client, caller.id)
+        later = [client.get(p).text for p in ("/settings", "/", "/recordings")]
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    secret = _secret(r.text)
+    link = sha256(secret.encode()).hexdigest()
+    assert re.fullmatch(r"[A-Za-z0-9_-]{43}", secret) and r.text.count(secret) == 1
+    assert dash.store.settings.phone_line == PhoneLine((LA, replace(caller, link=link), POP), "la1")
+    assert ("It starts working within a minute or so while the box is online. This link is shown "
+            "only now. You can send it again from the chat, or create a new one.") in r.text
+    assert (OLD_LINK in r.text) == bool(caller.link)
+    assert "<h1>Settings</h1>" in r.text and 'action="/settings/phone-line"' in r.text
+    assert f'name="phone_line_seen" value="{_seen(client)}"' in r.text
+    events = dash.store.events.query("settings_changed")
+    assert [e.payload for e in events] == [{"keys": ["phone_line"]}]
+    everything = [*later, caplog.text, *(str(e) for e in dash.store.events.query())]
+    assert not [t for t in everything if secret in t or link in t]
+
+
+def test_private_link_buttons_say_whose_it_is(dash, client):
+    set_message_page(dash, PAGE)
+    _save_line(dash, Caller("q", '"Q" & co', ""))
+    t = _post_link(client, "q").text
+    shown = t[t.index('id="new-link"'):t.index("Quiet hours")]
+    assert _text(re.search(r'<h2 tabindex="-1">(.*?)</h2>', shown)[1]) == 'Private link for "Q" & co'
+    assert re.findall(r'<button [^>]*aria-label="([^"]*)"[^>]*>(.*?)</button>', shown) == [
+        ("Share link for &#34;Q&#34; &amp; co", "Share link"),
+        ("Copy link for &#34;Q&#34; &amp; co", "Copy")]
+    assert re.search(r'<p [^>]*id="link-msg" role="status"', shown)
+
+
+def test_private_link_is_turned_off(dash, client):
+    set_message_page(dash, PAGE)
+    _save_line(dash, LINK_ON, NANA, reply="ava1")
+    for _ in range(2):
+        r = _post_link(client, "ava1", "off")
+        assert r.status_code == 303 and r.headers["location"] == "/settings?msg=link_off"
+        assert dash.store.settings.phone_line == PhoneLine((AVA, NANA), "ava1")
+        assert [e.payload for e in dash.store.events.query("settings_changed")] == [
+            {"keys": ["phone_line"]}]
+    t = client.get(r.headers["location"]).text
+    assert "The link is off. It stops working within a minute or so while the box is online." in t
+    assert _link_rows(t)[0] == ("Ava's mom No link", ["Create link for Ava's mom"])
+
+
+def test_private_link_refuses_what_it_does_not_know(dash, client):
+    set_message_page(dash, PAGE)
+    _save_line(dash, LINK_ON)
+    before = dash.store.settings.phone_line
+    for action in ("create", "off"):
+        for caller_id in ("gone1", "default"):
+            r = _post_link(client, caller_id, action)
+            assert r.status_code == 303 and r.headers["location"] == "/settings?msg=not_found"
+        assert _post_link(client, "ava1", action, "on", token="wrong").status_code == 403
+        r = _post_link(dash.client(), "ava1", action, "on", page="/login")
+        assert r.status_code == 303 and r.headers["location"].startswith("/login")
+    assert _post_link(client, "ava1", "x").status_code == 404
+    assert dash.store.settings.phone_line == before
+    assert dash.store.events.query("settings_changed") == []
 
 
 # -- calls from people who are not on the list
@@ -1830,15 +2091,15 @@ def test_archive_shows_the_callers_names(dash, client):
 
 
 def test_message_names_are_escaped_and_numbers_stay_hidden(dash, client):
-    _save_line(dash, Caller("q1", '"Q" & co', "+15553456789"), reply="q1")
-    _message(dash, "q", "q1")
-    _message(dash, "gone", "gone1", "<i>Z")
+    _save_line(dash, Caller("caller_q1", '"Q" & co', "+15553456789"), reply="caller_q1")
+    _message(dash, "q", "caller_q1")
+    _message(dash, "gone", "caller_gone1", "<i>Z")
     dash.populate()
     for page in ("/", "/recordings", "/archive?kind=recordings"):
         t = client.get(page).text
         assert "&#34;Q&#34; &amp; co" in t and "<i>" not in t, page
         assert page == "/" or "&lt;i&gt;Z" in t
-        assert "5553456789" not in t and "q1" not in t and "gone1" not in t, page
+        assert "5553456789" not in t and "caller_q1" not in t and "caller_gone1" not in t, page
 
 
 def test_childs_message_names_who_hears_it(dash, client, items):
