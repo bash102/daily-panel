@@ -117,7 +117,8 @@ JS = r"""
         was:e.getAttribute("data-saved"),old:e.getAttribute("data-number"),
         who:e.getAttribute("data-who"),link:e.hasAttribute("data-link"),
         heard:e.hasAttribute("data-hears")};});
-    if(rows.some(function(r){return !r.name&&(r.number||r.hears);}))return "";
+    var empty=!rows.some(function(r){return r.name||r.number;});
+    if(!empty&&rows.some(function(r){return !r.name&&(r.number||r.hears);}))return "";
     var people=rows.filter(function(r){return r.was;});
     [function(r,p){return r===p;},
      function(r,p){return r.number===p.old&&(r.number||r.was);}
@@ -129,11 +130,12 @@ JS = r"""
         "Remove "+p.who+"? ")+p.who+"'s messages stop playing and stay in the archive under that name."+
         (p.link?" "+p.who+"'s private link stops working.":"");});
     var child=f.getAttribute("data-child"),heard=people.find(function(p){return p.heard;});
-    var hears=rows.find(function(r){return r.hears;});
+    var hears=empty?people[0]&&{name:"Grandma-La"}:rows.find(function(r){return r.hears;});
     if(heard&&hears===heard&&heard.is!==heard)
       asks.push("Nobody will hear "+child+"'s messages until you choose someone.");
-    else if(heard&&hears&&hears.is!==heard)
-      asks.push(hears.name+" will hear "+child+"'s new messages. The ones for "+heard.who+
+    else if(hears&&(!heard||hears.is!==heard))
+      asks.push(hears.name+" will hear "+child+"'s new messages. The ones for "+
+        (heard&&!empty?heard.who:"anyone else")+
         " stop playing on the phone line for good, and stay in the archive.");
     return asks.join("\n");}
   function isSettings(f){return f.getAttribute("action").indexOf("/settings")===0;}

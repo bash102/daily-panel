@@ -329,7 +329,7 @@ def _reply_saved(contact: "Caller", eng: "Engine", step: RecordStep, rec, error)
                                  meta={"to": contact.name, "to_id": contact.id})
         line = effective(store.settings.phone_line)
         if r.id in store.recordings.not_for(None, line.caller(line.reply_contact)):
-            store.recordings.withhold(r.id)  # the listener changed while the child talked
+            store.recordings.withhold(r.id)
     eng.enqueue_upload(rel, rec.path)
     store.events.append(EventType.RECORDING, {
         "slot": Slot.CHILD_USER.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},

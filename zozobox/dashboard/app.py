@@ -1213,6 +1213,7 @@ def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
 
 def _keep_with_their_names(store: Store, saved: PhoneLine, line: PhoneLine) -> None:
     """Call with `line` replacing `saved`: messages stay with whom they are from or for."""
+    store.recordings.assign_old(saved)
     for c in saved.callers:
         if line.caller(c.id) is None:
             store.recordings.keep_name(c)

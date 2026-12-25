@@ -412,6 +412,8 @@ Do this after [DEPLOY.md, "Updating the phone line for private links"](DEPLOY.md
 
 Start only when **Recordings** shows no message from the child in review or waiting to be published, and none waits in **Approvals**: the test would replace it.
 
+Step 2 also withholds, for good, everything the child recorded for the person who hears the messages now. It stays in the archive, but they can't play it again after step 14. If they should keep it, leave the choice as it is in step 2 and skip steps 11 to 14.
+
 The test caller has no number, so no text is sent while they hear the child's messages. A message from the child that is published during this check is texted to nobody.
 
 **Create and share the link**
