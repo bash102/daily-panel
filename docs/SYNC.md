@@ -205,7 +205,7 @@ Each pass:
 - Never call the worker directly. The sync client uploads the command.
 - Deleting a caller's message is local only (`store.recordings.withhold`). The archive keeps it.
 - Settings changes, the caller list included, need no action. The next pass notices them and pushes `control/config.json`.
-- Keep a caller's `id` when only the name or only the number changes. The messages and the link belong to the id. Someone new gets a new id and no link. A caller without a number keeps the id when a new name is typed over the old one.
+- Keep a caller's `id` when only the name or only the number changes. The messages belong to the id. The link belongs to the id and the name: a new name sets it to `null`. Someone new gets a new id and no link. A caller without a number keeps the id when a new name is typed over the old one.
 - Creating, replacing or turning off a link changes the caller's `link` in `phone_line`, so the next pass pushes it. Show a new secret once, and never store or log it.
 - The dashboard reads rejected calls from the `phone_rejected` events, not from the worker.
 - Phone numbers and names in `phone_line`, message `meta` and `phone_rejected` events must not reach a log. Nor may a link's secret or hash.
