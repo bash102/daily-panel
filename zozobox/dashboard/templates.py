@@ -106,7 +106,7 @@ JS = r"""
     // A second click would make another link, and the first address would be lost.
     else if(f.classList.contains("link"))[].forEach.call(f.elements,function(e){
       if(e.type==="submit")e.disabled=true;});});
-  // Follows _with_saved_ids in app.py, which decides who each row is.
+  // Must match _with_saved_ids in app.py, or the question says something the save does not do.
   function callerChanges(f){
     var rows=[].map.call(f.querySelectorAll("[name=caller_name]"),function(e){
       var typed=e.closest("fieldset").querySelector("[name=caller_number]").value;
@@ -115,7 +115,7 @@ JS = r"""
         number:digits.length===10&&typed.indexOf("+")<0?"1"+digits:digits,
         was:e.getAttribute("data-saved"),old:e.getAttribute("data-number"),
         who:e.getAttribute("data-who"),link:e.hasAttribute("data-link")};});
-    if(rows.some(function(r){return r.number&&!r.name;}))return ""; // refused, so nothing changes
+    if(rows.some(function(r){return r.number&&!r.name;}))return "";
     var people=rows.filter(function(r){return r.was;});
     [function(r,p){return r===p&&(r.name===p.was||r.number&&r.number===p.old);},
      function(r,p){return r.number&&r.number===p.old;},
