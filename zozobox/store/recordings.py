@@ -300,7 +300,8 @@ class RecordingSlots:
         """The child's messages that `after` must not hear, because they were
         recorded for someone else. The older ones count too: the cloud plays the
         newest one that is not withheld. Those that don't say whom they are for
-        are from before that was kept, so they were for `before`."""
+        are from before that was kept, so they are marked as for `before`. The fallback
+        caller and a listed one with that name are the same person."""
         with self._db.tx() as c:
             if before is not None:
                 c.execute("UPDATE recordings SET meta=json_set(meta, '$.to', ?, '$.to_id', ?) "
@@ -310,9 +311,9 @@ class RecordingSlots:
                 return []
             rows = c.execute(
                 "SELECT id FROM recordings WHERE slot=? AND status<>'withheld' "
-                "AND json_extract(meta, '$.to_id')<>? AND NOT (json_extract(meta, '$.to_id')=? "
-                "AND json_extract(meta, '$.to')=?)",
-                (Slot.CHILD_USER.value, after.id, DEFAULT_ID, after.name)).fetchall()
+                "AND json_extract(meta, '$.to_id')<>? AND NOT (? IN (json_extract(meta, '$.to_id'), ?) "
+                "AND lower(json_extract(meta, '$.to'))=lower(?))",
+                (Slot.CHILD_USER.value, after.id, DEFAULT_ID, after.id, after.name)).fetchall()
         return [r["id"] for r in rows]
 
     def mark_heard(self, rec_id: str, at: datetime | None = None) -> Recording:

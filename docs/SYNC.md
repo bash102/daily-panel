@@ -139,7 +139,7 @@ The body is a WAV clip of up to 5 MB. The answer is `{"text": "I'm happy."}`, wi
   - it is not quiet hours now
   - its `media_key` object exists in R2. The "new" command may arrive before the audio; the message then waits for it.
 - On publishing, the worker texts the reply contact "New message from <child_name>! Call <TWILIO_FROM_NUMBER> to listen." once per published message (retried up to 5 times on failure, to whoever is the reply contact by then). With no reply contact at that moment, or one without a number, nobody is texted about that message, then or later.
-- The reply contact's "press 1", and their message page, play the newest (by `recorded_at`) published, non-withheld message. After a withhold, they hear the previous published one. The message does not record whom it was for, so a new reply contact also hears the latest one already published.
+- The reply contact's "press 1", and their message page, play the newest (by `recorded_at`) published, non-withheld message. After a withhold, they hear the previous published one. The worker doesn't know whom a message was for. The box withholds the earlier ones when someone else becomes the reply contact (see "Dashboard (M9) obligations").
 
 ## The message page
 
@@ -206,7 +206,7 @@ Each pass:
 - Deleting a caller's message is local only (`store.recordings.withhold`). The archive keeps it.
 - Settings changes, the caller list included, need no action. The next pass notices them and pushes `control/config.json`.
 - Keep a caller's `id` and `link` while the name stays the same, also when the number changes. The messages belong to the id. A new name is someone new: a new id and no link.
-- The child's recordings carry `to` and `to_id` in their `meta`: who they were recorded for. When the reply contact becomes someone else, withhold every earlier one as above, not only the newest: the cloud plays the newest published message that isn't withheld. Queue this in the transaction that saves the list, because withholds are sent before the new `control/config.json`.
+- The child's recordings carry `to` and `to_id` in their `meta`: who they were recorded for. When the reply contact becomes someone else, withhold every earlier one with both steps above, not only the newest: the cloud plays the newest published message that isn't withheld. Queue this in the transaction that saves the list, because withholds are sent before the new `control/config.json`, which waits until the cloud has confirmed them all.
 - Creating, replacing or turning off a link changes the caller's `link` in `phone_line`, so the next pass pushes it. Show a new secret once, and never store or log it.
 - The dashboard reads rejected calls from the `phone_rejected` events, not from the worker.
 - Phone numbers and names in `phone_line`, message `meta` and `phone_rejected` events must not reach a log. Nor may a link's secret or hash.

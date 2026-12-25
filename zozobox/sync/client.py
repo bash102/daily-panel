@@ -388,6 +388,11 @@ class SyncClient:
             (CONTROL_PREFIX, DONE, f"{CONTROL_PREFIX}*-withhold.json", CONTROL_PREFIX, item.remote_key),
         ) is not None
 
+    def _withhold_waits(self) -> bool:
+        return self.store.db.query_one(
+            "SELECT 1 FROM outbox WHERE status<>? AND remote_key GLOB ? LIMIT 1",
+            (DONE, f"{CONTROL_PREFIX}*-withhold.json")) is not None
+
     def _upload(self, item, rep: SyncReport) -> bool:
         """Try one claimed item. False means stop this pass (offline or auth)."""
         try:
@@ -398,6 +403,9 @@ class SyncClient:
                 return True
             if _is_new_command(item.remote_key) and self._newer_withhold_waits(item):
                 raise CloudError("waiting for the cloud to confirm withholding a newer message")
+            # It may name a new listener, who must not hear what is being withheld.
+            if item.remote_key == CONFIG_KEY and self._withhold_waits():
+                raise CloudError("waiting for the cloud to confirm withholding a message")
             if item.is_file:
                 path = item.local_path
                 assert path is not None

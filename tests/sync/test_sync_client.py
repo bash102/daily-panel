@@ -447,6 +447,31 @@ def test_withhold_goes_first_and_ignores_its_backoff(client, cloud, store, clock
     assert cloud.child[rec.id].status == "withheld"
 
 
+def test_config_waits_until_every_withhold_is_confirmed(client, cloud, store, clock, monkeypatch):
+    """Else a new listener could hear what was recorded for the old one."""
+    rec = save_child_take(store)
+    client.run_once()
+    before = cloud.json_object("control/config.json")
+    store.recordings.withhold(rec.id)
+    enqueue_withhold(store, rec.id)
+    store.settings.child_name = "Ada"
+    put_json = client.api.put_json
+
+    def refuse_withholds(key, record):
+        if key == child_withhold_key(rec.id):
+            raise CloudError("busy", status=500)
+        return put_json(key, record)
+
+    monkeypatch.setattr(client.api, "put_json", refuse_withholds)
+    client.run_once()
+    assert cloud.json_object("control/config.json") == before
+    monkeypatch.undo()
+    clock.advance(minutes=10)
+    client.run_once()
+    assert cloud.child[rec.id].status == "withheld"
+    assert cloud.json_object("control/config.json") != before
+
+
 def test_new_command_for_purged_reply_is_dropped(client, cloud, store):
     cloud.offline = True
     rec = save_child_take(store)

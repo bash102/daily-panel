@@ -9,7 +9,7 @@ from zozobox.buttons import ButtonArbiter
 from zozobox.config import ButtonConfig, Role
 from zozobox.engine import RecordStep
 from zozobox.leds import LedState
-from zozobox.phone_line import announce_key, dump_phone_line, invite_key, PhoneLine
+from zozobox.phone_line import announce_key, Caller, dump_phone_line, invite_key, PhoneLine
 from zozobox.store import RecStatus, Slot
 
 RED = Role.MESSAGES
@@ -395,6 +395,20 @@ def test_reply_is_saved_and_queued(make_box):
     assert any(i.remote_key == live.media for i in box.store.outbox.pending())
     ev = box.events("recording")[-1]
     assert ev.payload["saved"] is True and ev.media == live.media
+
+
+@pytest.mark.parametrize("listener,status", [
+    ("nana1", RecStatus.LIVE), (None, RecStatus.LIVE), ("ben1", RecStatus.WITHHELD)])
+def test_reply_is_only_for_whoever_the_invite_named(make_box, listener, status):
+    """Also when a parent saves another listener while the child talks."""
+    nana, ben = Caller("nana1", "Nana", ""), Caller("ben1", "Ben", "")
+    box = make_box(takes=[FakeTake(duration_s=4.0)])
+    box.store.settings.phone_line = PhoneLine((nana, ben), "nana1")
+    box.record_reply()
+    box.store.settings.phone_line = PhoneLine((nana, ben), listener)
+    box.step_through()
+    rec, = box.store.recordings.history(Slot.CHILD_USER)
+    assert (rec.meta["to"], rec.meta["to_id"], rec.status) == ("Nana", "nana1", status)
 
 
 def test_led_fast_pulse_while_recording_and_no_speaker_audio(make_box):

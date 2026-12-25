@@ -277,7 +277,6 @@ def held_messages(store: Store) -> list[tuple[Recording, str]]:
     callers = describe_messages(store, recs)
     child, to = child_names(store.settings.child_name, PANEL_CHILD)["child"], reply_name(store)
 
-
     def own(rec: Recording) -> str:
         name = rec.meta.get("to") or to
         return f"{child} to {name}" if name else child
