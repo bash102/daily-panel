@@ -162,8 +162,7 @@ class App:
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
         if self.store is None:
             self.store = Store(cfg.data_dir)  # never recover_outbox: the sync process owns it
-        # [audio] default_volume is both volumes until the dashboard sets them. The
-        # engine applies the store's volumes, so seed them once (first run only).
+        # Without this the engine ignores [audio] default_volume.
         for key in ("handset_volume", "speaker_volume"):
             if not self.store.settings.is_set(key):
                 self.store.settings.set(key, cfg.audio.default_volume)

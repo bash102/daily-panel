@@ -65,7 +65,7 @@ class AudioConfig:
         default_factory=lambda: CardConfig(card="Headphones", mixer_control="PCM", max_fraction=0.7)
     )
     mic: MicConfig = field(default_factory=MicConfig)
-    default_volume: float = 0.7  # both dashboard volumes until the store says otherwise
+    default_volume: float = 0.7
     aplay: str = "aplay"
     arecord: str = "arecord"
     amixer: str = "amixer"

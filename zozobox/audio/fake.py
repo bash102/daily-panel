@@ -76,11 +76,11 @@ class FakeAudioOut:
     def __init__(self, *, auto_finish: bool = False, volume: float = 0.7, check_files: bool = False):
         self.auto_finish = auto_finish
         self.check_files = check_files
-        self.volumes = (volume, volume)  # handset, speaker
+        self.volumes = (volume, volume)
         self.plays: list[Played] = []
         self.muted_plays: list[tuple[Path, Output]] = []
         self.failed_plays: list[tuple[Path, Output]] = []
-        self.volume_calls: list[tuple[float, float]] = []  # handset, speaker
+        self.volume_calls: list[tuple[float, float]] = []
         self.stop_all_calls = 0
         self._mute_depth = 0
         self._lock = threading.Lock()

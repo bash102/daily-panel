@@ -220,7 +220,7 @@ def test_speaker_muted_stops_speaker_and_blocks_new(wav):
         assert sp.devices()[n:] == ["plughw:CARD=Phone,DEV=0"]
         silent = out.play(wav, Output.SPEAKER)
         assert silent.done and not silent.failed
-        out.set_volume(0.5, 1.0)  # dashboard change while muted keeps speaker at 0
+        out.set_volume(0.5, 1.0)
         assert run.cmds[-1][-1] == "0%"
         with out.speaker_muted():  # nested
             pass

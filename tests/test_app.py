@@ -54,18 +54,15 @@ def test_fake_build_and_close(tmp_path):
 
 
 def test_box_toml_default_volume_seeds_the_store_once(tmp_path):
-    # [audio] default_volume is both volumes until the dashboard sets them. The
-    # engine applies the store's volumes, so they must be seeded from box.toml
-    # (it used to fall back to the store's hard-coded 0.7 and ignore box.toml).
     cfg = cfg_for(tmp_path)
     cfg = dataclasses.replace(cfg, audio=dataclasses.replace(cfg.audio, default_volume=0.95))
     a = App(cfg, fake=True, start_threads=False).build()
     assert a.store.settings.handset_volume == a.store.settings.speaker_volume == 0.95
-    a.store.settings.speaker_volume = 0.4  # changed on the dashboard
+    a.store.settings.speaker_volume = 0.4
     a.close()
     b = App(cfg, fake=True, start_threads=False).build()
     assert b.store.settings.handset_volume == 0.95
-    assert b.store.settings.speaker_volume == 0.4  # a restart never overrides the dashboard
+    assert b.store.settings.speaker_volume == 0.4
     b.close()
 
 

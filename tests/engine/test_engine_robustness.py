@@ -173,7 +173,7 @@ def test_volume_applied_at_start_and_on_change(box):
     assert box.audio.volume_calls == [(0.7, 0.7)]
     box.store.settings.speaker_volume = 0.4
     box.tick()
-    assert box.audio.volume_calls == [(0.7, 0.7)]  # polled, not instant
+    assert box.audio.volume_calls == [(0.7, 0.7)]
     box.clock.advance(box.settings.state_poll_s)
     box.tick()
     assert box.audio.volume_calls == [(0.7, 0.7), (0.7, 0.4)]
