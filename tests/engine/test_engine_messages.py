@@ -907,7 +907,7 @@ def test_long_hold_records_without_a_parents_request(make_box):
     box.press(RED)
     box.long_hold(RED)
     assert box.playing() == [INVITE] and box.eng.current.name == "record_message"
-    box.release(RED)  # letting go during the invite doesn't cancel it
+    box.release(RED)
     box.step_through()
     assert box.sounds() == [INVITE, "beep"] and saved(box).duration_s == 4.0
     assert saved(box).meta == {"to": "Grandma-La", "to_id": "default"}
@@ -924,7 +924,7 @@ def test_long_hold_leaves_the_message_it_interrupts_unheard(make_box, announced)
     assert box.playing() == [invite_key("Ben")]
     assert not heard(box, "c") and box.store.daily.message_cursor is None
     box.release(RED)
-    box.press(RED)  # no, thanks
+    box.press(RED)
     box.release(RED)
     box.tick()
     box.press(RED)
@@ -949,7 +949,7 @@ def test_long_hold_just_after_the_message_ended_leaves_it_heard(quiet_names):
     line = box.store.settings.phone_line
     box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, "ben"))
     box.press(RED)
-    box.audio.plays[-1].proc.finish()  # played to its end, not polled yet
+    box.audio.plays[-1].proc.finish()
     box.long_hold(RED)
     assert box.eng.current.name == "record_message" and heard(box, "c")
     assert box.store.daily.message_cursor == "c"
@@ -1007,7 +1007,7 @@ def test_long_hold_of_another_button_or_after_one_records_nothing(box):
 def test_long_hold_of_another_button_does_not_use_up_reds(box):
     box.add_story()
     box.press(Role.STORY)
-    box.press(RED)  # both are down
+    box.press(RED)
     box.long_hold(Role.STORY)
     assert not box.eng.busy
     box.long_hold(RED)

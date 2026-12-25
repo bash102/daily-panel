@@ -124,7 +124,7 @@ def test_hold_is_sent_once_while_still_down():
 def test_each_press_can_become_a_long_hold():
     a, _ = arb()
     a.edge(R, True, 10.0)
-    assert a.tick(13.5) == [Hold(R, 13.5), LongHold(R, 13.5)]  # a late tick keeps the order
+    assert a.tick(13.5) == [Hold(R, 13.5), LongHold(R, 13.5)]
     a.edge(R, False, 14.0)
     a.edge(R, True, 20.0)
     a.tick(21.0)

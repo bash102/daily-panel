@@ -105,7 +105,7 @@ class Engine:
         self._lock = threading.RLock()
         self._recent_clips: collections.deque[Path] = collections.deque(maxlen=max(self.settings.recent_clips, 1))
         self._red_waiting = False  # a red press during a message: skip or hold?
-        self._may_record = False  # the latest press was red, and can become a long hold
+        self._may_record = False
         self._red_waiting_until = -math.inf  # the arbiter has told by then, if it ever does
         self._chord_thread: threading.Thread | None = None  # the app handling the chord
         self._request_write_failed = False  # logged already
@@ -394,14 +394,14 @@ class Engine:
         exp = builders.build_record_message(self, ev.button)
         if exp is None:
             return
-        if cur is not None:  # this same press started it, so it wasn't listened to
+        if cur is not None:  # started by this press: the Hold before stopped any other
             self._cancel(cur, "record")
             cursor, heard_at = cur.data["before"]
             try:
                 self.store.daily.set_message_cursor(cursor)
                 if heard_at is None:
                     self.store.recordings.mark_unheard(cur.data["message"])
-            except Exception:  # purged meanwhile, say: the child still records
+            except Exception:  # the child still records
                 log.exception("could not put message %s back", cur.data["message"])
         if self._idle():
             self._begin(exp)

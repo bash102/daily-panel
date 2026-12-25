@@ -273,7 +273,7 @@ def build_messages(eng: "Engine", btn: Btn) -> Experience | None:
              PlayStep(store.media_path(msg.media), label="caller_message", on_started=started)]
     exp = Experience("messages", steps, button=btn, role=Role.MESSAGES)
     exp.data["message"] = msg.id
-    exp.data["before"] = (cursor, msg.heard_at)  # what a long hold puts back
+    exp.data["before"] = (cursor, msg.heard_at)
     return exp
 
 
