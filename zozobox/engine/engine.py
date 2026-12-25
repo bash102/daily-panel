@@ -13,7 +13,8 @@ At most one experience runs at a time. A press of another button cancels it
 the role's skip rule. While a caller's message plays, that press waits: its
 release skips to the next message, a hold stops. A long hold of the messages
 button records a message from the child, whether or not one plays. Only the
-message a parent asks for on the dashboard starts without a press. Nothing in
+message a parent asks for on the dashboard and the bell for a caller's new
+message start without a press. Nothing in
 here may crash the box: every failure is logged, the experience in progress
 ends, and the engine carries on.
 """
@@ -51,6 +52,7 @@ class EngineSettings:
 
     click: Path | None = None  # short click on every accepted press (box speaker)
     beep: Path | None = None  # "start talking" beep before the caller reply
+    bell: Path | None = None  # a caller's new message arrived (box speaker)
     repeat_pause_s: float = 3.0  # letter: time for the child to repeat each word
     mood_record_s: float = 8.0
     classify_timeout_s: float = 20.0  # longer = treated as offline
@@ -116,6 +118,8 @@ class Engine:
         self._quiet: bool | None = None
         self._next_state_poll = -math.inf
         self._next_led_refresh = -math.inf
+        self._known_messages: set[str] | None = None  # None: not looked yet
+        self._to_ring: set[str] = set()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._click_retry_until: float | None = None
@@ -643,12 +647,18 @@ class Engine:
             if day != self._day or quiet != self._quiet:
                 if self._day is not None and day != self._day:
                     log.info("box day rolled over to %s", day)
+                if quiet != self._quiet:
+                    self._known_messages = None  # what came just before the change doesn't ring
                 self._day, self._quiet = day, quiet
                 if quiet:
                     self._red_waiting = False
                 force = True
         if force or now >= self._next_led_refresh:
             self._refresh_leds()
+            try:
+                self._check_bell()
+            except Exception:
+                log.exception("new-message bell failed")
         if poll_requests:
             self._check_request()
 
@@ -668,6 +678,21 @@ class Engine:
         except Exception:
             log.exception("LED state computation failed")
         self._apply_leds()
+
+    def _check_bell(self) -> None:
+        """Ring once for callers' messages that can now be played for the first
+        time: at the next check, so that several sync brings in ring together,
+        or once the box is free. Those that came in quiet hours don't ring."""
+        unheard = {rec.id for rec, _ in builders.playable_messages(self) if rec.heard_at is None}
+        if self._known_messages is None or self._quiet:
+            self._known_messages, self._to_ring = unheard, set()
+            return
+        new = unheard - self._known_messages
+        self._known_messages |= new
+        self._to_ring = (self._to_ring | new) & unheard
+        if self._to_ring and not new and self.settings.bell is not None and self._idle():
+            self._to_ring = set()
+            self._begin(builders.build_bell(self))
 
     def _has_new(self, role: Role) -> bool:
         store = self.store

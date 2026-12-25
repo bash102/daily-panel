@@ -7,7 +7,7 @@ import pytest
 from zozobox.audio import AlsaAudioOut, AudioConfig, CardConfig, FakeProc, FakeTake, Output
 from zozobox.buttons import ButtonArbiter
 from zozobox.config import ButtonConfig, Role
-from zozobox.engine import RecordStep
+from zozobox.engine import EngineSettings, RecordStep
 from zozobox.leds import LedState
 from zozobox.phone_line import announce_key, Caller, dump_phone_line, invite_key, PhoneLine
 from zozobox.store import RecStatus, Slot
@@ -1072,3 +1072,88 @@ def test_a_long_hold_answers_a_waiting_request(make_box):
     box.step_through()
     box.poll_state()
     assert not box.eng.busy and len(box.audio_in.calls) == 1
+
+
+# ----------------------------------------------------------------- bell ---
+
+
+@pytest.fixture
+def bell_box(make_box, tmp_path):
+    (tmp_path / "bell.wav").write_bytes(b"RIFF")
+    box = make_box(settings=EngineSettings(bell=tmp_path / "bell.wav"))
+    return fill(box, "Ana")
+
+
+def rings(box):
+    return [e.payload["what"] for e in box.events("play")].count("bell")
+
+
+def settle(box):
+    """A check that sees what is new, and the one that rings for it."""
+    box.refresh()
+    box.refresh()
+
+
+def test_new_messages_ring_one_bell_on_the_speaker(bell_box):
+    box = bell_box
+    settle(box)
+    assert rings(box) == 1 and box.eng.current.step.output is Output.SPEAKER
+    box.step_through()
+    settle(box)
+    assert rings(box) == 1  # not again for the same message
+    box.set_callers("Ana", "Ben", "Cleo")
+    for rec, name in (("b", "ben"), ("c", "cleo")):  # sync adds them one by one
+        box.add_caller_message(rec, name)
+        box.refresh()
+        assert rings(box) == 1
+    settle(box)
+    box.step_through()
+    settle(box)
+    assert rings(box) == 2
+
+
+def test_a_press_cuts_the_bell_off_and_plays_the_message(bell_box):
+    settle(bell_box)
+    bell_box.press(RED)
+    assert bell_box.playing() == [announce_key("Ana")]
+
+
+def test_the_bell_waits_until_the_box_is_free(bell_box):
+    box = bell_box
+    box.press(Role.STORY)
+    settle(box)
+    assert box.eng.busy and rings(box) == 0
+    box.step_through()
+    box.refresh()
+    assert rings(box) == 1
+
+
+def test_no_bell_for_a_message_heard_while_an_older_one_waits(bell_box):
+    box = bell_box
+    settle(box)
+    box.step_through()
+    box.press(Role.STORY)
+    box.set_callers("Ana", "Ben")
+    box.add_caller_message("b", "ben")
+    settle(box)
+    box.press(RED)
+    box.step_through()
+    settle(box)
+    assert heard(box, "b") and not heard(box, "a") and rings(box) == 1
+
+
+def test_messages_from_quiet_hours_or_on_the_box_at_its_start_do_not_ring(bell_box):
+    box = bell_box
+    box.eng._known_messages = None  # as after a restart
+    settle(box)
+    assert rings(box) == 0 and box.led(RED) is LedState.PULSE_NEW
+    box.store.settings.set_quiet_hours("09:00", "11:00")  # it is 10:00
+    box.poll_state()
+    box.set_callers("Ana", "Ben", "Cleo")
+    box.add_caller_message("b", "ben")
+    settle(box)
+    box.add_caller_message("c", "cleo")  # not seen before quiet hours end
+    box.clock.set_local(2026, 3, 10, 11, 1)
+    box.poll_state()
+    settle(box)
+    assert not box.eng._quiet and rings(box) == 0 and box.led(RED) is LedState.PULSE_NEW
