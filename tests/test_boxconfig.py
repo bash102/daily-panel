@@ -101,6 +101,8 @@ def test_env_data_dir_wins():
     ({"buttons": {"hold_s": 0.2}}, "hold_s"),
     ({"buttons": {"hold_s": 5.1}}, "hold_s"),
     ({"buttons": {"hold_s": float("nan")}}, "hold_s"),
+    ({"buttons": {"long_hold_s": 0.9}}, "long_hold_s"),
+    ({"buttons": {"long_hold_s": 10.1}}, "long_hold_s"),
 ])
 def test_bad_config_is_an_error(data, msg):
     with pytest.raises(ConfigError, match=msg):

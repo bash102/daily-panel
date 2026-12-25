@@ -45,7 +45,7 @@ from typing import Any, Callable, Sequence
 from .assets import BEEP, CLICK, ensure_chimes
 from .audio import AudioIn, AudioOut, FakeAudioIn, FakeAudioOut, FakeTake, Output
 from .boxconfig import AppConfig, ConfigError, load_app_config
-from .buttons import ButtonInput, FakeButtonBackend, Hold, ParentChord, Press, Release
+from .buttons import ButtonInput, FakeButtonBackend, Hold, LongHold, ParentChord, Press, Release
 from .config import Btn
 from .engine import (DirPhraseBook, Engine, FakeMoodClassifier, MoodResult, StorePhraseBook,
                      StoreSoundboard)
@@ -425,7 +425,7 @@ def key_reader(app: App, stop: threading.Event, stream=None) -> None:
     """--fake: map typed lines to presses on the FakeButtonBackend."""
     stream = stream or sys.stdin
     by_role = {r.value: btn for btn, r in app.cfg.box.roles.items()}
-    print("keys: r g b y | print messages soundboard story | hold | chord | q", flush=True)
+    print("keys: r g b y | print messages soundboard story | hold | record | chord | q", flush=True)
     for line in stream:
         word = line.strip().lower()
         if word in ("q", "quit", "exit"):
@@ -434,8 +434,8 @@ def key_reader(app: App, stop: threading.Event, stream=None) -> None:
         if word == "chord":
             app.buttons.events.put(ParentChord(app.clock()))
             continue
-        if word == "hold":
-            for kind in (Press, Hold, Release):
+        if word in ("hold", "record"):
+            for kind in (Press, Hold, *([LongHold] if word == "record" else []), Release):
                 app.buttons.events.put(kind(by_role["messages"], app.clock()))
             continue
         btn = KEYS.get(word) or by_role.get(word) or next((b for b in Btn if b.value == word), None)

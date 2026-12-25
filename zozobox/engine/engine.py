@@ -4,15 +4,16 @@ A deterministic, tick-driven state machine:
 
     eng = Engine(cfg, store, audio_out, audio_in, printer, leds, phrases,
                  mood_classifier, soundboard, clock=time.monotonic)
-    eng.handle(event)   # a buttons.Press, Hold, Release or ParentChord
+    eng.handle(event)   # a buttons.Press, Hold, LongHold, Release or ParentChord
     eng.tick()          # drive the running experience, periodic checks
     eng.start(button_input.events)   # or: a thread running both, every ~20 ms
 
 At most one experience runs at a time. A press of another button cancels it
 (no print) and starts that button's experience; a press of the same button is
 the role's skip rule. While a caller's message plays, that press waits: its
-release skips to the next message, a hold stops. Only the message a parent
-asks for on the dashboard starts without a press. Nothing in here may crash the
+release skips to the next message, a hold stops. A long hold of that button
+records a message from the child instead. Only the message a parent asks for on
+the dashboard starts without a press. Nothing in here may crash the
 box: every failure is logged, the experience in progress ends, and the engine
 carries on.
 """
@@ -31,7 +32,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..audio import AudioIn, AudioOut, Output
-from ..buttons import Hold, ParentChord, Press, Release
+from ..buttons import Hold, LongHold, ParentChord, Press, Release
 from ..config import BoxConfig, Btn, Role
 from ..leds import LedState
 from ..store import RECORD_MESSAGE, Kind, RequestStatus
@@ -104,6 +105,7 @@ class Engine:
         self._lock = threading.RLock()
         self._recent_clips: collections.deque[Path] = collections.deque(maxlen=max(self.settings.recent_clips, 1))
         self._red_waiting = False  # a red press during a message: skip or hold?
+        self._may_record = False  # the latest press was red, and can become a long hold
         self._red_waiting_until = -math.inf  # the arbiter has told by then, if it ever does
         self._chord_thread: threading.Thread | None = None  # the app handling the chord
         self._request_write_failed = False  # logged already
@@ -146,6 +148,8 @@ class Engine:
                     self._on_release(event)
                 elif isinstance(event, Hold):
                     self._on_hold(event)
+                elif isinstance(event, LongHold):
+                    self._on_long_hold(event)
                 elif isinstance(event, ParentChord):
                     self._on_chord(event)
                 else:
@@ -303,7 +307,7 @@ class Engine:
 
     # ------------------------------------------------------------ presses ---
     def _on_press(self, ev: Press) -> None:
-        self._red_waiting = False  # a hold or release only counts for the latest press
+        self._red_waiting = self._may_record = False  # a hold or release only counts for the latest press
         btn = ev.button
         role = self.roles.get(btn)
         if role is None:
@@ -313,6 +317,8 @@ class Engine:
         if self._is_quiet():
             self._quiet_press(btn, role, cur)
             return
+        # The press that ends a recording or its invite must not start another.
+        self._may_record = role is Role.MESSAGES and (cur is None or cur.name != "record_message")
         if cur is not None and cur.name == "messages":
             self._drive()  # it may have ended since the last tick
             cur = self.current
@@ -377,6 +383,26 @@ class Engine:
         if self.current is not None:
             self._cancel(self.current, "hold")
         self.store.daily.set_message_cursor(None)
+
+    def _on_long_hold(self, ev: LongHold) -> None:
+        """Record a message from the child, as when a parent asks for it."""
+        may, self._may_record = self._may_record, False
+        cur = self.current
+        if (not may or self.roles.get(ev.button) is not Role.MESSAGES or self._is_quiet()
+                or (cur is not None and cur.name != "messages")):
+            return
+        exp = builders.build_record_message(self, ev.button)
+        if exp is None:
+            return
+        if cur is not None:  # this same press started it, so it wasn't listened to
+            self._cancel(cur, "record")
+            cursor, heard_at = cur.data["before"]
+            self.store.daily.set_message_cursor(cursor)
+            if heard_at is None:
+                self.store.recordings.mark_unheard(cur.data["message"])
+            self._refresh_leds()
+        if self._idle():
+            self._begin(exp)
 
     def _quiet_press(self, btn: Btn, role: Role, cur: Experience | None) -> None:
         now = self.clock()

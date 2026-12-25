@@ -14,7 +14,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from zozobox.audio import FakeAudioIn, FakeAudioOut, FakeTake, Output
-from zozobox.buttons import Hold, ParentChord, Press, Release
+from zozobox.buttons import Hold, LongHold, ParentChord, Press, Release
 from zozobox.config import BoxConfig, LedConfig, Role
 from zozobox.engine.sources import phrase_base
 from zozobox.engine import (
@@ -102,6 +102,9 @@ class Box:
 
     def hold(self, role: Role) -> None:
         self.eng.handle(Hold(self.btn[role], self.clock.mono()))
+
+    def long_hold(self, role: Role) -> None:
+        self.eng.handle(LongHold(self.btn[role], self.clock.mono()))
 
     def tap(self, role: Role) -> None:
         self.press(role)

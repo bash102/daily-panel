@@ -38,6 +38,7 @@ class ButtonConfig:
     lockout_s: float = 1.0
     # An accepted press still down after this long is a hold (red: stop the messages).
     hold_s: float = 1.0
+    long_hold_s: float = 3.0
     # Hidden parent gesture: hold both for chord_hold_s.
     chord: tuple[Btn, Btn] = (Btn.RED, Btn.YELLOW)
     chord_hold_s: float = 5.0

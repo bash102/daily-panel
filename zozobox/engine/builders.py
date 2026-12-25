@@ -254,7 +254,8 @@ def build_messages(eng: "Engine", btn: Btn) -> Experience | None:
     """The next caller's message, after saying who it is from. The engine
     handles red presses while it plays (skip on release, stop on hold)."""
     store = eng.store
-    chosen = next_message(playable_messages(eng), store.daily.message_cursor)
+    cursor = store.daily.message_cursor
+    chosen = next_message(playable_messages(eng), cursor)
     if chosen is None:
         return None
     msg, caller = chosen
@@ -272,6 +273,7 @@ def build_messages(eng: "Engine", btn: Btn) -> Experience | None:
              PlayStep(store.media_path(msg.media), label="caller_message", on_started=started)]
     exp = Experience("messages", steps, button=btn, role=Role.MESSAGES)
     exp.data["message"] = msg.id
+    exp.data["before"] = (cursor, msg.heard_at)  # what a long hold puts back
     return exp
 
 

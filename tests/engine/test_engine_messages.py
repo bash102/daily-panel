@@ -897,3 +897,105 @@ def test_red_does_not_pulse_for_a_held_message(box):
     box.store.recordings.approve("g1")
     box.refresh()
     assert box.led(Role.MESSAGES) is LedState.PULSE_NEW
+
+
+# ------------------------------------------- a long hold records a message ---
+
+
+def test_long_hold_records_without_a_parents_request(make_box):
+    box = make_box(takes=[FakeTake(duration_s=4.0)])
+    box.press(RED)
+    box.long_hold(RED)
+    assert box.playing() == [INVITE] and box.eng.current.name == "record_message"
+    box.release(RED)  # letting go during the invite doesn't cancel it
+    box.step_through()
+    assert box.sounds() == [INVITE, "beep"] and saved(box).duration_s == 4.0
+    assert saved(box).meta == {"to": "Grandma-La", "to_id": "default"}
+
+
+@pytest.mark.parametrize("announced", [False, True])
+def test_long_hold_leaves_the_message_it_interrupts_unheard(make_box, announced):
+    box = fill(make_box(missing_phrases=[] if announced else [announce_key("Cleo")]), "Cleo", "Ben")
+    line = box.store.settings.phone_line
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, "ben"))
+    box.press(RED)
+    assert box.playing() == ([announce_key("Cleo")] if announced else ["c"])
+    box.long_hold(RED)
+    assert box.playing() == [invite_key("Ben")]
+    assert not heard(box, "c") and box.store.daily.message_cursor is None
+    box.release(RED)
+    box.press(RED)  # no, thanks
+    box.release(RED)
+    box.tick()
+    box.press(RED)
+    box.finish_audio() if announced else None
+    assert box.playing() == ["c"]
+
+
+def test_long_hold_during_a_message_stops_it_and_then_records(quiet_names):
+    box = quiet_names
+    line = box.store.settings.phone_line
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, line.callers[0].id))
+    waiting(box)
+    box.hold(RED)
+    assert not box.eng.busy
+    box.long_hold(RED)
+    assert box.eng.current.name == "record_message" and heard(box, "c")
+
+
+def test_the_press_that_ends_a_recording_does_not_start_another(make_box):
+    box = make_box(takes=[FakeTake(duration_s=60.0, wait_for_stop=True)])
+    box.record_reply()
+    box.step_through(until=recording(box))
+    box.press(RED)
+    box.tick()
+    box.hold(RED)
+    box.long_hold(RED)
+    assert not box.eng.busy and len(box.audio_in.calls) == 1
+
+
+def test_the_press_that_declines_the_invite_does_not_start_another(box):
+    box.request_message()
+    box.press(RED)
+    box.tick()
+    box.long_hold(RED)
+    assert not box.eng.busy and box.audio_in.calls == []
+
+
+def test_long_hold_of_another_button_or_after_one_records_nothing(box):
+    box.add_story()
+    box.press(RED)
+    box.press(Role.STORY)
+    box.long_hold(RED)
+    box.long_hold(Role.STORY)
+    assert box.eng.current.name == "story"
+
+
+def test_long_hold_in_quiet_hours_records_nothing(box):
+    box.press(RED)
+    box.store.settings.set_quiet_hours("09:00", "12:00")
+    box.long_hold(RED)
+    assert box.audio_in.calls == [] and INVITE not in box.sounds()
+
+
+def test_long_hold_without_a_listener_lets_the_message_play(quiet_names):
+    box = quiet_names
+    line = box.store.settings.phone_line
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, None))
+    box.press(RED)
+    box.long_hold(RED)
+    assert box.playing() == ["c"] and heard(box, "c")
+
+
+def test_listener_changed_while_the_child_talks(make_box):
+    box = make_box(takes=[FakeTake(duration_s=5.0, wait_for_stop=True)])
+    box.set_callers("Ana", "Ben")
+    line = box.store.settings.phone_line
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, "ana"))
+    box.record_reply()
+    box.step_through(until=recording(box))
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, "ben"))
+    box.press(RED)
+    box.tick()
+    assert box.store.recordings.live(Slot.CHILD_USER) is None
+    assert [r.meta["to"] for r in box.store.recordings.history(Slot.CHILD_USER)] == ["Ana"]
