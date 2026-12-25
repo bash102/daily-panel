@@ -106,32 +106,36 @@ JS = r"""
     // A second click would make another link, and the first address would be lost.
     else if(f.classList.contains("link"))[].forEach.call(f.elements,function(e){
       if(e.type==="submit")e.disabled=true;});});
-  // Must match _with_saved_ids in app.py, or the question says something the save does not do.
+  // Must match _with_saved_ids and parse_phone_form in app.py, or the question says something the save does not do.
   function callerChanges(f){
     var rows=[].map.call(f.querySelectorAll("[name=caller_name]"),function(e){
-      var typed=e.closest("fieldset").querySelector("[name=caller_number]").value;
+      var box=e.closest("fieldset"),typed=box.querySelector("[name=caller_number]").value;
       var digits=typed.replace(/\D/g,"");
       return {name:e.value.normalize("NFC").trim().replace(/ {2,}/g," "),
         number:digits.length===10&&typed.indexOf("+")<0?"1"+digits:digits,
+        hears:box.querySelector("[name=reply_contact]").checked,
         was:e.getAttribute("data-saved"),old:e.getAttribute("data-number"),
-        who:e.getAttribute("data-who"),link:e.hasAttribute("data-link")};});
-    if(rows.some(function(r){return r.number&&!r.name;}))return "";
+        who:e.getAttribute("data-who"),link:e.hasAttribute("data-link"),
+        heard:e.hasAttribute("data-hears")};});
+    if(rows.some(function(r){return !r.name&&(r.number||r.hears);}))return "";
     var people=rows.filter(function(r){return r.was;});
-    [function(r,p){return r===p&&(r.name===p.was||r.number&&r.number===p.old);},
-     function(r,p){return r.number&&r.number===p.old;},
-     function(r,p){return r.was&&!r.number&&!p.old&&r.name===p.was;},
-     function(r,p){return r===p&&!r.number&&!p.old;}
+    [function(r,p){return r===p;},
+     function(r,p){return r.number===p.old&&(r.number||r.was);}
     ].forEach(function(rule){rows.forEach(function(r){
-      var p=r.name&&!r.is&&people.find(function(p){return !p.now&&rule(r,p);});
+      var p=r.name&&!r.is&&people.find(function(p){return !p.now&&r.name===p.was&&rule(r,p);});
       if(p){r.is=p;p.now=r;}});});
-    return people.map(function(p){
-      var link=p.link?" "+p.who+"'s private link stops working.":"";
-      if(p.now)return p.now.name===p.was?"":
-        "Change "+p.who+" to "+p.now.name+"? The messages stay, under the new name."+link;
-      if(p.name&&!p.is)return "Change "+p.who+" to "+p.name+"? The number changes too, so this is "+
-        "a new person: "+p.who+"'s messages stop playing."+link;
-      return "Remove "+p.who+"? Their messages stop playing."+link;
-    }).filter(Boolean).join("\n");}
+    var asks=people.filter(function(p){return !p.now;}).map(function(p){
+      return (p.name&&!p.is?"Change "+p.who+" to "+p.name+"? "+p.name+" starts with no messages. ":
+        "Remove "+p.who+"? ")+p.who+"'s messages stop playing and stay in the archive under that name."+
+        (p.link?" "+p.who+"'s private link stops working.":"");});
+    var child=f.getAttribute("data-child"),heard=people.find(function(p){return p.heard;});
+    var hears=rows.find(function(r){return r.hears;});
+    if(heard&&hears===heard&&heard.is!==heard)
+      asks.push("Nobody will hear "+child+"'s messages until you choose someone.");
+    else if(heard&&hears&&hears.is!==heard)
+      asks.push(hears.name+" will hear "+child+"'s new messages. The ones for "+heard.who+
+        " stop playing on the phone line for good, and stay in the archive.");
+    return asks.join("\n");}
   function isSettings(f){return f.getAttribute("action").indexOf("/settings")===0;}
   // Compares with what the server sent, so it also sees what a button filled in.
   function unsaved(f){
@@ -294,7 +298,7 @@ MACROS = r"""
 {% elif sync.stale %}<p class="warn">No successful sync for a while: the cloud isn't getting updates (e.g. withheld messages) until it reconnects.</p>{% endif %}
 {%- endmacro %}
 {% macro rec_who(r, callers, child_name) -%}
-{% if r.slot.value == 'child_user' %}{{ child_name }}{% elif r.id in callers %}{{ callers[r.id].name }}{% else %}Caller{% endif %}
+{% if r.slot.value == 'child_user' %}{{ child_name }}{% if r.meta.to %} to {{ r.meta.to }}{% endif %}{% elif r.id in callers %}{{ callers[r.id].name }}{% else %}Caller{% endif %}
 {%- endmacro %}
 {% macro rec_status(r, callers={}) -%}
 {% if r.status.value == 'held' %}<a class="chip warn" href="/approvals">waiting for approval</a>
@@ -626,7 +630,7 @@ SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block 
 <p class="hint">A switch affects what arrives after you save. Anything already waiting stays on Approvals.</p>
 <label for="rd">Review delay for {{ child_name }}'s outgoing messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
 <p><button class="primary">Save settings</button></p></form>
-<form method="post" action="/settings/phone-line" class="card" autocomplete="off" id="phone-line"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
+<form method="post" action="/settings/phone-line" class="card" autocomplete="off" id="phone-line" data-child="{{ child_name }}"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
 <input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">
 <h2>Phone line</h2>
 {% if sync and sync.phone_number %}<p>Number to call: <a href="tel:{{ sync.phone_number }}">{{ sync.phone_number|phone }}</a></p>{% endif %}
@@ -637,7 +641,7 @@ SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block 
 {% macro link_button(c, action, text) %}<button form="link-{{ c.id }}-{{ action }}"{{ ' class="danger"'|safe if action == 'off' }} aria-label="{{ text }} link for {{ link_names[c.id] }}">{{ text }} link</button>{% endmacro %}
 {% macro caller_row(n, id="", name="", number="", hold="", per_day="") %}{% set c = saved.get(id) %}<fieldset><legend>Caller {{ n }}</legend>
 <input type="hidden" name="caller_id" value="{{ id }}">
-<div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"{% if c %} data-saved="{{ c.name }}" data-who="{{ link_names[id] }}" data-number="{{ c.number|replace('+', '') }}"{{ ' data-link' if c.link }}{% endif %}></div>
+<div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"{% if c %} data-saved="{{ c.name }}" data-who="{{ link_names[id] }}" data-number="{{ c.number|replace('+', '') }}"{{ ' data-link' if c.link }}{{ ' data-hears' if c.id == listener }}{% endif %}></div>
 <div><label for="pp{{ n }}">Phone number</label><input id="pp{{ n }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
 <div class="row"><div><label for="ph{{ n }}">Their messages</label><select id="ph{{ n }}" name="caller_hold"><option value=""{{ ' selected' if hold != '1' }}>Play right away</option><option value="1"{{ ' selected' if hold == '1' }}>Wait for my OK</option></select></div>
 <div><label for="pd{{ n }}">Messages per day</label><input id="pd{{ n }}" type="number" name="caller_per_day" value="{{ per_day }}" min="1" max="{{ max_per_day }}" placeholder="No limit"></div></div>
@@ -651,9 +655,8 @@ SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block 
 <noscript>{{ caller_row(phone.rows|length + 1) }}</noscript>
 <p><button type="button" id="add-caller">Add another caller</button></p>{% endif %}
 <fieldset><label class="small"><input type="radio" name="reply_contact" value=""{{ ' checked' if phone.reply == '' }}> Nobody hears {{ child_name }}'s messages</label></fieldset>
-<p class="hint">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
-<p class="hint">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
-<p class="hint">To replace someone, remove them and save, then add the new person in a new row. If you only type a new name in someone's row, their messages stay but their private link stops working.</p>
+<p class="hint">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody. Someone new hears only messages recorded for them.</p>
+<p class="hint">You can add several people before you save. To remove someone, clear both the name and the number, then save. A new name counts as a new person. The old person's messages stop playing and stay in the archive under the old name.</p>
 {% if sync and sync.message_page %}<p class="hint">A private link lets someone leave a message from their phone's browser, without calling and without a phone number here. Send it only to that person: anyone who has it can leave a message as them. The link of whoever hears {{ child_name }}'s messages also plays the latest one.</p>
 {% else %}<p class="hint">Private links need an updated phone line. If you just updated it, wait a minute and reload this page.</p>{% endif %}
 <p><button class="primary">Save phone line</button></p>

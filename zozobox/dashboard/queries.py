@@ -276,8 +276,13 @@ def held_messages(store: Store) -> list[tuple[Recording, str]]:
     recs = store.recordings.held()
     callers = describe_messages(store, recs)
     child, to = child_names(store.settings.child_name, PANEL_CHILD)["child"], reply_name(store)
-    own = f"{child} to {to}" if to else child
-    return [(r, callers[r.id].name if r.id in callers else own) for r in recs]
+
+
+    def own(rec: Recording) -> str:
+        name = rec.meta.get("to") or to
+        return f"{child} to {name}" if name else child
+
+    return [(r, callers[r.id].name if r.id in callers else own(r)) for r in recs]
 
 
 def record_request(store: Store) -> tuple[BoxRequest | None, bool]:

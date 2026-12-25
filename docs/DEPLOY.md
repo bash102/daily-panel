@@ -270,13 +270,13 @@ Weather, letter words and the fixed phrases never use the lists.
 | Change | What happens to that person's messages |
 |---|---|
 | Change only the number, or clear it | They stay, and so does the private link. |
-| Change only the name | They stay, under the new name, which needs a new clip. The private link stops working, because the new name may be someone else: create a new one. |
-| Change the name and the number in one save, also when there was no number before | It counts as someone else: the old message stops playing and the link stops working. To correct both for the same person, save twice. |
+| Change the name, with or without the number | A new name is a new person, also when it only fixes a typo. The old messages stop playing and stay in the archive under the old name, and the link stops working. The new person starts fresh: they need a new clip and a new link. |
 | Remove (clear both fields) | They stop playing, on the box and for the light. They stay in the archive and in the history. The link stops working. |
 | Add a removed person again | They start fresh: their old message stays silent until they leave a new one. |
-| Replace someone | Clear their row and save, then add the new person in a new row. In one save, a new person with the same number would keep the old messages. |
 
-Settings asks before it saves a new name or removes someone. The question needs JavaScript; without it, the save does the same without asking.
+**The child's messages belong to whoever they were recorded for.** When someone else is chosen to hear them, the earlier ones are withheld from the phone line for good and stay in the archive. Choosing Nobody and then the same person again keeps them. A new name in the listener's row doesn't inherit the role: nobody hears the messages until you choose.
+
+Settings asks before it saves a new name, a removal or a new listener. The question needs JavaScript; without it, the save does the same without asking.
 
 **New names are voiced** ("A message from <name>!") usually within a day. If spoken phrases wait for your approval, they then wait in **Approvals**. Until then the message plays without the announcement. To voice them now, run `zbox zozobox.content bootstrap` (see "Run content by hand").
 

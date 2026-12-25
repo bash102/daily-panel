@@ -289,6 +289,32 @@ class RecordingSlots:
             (ts_str(self._clock()),),
         )
 
+    def keep_name(self, caller: Caller) -> None:
+        """Before `caller` leaves the list: their messages stay under this name."""
+        with self._db.tx() as c:
+            c.execute("UPDATE recordings SET meta=json_set(meta, '$.caller_name', ?) "
+                      "WHERE slot=? AND caller_id=?",
+                      (caller.name, Slot.ALLOWED_CALLERS.value, caller.id))
+
+    def not_for(self, before: Caller | None, after: Caller | None) -> list[str]:
+        """The child's messages that `after` must not hear, because they were
+        recorded for someone else. The older ones count too: the cloud plays the
+        newest one that is not withheld. Those that don't say whom they are for
+        are from before that was kept, so they were for `before`."""
+        with self._db.tx() as c:
+            if before is not None:
+                c.execute("UPDATE recordings SET meta=json_set(meta, '$.to', ?, '$.to_id', ?) "
+                          "WHERE slot=? AND json_extract(meta, '$.to_id') IS NULL",
+                          (before.name, before.id, Slot.CHILD_USER.value))
+            if after is None:
+                return []
+            rows = c.execute(
+                "SELECT id FROM recordings WHERE slot=? AND status<>'withheld' "
+                "AND json_extract(meta, '$.to_id')<>? AND NOT (json_extract(meta, '$.to_id')=? "
+                "AND json_extract(meta, '$.to')=?)",
+                (Slot.CHILD_USER.value, after.id, DEFAULT_ID, after.name)).fetchall()
+        return [r["id"] for r in rows]
+
     def mark_heard(self, rec_id: str, at: datetime | None = None) -> Recording:
         return self._update(
             rec_id, "heard_at=COALESCE(heard_at, ?)", (ts_str(at or self._clock()),)

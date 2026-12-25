@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -287,7 +288,8 @@ def build_record_message(eng: "Engine", btn: Btn | None) -> Experience | None:
     invite = PlayStep(phrase=invite_key(contact.name))
     steps = [invite,
              PlayStep(eng.settings.beep, output=Output.SPEAKER, label="beep"),
-             RecordStep(store.media_path(rel), cap, _reply_saved, save_on_cancel=True,
+             RecordStep(store.media_path(rel), cap, partial(_reply_saved, contact),
+                        save_on_cancel=True,
                         name="caller-reply")]
 
     def same_press(eng: "Engine", exp: Experience) -> None:
@@ -302,7 +304,7 @@ def build_record_message(eng: "Engine", btn: Btn | None) -> Experience | None:
                       on_same_press=same_press)
 
 
-def _reply_saved(eng: "Engine", step: RecordStep, rec, error) -> None:
+def _reply_saved(contact: "Caller", eng: "Engine", step: RecordStep, rec, error) -> None:
     store = eng.store
     if error is not None or rec is None:
         log.warning("caller reply recording failed: %r", error)
@@ -321,7 +323,11 @@ def _reply_saved(eng: "Engine", step: RecordStep, rec, error) -> None:
     with store.db.tx():
         r = store.recordings.put(Slot.CHILD_USER, rel, duration_s=rec.duration_s,
                                  created_at=step.started_at,
-                                 held="child" in store.settings.holds)
+                                 held="child" in store.settings.holds,
+                                 meta={"to": contact.name, "to_id": contact.id})
+        line = effective(store.settings.phone_line)
+        if r.id in store.recordings.not_for(None, line.caller(line.reply_contact)):
+            store.recordings.withhold(r.id)  # the listener changed while the child talked
     eng.enqueue_upload(rel, rec.path)
     store.events.append(EventType.RECORDING, {
         "slot": Slot.CHILD_USER.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},

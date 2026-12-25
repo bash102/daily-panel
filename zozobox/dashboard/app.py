@@ -102,6 +102,8 @@ FLASH: dict[str, tuple[str, bool]] = {
     "phone_line_new_names": ("Phone line saved. New names are usually voiced within a day. If "
                              "spoken phrases wait for your OK, they then wait in Approvals.",
                              False),
+    "phone_line_no_listener": ("Phone line saved, but nobody hears your child's messages now. "
+                               "Choose who does, and save again.", False),
     "link_off": ("The link is off. It stops working within a minute or so while the box "
                  "is online.", False),
     "password_changed": ("Password changed. Other devices are logged out.", False),
@@ -851,6 +853,7 @@ def create_app(
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
                       unsaved=unsaved, max_callers=MAX_CALLERS, max_per_day=MAX_PER_DAY,
                       made=made, saved={c.id: c for c in store.settings.phone_line.callers},
+                      listener=store.settings.phone_line.reply_contact,
                       link_names=link_names(store.settings.phone_line),
                       sync=Q.safe(lambda: Q.sync_info(store), None, "sync status"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
@@ -907,6 +910,7 @@ def create_app(
                 return redirect("/settings", "saved")
             outdated = seen != phone_line_fingerprint(saved)
             if not outdated and not errors:
+                _keep_with_their_names(store, saved, line)
                 store.settings.phone_line = line
                 _log_event("settings_changed", {"keys": ["phone_line"]})
         if outdated:
@@ -919,6 +923,8 @@ def create_app(
         # An empty list already stood for Grandma-La, so her name isn't new.
         known = {c.name for c in effective(saved).callers}
         new_names = any(c.name not in known for c in line.callers)
+        if reply and line.callers and line.reply_contact is None:
+            return redirect("/settings", "phone_line_no_listener")
         return redirect("/settings", "phone_line_new_names" if new_names else "phone_line_saved")
 
     @app.post("/settings/phone-line/{caller_id}/link")
@@ -1184,30 +1190,35 @@ def phone_line_fingerprint(line: PhoneLine) -> str:
 
 def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
                     saved: PhoneLine) -> tuple[Caller, ...]:
-    """Give each caller the id of the saved person they are; the others keep their
-    new id. The private link stays only with the same name, because a new name may
-    be someone else. The rules go in order, each for all rows, and a saved person is
-    given out once. With a number, changing both the name and the number means
-    someone else typed over the row, and a saved caller's number in any other row is
-    that caller. Without one, a new name is a rename, unless it is the name of another
-    saved caller without a number whose own row was cleared or renamed in the same
-    save: then the row is that caller."""
+    """Give each caller the id and private link of the saved person they are; the
+    others keep their new id. A new name is a new person, so the messages and the
+    link stay with the old name. The same name is the same person in their own row,
+    whatever the number, and in another row with the same number. Without a number
+    that other row must be a saved one. A saved person is given out once."""
     unused = {c.id: c for c in saved.callers}
     ids = set(unused)
     out = list(callers)
     rules: tuple[Callable[[Caller, str, Caller], bool], ...] = (
-        lambda c, cid, old: cid == old.id and (c.name == old.name or c.number == old.number != ""),
-        lambda c, cid, old: c.number == old.number != "",
-        lambda c, cid, old: cid in ids and c.number == old.number == "" and c.name == old.name,
-        lambda c, cid, old: cid == old.id and c.number == old.number == "",
+        lambda c, cid, old: cid == old.id,
+        lambda c, cid, old: c.number == old.number and (c.number != "" or cid in ids),
     )
     for rule in rules:
         for i, (c, cid) in enumerate(zip(callers, posted, strict=True)):
-            old = next((o for o in unused.values() if rule(c, cid, o)), None)
+            old = next((o for o in unused.values() if c.name == o.name and rule(c, cid, o)), None)
             if old and out[i] is c:
                 del unused[old.id]
-                out[i] = replace(c, id=old.id, link=old.link if c.name == old.name else None)
+                out[i] = replace(c, id=old.id, link=old.link)
     return tuple(out)
+
+
+def _keep_with_their_names(store: Store, saved: PhoneLine, line: PhoneLine) -> None:
+    """Call with `line` replacing `saved`: messages stay with whom they are from or for."""
+    for c in saved.callers:
+        if line.caller(c.id) is None:
+            store.recordings.keep_name(c)
+    was, now = effective(saved), effective(line)
+    for rec_id in store.recordings.not_for(was.caller(was.reply_contact), now.caller(now.reply_contact)):
+        withhold_recording(store, rec_id)
 
 
 def parse_phone_form(rows: list[tuple[str, str, str, str, str]], reply: str | None,
@@ -1246,5 +1257,11 @@ def parse_phone_form(rows: list[tuple[str, str, str, str, str]], reply: str | No
     except SettingsError as e:
         return None, [re.sub(r"^caller (\d+)", lambda m: f"Caller {positions[int(m[1]) - 1]}",
                              str(e))]
-    callers = _with_saved_ids(callers, [row[0] for _, row in filled], saved)
-    return PhoneLine(callers, callers[positions.index(reply)].id if reply else None), []
+    posted = [row[0] for _, row in filled]
+    callers = _with_saved_ids(callers, posted, saved)
+    if not reply:
+        return PhoneLine(callers, None), []
+    n = positions.index(reply)
+    # The choice was made for the old name: the new person must not inherit it.
+    new_person = posted[n] == saved.reply_contact != callers[n].id
+    return PhoneLine(callers, None if new_person else callers[n].id), []
