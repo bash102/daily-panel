@@ -6,7 +6,7 @@ from zozobox import assets
 def test_chimes_are_deterministic_and_valid(tmp_path):
     a = assets.ensure_chimes(tmp_path / "a")
     b = assets.ensure_chimes(tmp_path / "b")
-    for name in (assets.CLICK, assets.BEEP):
+    for name in assets.CHIMES:
         assert a[name].read_bytes() == b[name].read_bytes()
         with wave.open(str(a[name])) as w:
             assert (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (48000, 1, 2)
@@ -26,7 +26,7 @@ def test_chime_peaks_match_the_bring_up_level():
     import io
     import math
 
-    for make in (assets.click_wav, assets.beep_wav):
+    for make in assets.CHIMES.values():
         with wave.open(io.BytesIO(make())) as w:
             peak = max(abs(s) for s in array.array("h", w.readframes(w.getnframes())))
         assert assets.PEAK_DBFS - 1.5 < 20 * math.log10(peak / 32767) <= assets.PEAK_DBFS + 0.01

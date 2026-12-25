@@ -1,6 +1,6 @@
 """Bundled chimes, generated deterministically (no binary files in the repo).
 
-    python -m zozobox.assets DIR      # writes DIR/click.wav and DIR/beep.wav
+    python -m zozobox.assets DIR      # writes click.wav, beep.wav and bell.wav in DIR
 
 The app calls `ensure_chimes(<data_dir>/chimes)` at startup, so a fresh box
 always has them. The same code always produces the same bytes (stdlib only,
@@ -8,8 +8,9 @@ no randomness), and a file is rewritten only when its bytes differ.
 
 - click: a short 2 kHz tick (40 ms, 8 ms decay) played on every accepted press.
 - beep: an 880 Hz tone (300 ms) before the caller reply records.
+- bell: one soft bell strike (1.8 s) when a caller's new message arrives.
 
-Both are 48 kHz 16-bit mono like every other asset, with a peak of PEAK_DBFS
+All are 48 kHz 16-bit mono like every other asset, with a peak of PEAK_DBFS
 (-2 dBFS; the click's attack overlaps its decay, so it peaks at -3.2): just
 under the speech assets' -1.5 dBTP, so they sit at the same level on the box
 speaker's ceiling. They play on the speaker only (Output.SPEAKER). Chosen by ear at bring-up (docs/BRINGUP.md);
@@ -28,6 +29,7 @@ from pathlib import Path
 RATE = 48000
 CLICK = "click.wav"
 BEEP = "beep.wav"
+BELL = "bell.wav"
 PEAK_DBFS = -2.0
 _AMP = 10 ** (PEAK_DBFS / 20)
 
@@ -65,7 +67,22 @@ def beep_wav() -> bytes:
     return _wav(out)
 
 
-CHIMES = {CLICK: click_wav, BEEP: beep_wav}
+def bell_wav() -> bytes:
+    n = int(1.8 * RATE)
+    fade = int(0.05 * RATE)
+    # (pitch ratio, loudness, decay in s): a real bell's overtones aren't multiples
+    # of its pitch, and the high ones die first.
+    partials = ((1.0, 0.55, 0.60), (2.0, 0.22, 0.40), (2.76, 0.15, 0.22), (5.40, 0.08, 0.08))
+    out = []
+    for i in range(n):
+        t = i / RATE
+        env = min(1.0, i / (0.003 * RATE), (n - 1 - i) / fade)
+        out.append(_AMP * env * sum(
+            a * math.exp(-t / d) * math.sin(2 * math.pi * 784 * r * t) for r, a, d in partials))
+    return _wav(out)
+
+
+CHIMES = {CLICK: click_wav, BEEP: beep_wav, BELL: bell_wav}
 
 
 def ensure_chimes(directory: str | Path) -> dict[str, Path]:

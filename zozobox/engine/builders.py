@@ -399,6 +399,10 @@ def build_story(eng: "Engine", btn: Btn) -> Experience:
                       on_same_press=lambda eng, exp: exp.skip_current(eng))
 
 
+def build_bell(eng: "Engine") -> Experience:
+    return Experience("bell", [PlayStep(eng.settings.bell, output=Output.SPEAKER, label="bell")])
+
+
 def build_sleepy() -> Experience:
     return Experience("sleepy", [PlayStep(phrase="sleepy")])
 
