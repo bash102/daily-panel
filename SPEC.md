@@ -168,7 +168,7 @@ Total about $8–12/month, under the $30 cap.
 - A parent creates a link for a saved caller in Settings and sends it to that person. They open it in their phone's browser, where the page greets them by name, in English or Italian.
 - They record up to 2 minutes, can listen back, and nothing is sent until they press Send. The message reaches the box like a phone message, with the same hold and daily limit. Without a daily limit, at most 20 messages a day can be sent from the page, calls counted.
 - The reply contact also hears the child's latest published message there. Nobody else can.
-- The link works like a password: whoever has it can use it, without a PIN. It can be replaced or turned off, and it stops when the caller is removed. Each change takes effect at the box's next sync, within about a minute while the box is online. Only a hash of its secret is stored.
+- The link works like a password: whoever has it can use it, without a PIN. It can be replaced or turned off, and it stops when the caller is removed or gets a new name. Each change takes effect at the box's next sync, within about a minute while the box is online. Only a hash of its secret is stored.
 - The recordings go from the phone to the family's own Cloudflare account. Neither Twilio nor Meta receives the audio. The protocol and limits are in docs/SYNC.md, "The message page".
 
 ### 7.3 Archive (cloud is the primary copy)
@@ -200,8 +200,7 @@ Total about $8–12/month, under the $30 cap.
 - Settings:
   - The child's name (up to 30 characters). Stories, spoken lines, the phone line, texts and the dashboard use it. While it is empty, the dashboard says "your child" and everything else says "the child".
   - The child's last name (optional, up to 30 characters). Only the contact file uses it. It is never sent to the cloud or the AI services, or logged.
-  - Phone line: who can call, and who hears the child's messages (7.2). It also shows recent unknown callers.
-  - Private links: create, share, replace and turn off each saved caller's link (7.2).
+  - Phone line: who can call, who hears the child's messages, and each saved caller's private link: create, share, replace, turn off (7.2). A new name or a removal asks first. It also shows recent unknown callers.
   - Parental controls: which kinds wait for a parent's approval (7.1).
   - Quiet hours.
   - Weather location.

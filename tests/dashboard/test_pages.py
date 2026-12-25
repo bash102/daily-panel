@@ -1616,11 +1616,12 @@ POP = Caller("pop1", "Pop", "", link="b" * 64)
 @pytest.mark.parametrize("rows,kept", [
     ([_row(AVA), _row(NANA), _row(POP)], ["ava1", "nana1", "pop1"]),
     ([_row(POP), _row(NANA), _row(AVA)], ["pop1", "nana1", "ava1"]),
-    pytest.param([("ava1", "Ava's dad", AVA.number)], ["ava1"], id="name only"),
+    pytest.param([("ava1", "Ava's dad", AVA.number)], [("ava1", None)], id="name only"),
     pytest.param([("ava1", AVA.name, "5553456789")], ["ava1"], id="number only"),
     pytest.param([("ava1", AVA.name, "")], ["ava1"], id="number removed"),
-    pytest.param([("", "Ava", AVA.number)], ["ava1"], id="retyped, same number"),
-    pytest.param([_row(NANA), ("pop1", "Grandpa", "")], ["nana1", "pop1"], id="one is renamed"),
+    pytest.param([("", AVA.name, AVA.number)], ["ava1"], id="retyped"),
+    pytest.param([("", "Ava", AVA.number)], [("ava1", None)], id="retyped, same number only"),
+    pytest.param([_row(NANA), ("pop1", "Grandpa", "")], ["nana1", ("pop1", None)], id="one is renamed"),
     pytest.param([("nana1", "Nana", "5553456789")], ["nana1"], id="got a number"),
     pytest.param([("ava1", "Ben", "5553456789")], [None], id="someone else"),
     ([("ava1", "Ben", "")], [None]),
@@ -1632,13 +1633,14 @@ POP = Caller("pop1", "Pop", "", link="b" * 64)
     ([("ava1", "Nana", ""), ("nana1", AVA.name, AVA.number)], ["nana1", "ava1"]),
 ])
 def test_phone_line_links_follow_the_person(dash, client, rows, kept):
+    """`kept` has who each row is; (id, None) is someone who lost the link to a new name."""
     ava = replace(AVA, link="c" * 64)
     saved = {c.id: c.link for c in (ava, NANA, POP)}
     _save_line(dash, ava, NANA, POP, LA)
     assert _post_phone(client, _phone(*rows)).status_code == 303
     got = [(c.id, c.link) for c in dash.store.settings.phone_line.callers]
     assert [(i, link) if i in saved else (None, link) for i, link in got] == [
-        (i, saved.get(i)) for i in kept]
+        k if isinstance(k, tuple) else (k, saved.get(k)) for k in kept]
     assert len({i for i, _ in got}) == len(kept)
 
 
@@ -1715,11 +1717,9 @@ def test_phone_line_card_explains_itself(dash, client):
     assert EMPTY_LIST_WARNING in t and FALLBACK in t
     assert ("To remove someone, clear both the name and the number, then save. Their "
             "messages stop playing but stay in the archive.") in t
-    assert ('Someone who only uses a <a href="#private-links">private link</a> doesn\'t need a '
-            "phone number.") in t
-    assert ("Clearing only the number keeps the person and their link. To replace someone, turn "
-            "off their link first. Then clear their row, save, and add the new person in a new row. If you "
-            "only type a new name over the old one, the old link keeps working.") in t
+    assert ("To replace someone, remove them and save, then add the new person in a new row. If you "
+            "only type a new name in someone's row, their messages stay but their private link stops "
+            "working.") in t
     assert "Messages left with a private link go to the Cloudflare account, not to Twilio." in t
     assert ("Names and numbers go to your family's own Cloudflare account and to Twilio, the "
             "phone service. They are used to recognize callers, greet them by name and text "
@@ -1751,15 +1751,16 @@ OUTDATED = ("Phone line: the list was changed in another tab or on another devic
 
 
 def _links(t):
-    """The Private links section."""
-    return re.search(r'<section [^>]*id="private-links".*?</section>', t, re.S)[0]
+    """The phone line card, with the link forms that follow it."""
+    return re.search(r'id="phone-line".*?(?=<form [^>]*action="/settings/password")', t, re.S)[0]
 
 
 def _link_rows(t):
-    """(name and state, the buttons' accessible names) of each row."""
-    return [(_text(re.search(r"<h3>(.*?)</h3>", row, re.S)[1]),
+    """(saved name, the link's state, the buttons' accessible names) of each saved caller."""
+    return [(html.unescape(re.search(r'data-saved="([^"]*)"', row)[1]),
+             re.search(r'Private link: <span class="chip">(\w+)</span>', row)[1],
              [html.unescape(b) for b in re.findall(r'<button [^>]*aria-label="([^"]*)"', row)])
-            for row in _links(t).split('<div class="today">')[1:]]
+            for row in re.findall(r"<fieldset>(.*?)</fieldset>", _links(t), re.S) if "data-saved" in row]
 
 
 def _link_forms(t):
@@ -1791,12 +1792,12 @@ def test_private_links_lists_the_saved_callers(dash, client):
     dash.store.settings.child_name = "Ada"
     t = client.get("/settings").text
     assert ("A private link lets someone leave a message from their phone's browser, without "
-            "calling. Send it only to that person: anyone who has it can leave a message as "
+            "calling and without a phone number here. Send it only to that person: anyone who has it can leave a message as "
             "them. The link of whoever hears Ada's messages also plays the latest one.") in _links(t)
     assert _link_rows(t) == [
-        ("Ava's mom Link on", ["Replace link for Ava's mom", "Turn off link for Ava's mom"]),
-        ("Nana Link on", ["Replace link for Nana", "Turn off link for Nana"]),
-        ("Pop No link", ["Create link for Pop"])]
+        ("Ava's mom", "On", ["Replace link for Ava's mom", "Turn off link for Ava's mom"]),
+        ("Nana", "On", ["Replace link for Nana", "Turn off link for Nana"]),
+        ("Pop", "None", ["Create link for Pop"])]
     assert NOT_YET not in t and 'id="link-address"' not in t
     assert "a" * 64 not in t and "c" * 64 not in t
 
@@ -1811,8 +1812,9 @@ def test_settings_say_who_has_neither_a_number_nor_a_link(dash, client):
 def test_private_links_without_saved_callers(dash, client):
     set_message_page(dash, PAGE)
     t = client.get("/settings").text
-    assert _link_rows(t) == [] and "<button" not in _links(t)
-    assert "Save someone in the list above first." in _links(t)
+    assert _link_forms(t) == {} and "data-saved" not in t
+    row = re.search(r"<fieldset>(.*?)</fieldset>", _links(t), re.S)[1]
+    assert "Save the list first to create a private link." in row and "<button" not in row
 
 
 @pytest.mark.parametrize("page", [None, ""])
@@ -1821,9 +1823,10 @@ def test_private_links_need_a_phone_line_that_has_them(dash, client, page):
     _save_line(dash, LINK_ON, POP)
     before = dash.store.settings.phone_line
     section = _links(client.get("/settings").text)
-    assert NOT_YET in section and "<button" not in section
+    assert NOT_YET in section and _link_forms(section + '<form action="/settings/password"') == {}
+    assert " link</button>" not in section and "Private link:" not in section
     r = _post_link(client, "ava1")
-    assert r.status_code == 303 and r.headers["location"] == "/settings#private-links"
+    assert r.status_code == 303 and r.headers["location"] == "/settings#phone-line"
     assert dash.store.settings.phone_line == before
 
 
@@ -1833,6 +1836,24 @@ def test_private_links_say_when_the_box_is_not_syncing(dash, client, page):
         set_message_page(dash, page, minutes=minutes)
         assert (STALE in html.unescape(_links(client.get("/settings").text))) == stale
         assert (STALE in html.unescape(client.get("/").text)) == stale
+
+
+def test_private_link_buttons_belong_to_their_own_forms(dash, client):
+    """Inside the list's form, a button without its own form would save the list."""
+    set_message_page(dash, PAGE)
+    _save_line(dash, LINK_ON, replace(POP, link=None))
+    t = client.get("/settings").text
+    buttons = re.findall(r'<button form="([^"]*)"[^>]*>\w+(?: off)? link</button>', t)
+    assert buttons == ["link-ava1-create", "link-ava1-off", "link-pop1-create"]
+    assert re.findall(r'<form class="link" id="([^"]*)"', t[t.index("Recent unknown"):]) == buttons
+
+
+def test_phone_line_names_carry_what_the_confirmation_needs(dash, client):
+    _save_line(dash, LINK_ON, replace(POP, link=None))
+    for r in (client.get("/settings"),
+              _post_phone(client, _phone(("ava1", "", "123"), ("pop1", "Bo", ""), ("", "Cy", "")))):
+        assert re.findall(r'data-saved="([^"]*)" data-number="(\d*)"( data-link)?>', html.unescape(r.text)) == [
+            ("Ava's mom", AVA.number[1:], " data-link"), ("Pop", "", "")]
 
 
 def test_private_links_ask_before_a_link_stops(dash, client):
@@ -1869,10 +1890,10 @@ def test_private_links_tell_callers_with_the_same_name_apart(dash, client):
     _save_line(dash, LA, NANA, replace(POP, name="Nana", link=None))
     t = client.get("/settings").text
     assert _link_rows(t) == [
-        ("Grandma-La No link", ["Create link for Grandma-La"]),
-        ("Nana (caller 2) Link on", ["Replace link for Nana (caller 2)",
-                                     "Turn off link for Nana (caller 2)"]),
-        ("Nana (caller 3) No link", ["Create link for Nana (caller 3)"])]
+        ("Grandma-La", "None", ["Create link for Grandma-La"]),
+        ("Nana", "On", ["Replace link for Nana (caller 2)",
+                              "Turn off link for Nana (caller 2)"]),
+        ("Nana", "None", ["Create link for Nana (caller 3)"])]
     assert "for Nana (caller 2)?" in _link_forms(t)["nana1", "off"][1]
     assert "Private link for Nana (caller 3)</h2>" in _post_link(client, "pop1").text
 
@@ -1927,7 +1948,7 @@ def test_private_link_is_turned_off(dash, client):
             {"keys": ["phone_line"]}]
     t = client.get(r.headers["location"]).text
     assert "The link is off. It stops working within a minute or so while the box is online." in t
-    assert _link_rows(t)[0] == ("Ava's mom No link", ["Create link for Ava's mom"])
+    assert _link_rows(t)[0] == ("Ava's mom", "None", ["Create link for Ava's mom"])
 
 
 def test_private_link_refuses_what_it_does_not_know(dash, client):

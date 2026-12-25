@@ -52,9 +52,14 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 background:var(--card);color:var(--fg);width:100%;max-width:360px}
 ::placeholder{color:var(--muted);opacity:1}
 input[type=checkbox],input[type=radio]{width:auto}
+/* iOS adds the padding to the width of its own date and time fields, so they overflow. */
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-width:0}
+::-webkit-date-and-time-value{min-height:1.45em;text-align:left}
+textarea{vertical-align:top}
+.hint{color:var(--muted);font-size:.875rem;margin:4px 0 12px}
 fieldset{border:0;border-top:1px solid var(--line);margin:0 0 8px;padding:8px 0 0;min-width:0}
 legend{padding:0 8px 0 0;font-weight:600}
-.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 120px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 120px;min-width:0}
 audio{width:100%;max-width:360px;display:block;margin:4px 0}
 img.preview{max-width:100%;width:240px;border:1px solid var(--line);background:#fff;display:block;
 margin:4px 0}
@@ -64,7 +69,9 @@ margin:4px 0}
 .today .pic{flex:0 0 112px}
 .today .pic img{display:block;width:112px;height:150px;object-fit:contain;background:#fff;
 border:1px solid var(--line)}
-#soundboard,#phone-line,#private-links{scroll-margin-top:130px}
+.settings .card h2{font-size:1.3rem;margin:2rem 0 .75rem;padding-top:1.25rem;border-top:2px solid var(--line)}
+.settings .card h2:first-of-type{margin-top:0;padding-top:0;border:0}
+#soundboard,#phone-line{scroll-margin-top:130px}
 #phone-line .warn,.links{overflow-wrap:anywhere}.links button{min-height:44px}.links .text{user-select:all;
 -webkit-user-select:all}
 summary{cursor:pointer;padding:11px 0}
@@ -90,13 +97,30 @@ JS = r"""
   tick();setInterval(tick,30000);
   document.addEventListener("submit",function(ev){var f=ev.target;
     var msg=f.getAttribute("data-confirm");
+    if(f.id==="phone-line")msg=callerChanges(f);
     if(isSettings(f)&&[].some.call(document.forms,function(o){
       return o!==f&&isSettings(o)&&unsaved(o);}))
-      msg=(msg?msg+" ":"")+
+      msg=(msg?msg+"\n":"")+
         "Your other changes on this page aren't saved and will be lost. Continue?";
     if(msg&&!window.confirm(msg))ev.preventDefault();
     // A second click would make another link, and the first address would be lost.
-    else if(f.closest(".links"))f.querySelector("button").disabled=true;});
+    else if(f.classList.contains("link"))[].forEach.call(f.elements,function(e){
+      if(e.type==="submit")e.disabled=true;});});
+  // Follows _with_saved_ids in app.py, which decides what a changed row means.
+  function callerChanges(f){
+    return [].map.call(f.querySelectorAll("[data-saved]"),function(e){
+      var was=e.getAttribute("data-saved"),now=e.value.trim();
+      var number=e.closest("fieldset").querySelector("[name=caller_number]").value.trim();
+      var old=e.getAttribute("data-number"),digits=number.replace(/\D/g,"");
+      var same=digits===old||"1"+digits===old;
+      var link=e.hasAttribute("data-link");
+      if(now===was||!now&&number)return "";
+      if(!now)return "Remove "+was+"? Their messages stop playing"+
+        (link?" and their private link stops working.":".");
+      return "Change "+was+" to "+now+"? "+(same?"The messages stay, under the new name.":
+        "With a new number too, this is a new person: "+was+"'s messages stop playing.")+
+        (link?" "+was+"'s private link stops working.":"");
+    }).filter(Boolean).join("\n");}
   function isSettings(f){return f.getAttribute("action").indexOf("/settings")===0;}
   // Compares with what the server sent, so it also sees what a button filled in.
   function unsaved(f){
@@ -418,7 +442,7 @@ ARCHIVE = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 <form method="get" action="/archive" class="row"><input type="hidden" name="kind" value="{{ kind }}">
 <div><label for="day">Day</label><input id="day" type="date" name="day" value="{{ day or '' }}"></div>
 <div style="align-self:end"><button>Show</button> {% if day %}<a class="btn" href="/archive?kind={{ kind }}">All days</a>{% endif %}</div></form>
-<p></p>
+<p class="hint">Leave the day empty to see every day.</p>
 {% if kind == 'soundboard' %}<p>This tab has only the computer-voice clips. Every sound the button plays is on <a href="/#soundboard">Home</a>.</p>{% endif %}
 {% if kind in content_kinds %}
 {% for item in items %}<div class="card"><b><a href="/archive/item/{{ item.id }}">{{ item.meta.get('title') or item.meta.get('letter') or (item.meta.get('key') and (item.meta.get('text') or item.meta.get('key'))) or item.meta.get('summary') or item.kind.value }}</a></b>
@@ -528,7 +552,8 @@ REPRINT = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 <h1>Reprint</h1>
 <p class="small muted">Reprints don't count toward the daily print limit.{% if quiet %} <b>It's quiet hours</b>: tick “print anyway” to print now.{% endif %}</p>
 <form method="get" action="/reprint" class="row"><div><label for="day">Day</label><input id="day" type="date" name="day" value="{{ day or '' }}"></div>
-<div style="align-self:end"><button>Show</button></div></form><p></p>
+<div style="align-self:end"><button>Show</button></div></form>
+<p class="hint">Leave the day empty to see every day.</p>
 <div class="grid">{% for e in items %}<div class="card"><b>{{ e.payload.get('item') }}</b>{% if e.payload.get('reprint') %} <span class="chip">reprint</span>{% endif %}
 <div class="small muted">{{ e.ts|local }}</div>{{ m.media(e.media) }}
 <form method="post" action="/reprint/{{ e.id }}">""" + CSRF + r"""{% if quiet %}<label class="small"><input type="checkbox" name="force" value="1"> print anyway</label>{% endif %}<button class="primary">Reprint</button></form></div>
@@ -536,7 +561,7 @@ REPRINT = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block b
 {% endblock %}"""
 
 SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block body %}
-<h1>Settings</h1>
+<div class="settings"><h1>Settings</h1>
 {% if errors %}<div class="flash bad"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
 {% if made %}<section class="card links" id="new-link"><h2 tabindex="-1">Private link for {{ made.name }}</h2>
 <p class="text" id="link-address">{{ made.address }}</p>
@@ -560,22 +585,25 @@ SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block 
 {% for value, name in (('imperial', 'Imperial (°F)'), ('metric', 'Metric (°C)')) %}<label class="small"><input type="radio" name="units" value="{{ value }}"{{ ' checked' if f.units == value }}> {{ name }}</label>
 {% endfor %}</fieldset>
 <h2>{{ Child_name }}'s world</h2>
-<p class="small muted">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to Microsoft (the voice and, through OpenRouter, the drawings), and kept in your cloud archive.</p>
-<label for="care">Caregivers (one name per line)</label><textarea id="care" name="caregivers" rows="4">
-{{ f.caregivers }}</textarea>
-<label for="friends">Friends, for stories only (one first name per line)</label><textarea id="friends" name="friends" rows="4">
-{{ f.friends }}</textarea>
-<label for="comfort">Comfort things (one per line, as Name: what it is)</label><textarea id="comfort" name="comfort_things" rows="4">
-{{ f.comfort_things }}</textarea>
-<label for="places">Places (one per line)</label><textarea id="places" name="places" rows="5">
-{{ f.places }}</textarea>
+<label for="care">Caregivers</label><textarea id="care" name="caregivers" rows="4" aria-describedby="care-hint">
+{{ f.caregivers }}</textarea><p class="hint" id="care-hint">One name per line.</p>
+<label for="friends">Friends</label><textarea id="friends" name="friends" rows="4" aria-describedby="friends-hint">
+{{ f.friends }}</textarea><p class="hint" id="friends-hint">For stories only. One first name per line.</p>
+<label for="comfort">Comfort things</label><textarea id="comfort" name="comfort_things" rows="4" aria-describedby="comfort-hint">
+{{ f.comfort_things }}</textarea><p class="hint" id="comfort-hint">One per line, as Name: what it is.</p>
+<label for="places">Places</label><textarea id="places" name="places" rows="5" aria-describedby="places-hint">
+{{ f.places }}</textarea><p class="hint" id="places-hint">One per line.</p>
 <p><button type="button" id="suggest-places">Suggest places</button> <span id="suggest-places-msg" role="status" class="small muted"></span></p>
+<p class="hint">Used now and then in stories and coloring pages. These lists are sent to Claude. What a story or coloring page uses from them is also sent to Microsoft (the voice and, through OpenRouter, the drawings), and kept in your cloud archive.</p>
 <h2>Box</h2>
-<label for="cn">Child's name (used in stories, on the phone line and here)</label><input id="cn" name="child_name" value="{{ f.child_name }}" maxlength="30" placeholder="First name or nickname">
-<p class="small muted">Stories that are already made keep the old name. New recordings can take up to a day.</p>
-<label for="cl">Child's last name (only for the contact card you share)</label><input id="cl" name="child_last_name" value="{{ f.child_last_name }}" maxlength="30">
-<label for="rc">Recording cap (seconds, 1–300)</label><input id="rc" type="number" name="rec_cap_s" min="1" max="300" step="1" value="{{ f.rec_cap_s }}" required>
-<label for="vol">Volume (0–1, always under the hearing-safe ceiling)</label><input id="vol" type="number" name="volume" min="0" max="1" step="0.05" value="{{ f.volume }}" required>
+<label for="cn">Child's name</label><input id="cn" name="child_name" value="{{ f.child_name }}" maxlength="30" placeholder="First name or nickname" aria-describedby="cn-hint">
+<p class="hint" id="cn-hint">Used in stories, on the phone line and here. Stories that are already made keep the old name. New recordings can take up to a day.</p>
+<label for="cl">Child's last name</label><input id="cl" name="child_last_name" value="{{ f.child_last_name }}" maxlength="30" aria-describedby="cl-hint">
+<p class="hint" id="cl-hint">Only for the contact card you share.</p>
+<label for="rc">Recording cap (seconds)</label><input id="rc" type="number" name="rec_cap_s" min="1" max="300" step="1" value="{{ f.rec_cap_s }}" required aria-describedby="rc-hint">
+<p class="hint" id="rc-hint">1 to 300.</p>
+<label for="vol">Volume</label><input id="vol" type="number" name="volume" min="0" max="1" step="0.05" value="{{ f.volume }}" required aria-describedby="vol-hint">
+<p class="hint" id="vol-hint">0 to 1, always under the hearing-safe ceiling.</p>
 <h2>Cloud</h2>
 <label for="sc">Monthly spend cap (USD)</label><input id="sc" type="number" name="spend_cap_usd" min="0" step="0.5" value="{{ f.spend_cap_usd }}" required>
 <h2>Parental controls</h2>
@@ -583,37 +611,42 @@ SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block 
 <fieldset><legend>Wait for my OK</legend>
 {% for kind, label in hold_labels.items() %}<label class="small"><input type="checkbox" name="hold_{{ kind }}" value="1"{{ ' checked' if f['hold_' ~ kind] }}> {{ label }}</label>
 {% endfor %}</fieldset>
-<p class="small muted">Messages from callers: choose for each person under <a href="#phone-line">Phone line</a>.</p>
-<p class="small muted">A switch affects what arrives after you save. Anything already waiting stays on Approvals.</p>
+<p class="hint">Messages from callers: choose for each person under <a href="#phone-line">Phone line</a>.</p>
+<p class="hint">A switch affects what arrives after you save. Anything already waiting stays on Approvals.</p>
 <label for="rd">Review delay for {{ child_name }}'s outgoing messages (minutes)</label><input id="rd" type="number" name="review_delay_min" min="0" max="10080" step="1" value="{{ f.review_delay_min }}" required>
 <p><button class="primary">Save settings</button></p></form>
 <form method="post" action="/settings/phone-line" class="card" autocomplete="off" id="phone-line"{{ ' data-unsaved' if unsaved == 'phone' }}>""" + CSRF + r"""
 <input type="hidden" name="phone_line_seen" value="{{ phone.seen }}">
 <h2>Phone line</h2>
 {% if sync and sync.phone_number %}<p>Number to call: <a href="tel:{{ sync.phone_number }}">{{ sync.phone_number|phone }}</a></p>{% endif %}
-{% if not saved_callers %}<p class="warn">Once you save a list, only these numbers can call. Include Grandma-La.</p>
+{% if sync %}{{ m.sync_warning(sync, child_name) }}{% endif %}
+{% if not saved %}<p class="warn">Once you save a list, only these numbers can call. Include Grandma-La.</p>
 <p>Until then, Grandma-La can call from the number set up with the phone line, and she hears {{ child_name }}'s messages.</p>
 {% else %}<p>Only these numbers can call.</p>{% endif %}
-<p>Someone who only uses a <a href="#private-links">private link</a> doesn't need a phone number.</p>
-{% for c in saved_callers if not c.number and not c.link %}<p class="warn">{{ link_names[c.id] }} has no phone number and no private link, so they can't leave a message.</p>
-{% endfor %}<p class="small muted">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
-<p class="small muted">Clearing only the number keeps the person and their link. To replace someone, turn off their link first. Then clear their row, save, and add the new person in a new row. If you only type a new name over the old one, the old link keeps working.</p>
-<p class="small muted">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to Microsoft, which makes the box's voice. Nothing from this list goes to Claude. Messages left with a private link go to the Cloudflare account, not to Twilio.</p>
-<p class="small muted">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
-{% macro caller_row(n, id="", name="", number="", hold="", per_day="") %}<fieldset><legend>Caller {{ n }}</legend>
+{% macro link_button(c, action, text) %}<button form="link-{{ c.id }}-{{ action }}"{{ ' class="danger"'|safe if action == 'off' }} aria-label="{{ text }} link for {{ link_names[c.id] }}">{{ text }} link</button>{% endmacro %}
+{% macro caller_row(n, id="", name="", number="", hold="", per_day="") %}{% set c = saved.get(id) %}<fieldset><legend>Caller {{ n }}</legend>
 <input type="hidden" name="caller_id" value="{{ id }}">
-<div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"></div>
+<div class="row"><div><label for="pn{{ n }}">Name</label><input id="pn{{ n }}" name="caller_name" value="{{ name }}" maxlength="30" autocomplete="off"{% if c %} data-saved="{{ c.name }}" data-number="{{ c.number|replace('+', '') }}"{{ ' data-link' if c.link }}{% endif %}></div>
 <div><label for="pp{{ n }}">Phone number</label><input id="pp{{ n }}" type="tel" name="caller_number" value="{{ number }}" autocomplete="off"></div></div>
 <div class="row"><div><label for="ph{{ n }}">Their messages</label><select id="ph{{ n }}" name="caller_hold"><option value=""{{ ' selected' if hold != '1' }}>Play right away</option><option value="1"{{ ' selected' if hold == '1' }}>Wait for my OK</option></select></div>
 <div><label for="pd{{ n }}">Messages per day</label><input id="pd{{ n }}" type="number" name="caller_per_day" value="{{ per_day }}" min="1" max="{{ max_per_day }}" placeholder="No limit"></div></div>
-<label class="small"><input type="radio" name="reply_contact" value="{{ n }}"{{ ' checked' if phone.reply == n|string }}> Hears {{ child_name }}'s messages</label></fieldset>
+<label class="small"><input type="radio" name="reply_contact" value="{{ n }}"{{ ' checked' if phone.reply == n|string }}> Hears {{ child_name }}'s messages</label>
+{% if sync and sync.message_page %}{% if c %}<p class="links">Private link: <span class="chip">{{ 'On' if c.link else 'None' }}</span><br>{% if c.link %}{{ link_button(c, "create", "Replace") }} {{ link_button(c, "off", "Turn off") }}{% else %}{{ link_button(c, "create", "Create") }}{% endif %}</p>
+{% else %}<p class="hint">Save the list first to create a private link.</p>{% endif %}{% endif %}
+{% if c and not c.number and not c.link %}<p class="warn">{{ link_names[id] }} has no phone number and no private link, so they can't leave a message.</p>{% endif %}</fieldset>
 {% endmacro %}
 {% for row in phone.rows %}{{ caller_row(loop.index, *row) }}{% endfor %}
 {% if phone.rows|length < max_callers %}<template id="caller-row" data-max="{{ max_callers }}">{{ caller_row("__N__") }}</template>
 <noscript>{{ caller_row(phone.rows|length + 1) }}</noscript>
 <p><button type="button" id="add-caller">Add another caller</button></p>{% endif %}
 <fieldset><label class="small"><input type="radio" name="reply_contact" value=""{{ ' checked' if phone.reply == '' }}> Nobody hears {{ child_name }}'s messages</label></fieldset>
+<p class="hint">One caller can also hear {{ child_name }}'s messages. Choose who, or choose Nobody.</p>
+<p class="hint">You can add several people before you save. To remove someone, clear both the name and the number, then save. Their messages stop playing but stay in the archive.</p>
+<p class="hint">To replace someone, remove them and save, then add the new person in a new row. If you only type a new name in someone's row, their messages stay but their private link stops working.</p>
+{% if sync and sync.message_page %}<p class="hint">A private link lets someone leave a message from their phone's browser, without calling and without a phone number here. Send it only to that person: anyone who has it can leave a message as them. The link of whoever hears {{ child_name }}'s messages also plays the latest one.</p>
+{% else %}<p class="hint">Private links need an updated phone line. If you just updated it, wait a minute and reload this page.</p>{% endif %}
 <p><button class="primary">Save phone line</button></p>
+<p class="hint">Names and numbers go to your family's own Cloudflare account and to Twilio, the phone service. They are used to recognize callers, greet them by name and text whoever hears {{ child_name }}'s messages. Names also go to Microsoft, which makes the box's voice. Nothing from this list goes to Claude. Messages left with a private link go to the Cloudflare account, not to Twilio.</p>
 <h2>Recent unknown callers</h2>
 {% if unknown is none %}<p class="muted">Unavailable.</p>
 {% elif unknown %}<p class="small muted">These calls were turned away in the last {{ unknown_days }} days. To let someone call, add their number to the list above.</p>
@@ -621,25 +654,17 @@ SETTINGS = r"""{% extends "base.html" %}{% import "macros.html" as m %}{% block 
 {% for u in unknown %}<tr><td>{{ u.number or 'Hidden number' }}</td><td>{{ u.last_at|local }}</td><td>{{ u.count }}</td></tr>
 {% endfor %}</table></div>
 {% else %}<p class="muted">No unknown callers in the last {{ unknown_days }} days.</p>{% endif %}</form>
-<section class="card links" id="private-links"><h2>Private links</h2>
-{% if sync %}{{ m.sync_warning(sync, child_name) }}{% endif %}
-{% if sync and sync.message_page %}<p>A private link lets someone leave a message from their phone's browser, without calling. Send it only to that person: anyone who has it can leave a message as them. The link of whoever hears {{ child_name }}'s messages also plays the latest one.</p>
-{% macro link_button(c, action, text, ask="") %}{% set who = link_names[c.id] %}<form class="inline" method="post" action="/settings/phone-line/{{ c.id }}/link"{% if ask %} data-confirm="{{ text }} the link for {{ who }}? {{ ask }}"{% endif %}>""" + CSRF + r"""
-<input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="shown" value="{{ 'on' if c.link }}">
-<button{{ ' class="danger"'|safe if action == 'off' }} aria-label="{{ text }} link for {{ who }}">{{ text }} link</button></form>
+{% if sync and sync.message_page %}{% macro link_form(c, action, ask="") %}<form class="link" id="link-{{ c.id }}-{{ action }}" method="post" action="/settings/phone-line/{{ c.id }}/link"{% if ask %} data-confirm="{{ ask }}"{% endif %}>""" + CSRF + r"""
+<input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="shown" value="{{ 'on' if c.link }}"></form>
 {% endmacro %}
-{% for c in saved_callers %}<div class="today"><div><h3>{{ link_names[c.id] }} <span class="chip">{{ 'Link on' if c.link else 'No link' }}</span></h3>
-{% if c.link %}{{ link_button(c, "create", "Replace", "The one they have stops working.") }}{{ link_button(c, "off", "Turn off", "They can't leave messages with it any more.") }}
-{% else %}{{ link_button(c, "create", "Create") }}{% endif %}</div></div>
-{% else %}<p class="muted">Save someone in the list above first.</p>{% endfor %}
-{% else %}<p>Private links need an updated phone line. If you just updated it, wait a minute and reload this page.</p>{% endif %}
-</section>
+{% for c in saved.values() %}{% set who = link_names[c.id] %}{% if c.link %}{{ link_form(c, "create", "Replace the link for " ~ who ~ "? The one they have stops working.") }}{{ link_form(c, "off", "Turn off the link for " ~ who ~ "? They can't leave messages with it any more.") }}
+{% else %}{{ link_form(c, "create") }}{% endif %}{% endfor %}{% endif %}
 <form method="post" action="/settings/password" class="card">""" + CSRF + r"""
 <h2>Change password</h2>
 <label for="cp">Current password</label><input id="cp" type="password" name="current" autocomplete="current-password" required>
 <label for="np">New password</label><input id="np" type="password" name="password" autocomplete="new-password" required minlength="8">
 <label for="np2">Repeat new password</label><input id="np2" type="password" name="confirm" autocomplete="new-password" required minlength="8">
-<p><button>Change password</button></p><p class="small muted">Other devices will be logged out.</p></form>
+<p><button>Change password</button></p><p class="hint">Other devices will be logged out.</p></form></div>
 {% endblock %}"""
 
 ERROR = r"""{% extends "base.html" %}{% block body %}

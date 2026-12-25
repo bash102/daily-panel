@@ -265,16 +265,18 @@ Weather, letter words and the fixed phrases never use the lists.
 - **Hears the messages**: one caller, or Nobody. If they have a number, that person gets a text when a message from the child is published, and can listen by calling and pressing 1. With a private link they can also listen on its page. **Choosing someone else also lets them hear the latest message already published**, because both play the newest one that is not withheld.
 - **Messages from before the first list** have no caller. Saving the first list gives them for good to the caller named Grandma-La or, if there is none, to whoever hears the child's messages. They are announced with that name, also when you choose someone else later. If you list no Grandma-La and choose Nobody, they stay Grandma-La's until you choose someone, and then count as from that person. So does a message from a call made just before the worker got the list.
 - **Caller ID can be faked.** Someone who fakes a listed number can leave a message, and someone who fakes the chosen contact's number could hear the child's latest message. `REQUIRE_PIN` (see "PIN" below) adds a second check.
-- **Private links** let a saved caller leave a message from their phone's browser ([SPEC 7.2](../SPEC.md#72-phone-line-twilio-fully-in-the-cloud)). Under **Settings → Private links**, press **Create link**, then **Share link** or **Copy**. The link is shown only once. Send it only to that person: anyone who has it can leave a message as them. **Replace link** ends the old one, and **Turn off link** ends it without a new one. Each change takes effect at the box's next sync, within about a minute while the box is online. While it is offline, a link you turned off or replaced keeps working. Until a new link is active, the page says that it isn't working: wait a few minutes, then press **Try again** on it. To check one from a phone, see [BRINGUP.md](BRINGUP.md), section 15.
+- **Private links** let a saved caller leave a message from their phone's browser ([SPEC 7.2](../SPEC.md#72-phone-line-twilio-fully-in-the-cloud)). In that caller's row under **Settings → Phone line**, press **Create link**, then **Share link** or **Copy**. The link is shown only once. Send it only to that person: anyone who has it can leave a message as them. **Replace link** ends the old one, and **Turn off link** ends it without a new one. Each change takes effect at the box's next sync, within about a minute while the box is online. While it is offline, a link you turned off or replaced keeps working. Until a new link is active, the page says that it isn't working: wait a few minutes, then press **Try again** on it. To check one from a phone, see [BRINGUP.md](BRINGUP.md), section 15.
 
 | Change | What happens to that person's messages |
 |---|---|
-| Change the name, or the number, but not both | They stay, and so does the private link. A new name needs a new clip. Clearing only the number is such a change. |
-| Type only a new name over a caller who has no number | It counts as a new name for the same person: the messages and the link stay. |
+| Change only the number, or clear it | They stay, and so does the private link. |
+| Change only the name | They stay, under the new name, which needs a new clip. The private link stops working, because the new name may be someone else: create a new one. |
 | Change the name and the number in one save, also when there was no number before | It counts as someone else: the old message stops playing and the link stops working. To correct both for the same person, save twice. |
 | Remove (clear both fields) | They stop playing, on the box and for the light. They stay in the archive and in the history. The link stops working. |
 | Add a removed person again | They start fresh: their old message stays silent until they leave a new one. |
-| Replace someone | Turn off their link first. Then clear their row and save, and add the new person in a new row. In one save, a new person with the same number would keep the old messages and link. |
+| Replace someone | Clear their row and save, then add the new person in a new row. In one save, a new person with the same number would keep the old messages. |
+
+Settings asks before it saves a new name or removes someone.
 
 **New names are voiced** ("A message from <name>!") usually within a day. If spoken phrases wait for your approval, they then wait in **Approvals**. Until then the message plays without the announcement. To voice them now, run `zbox zozobox.content bootstrap` (see "Run content by hand").
 
@@ -605,7 +607,7 @@ npm ci
 npm run deploy
 ```
 
-Open `<PUBLIC_BASE_URL>/messages/` in a browser. It says "This link doesn't work any more. Please ask for a new one.", because the address has no link's code. If it says "not found", the page isn't deployed. Then merge. The box updates within about ten minutes, and after its next sync **Settings → Private links** offers **Create link**. Until the worker is updated, that section says that private links need an updated phone line.
+Open `<PUBLIC_BASE_URL>/messages/` in a browser. It says "This link doesn't work any more. Please ask for a new one.", because the address has no link's code. If it says "not found", the page isn't deployed. Then merge. The box updates within about ten minutes, and after its next sync each saved caller under **Settings → Phone line** has **Create link**. Until the worker is updated, the page says that private links need an updated phone line.
 
 ### Going back from private links
 

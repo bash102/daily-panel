@@ -850,7 +850,7 @@ def create_app(
         return render(request, "settings.html", status, active="/settings", title="Settings",
                       f=form, errors=errors, zones=zl, phone=phone or phone_form(),
                       unsaved=unsaved, max_callers=MAX_CALLERS, max_per_day=MAX_PER_DAY,
-                      made=made, saved_callers=store.settings.phone_line.callers,
+                      made=made, saved={c.id: c for c in store.settings.phone_line.callers},
                       link_names=link_names(store.settings.phone_line),
                       sync=Q.safe(lambda: Q.sync_info(store), None, "sync status"),
                       unknown=Q.safe(lambda: Q.unknown_callers(store), None, "unknown callers"),
@@ -929,7 +929,7 @@ def create_app(
             raise _NotFound()
         page = Q.sync_info(store).message_page
         if action == "create" and not page:
-            return redirect("/settings#private-links")
+            return redirect("/settings#phone-line")
         secret, link = new_link() if action == "create" else ("", None)
         with store.db.tx():
             line = store.settings.phone_line
@@ -1184,14 +1184,14 @@ def phone_line_fingerprint(line: PhoneLine) -> str:
 
 def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
                     saved: PhoneLine) -> tuple[Caller, ...]:
-    """Give each caller the id and link of the saved person they are; the others
-    keep their new id and have no link. The rules go in order, each for all rows,
-    and a saved person is given out once. With a number, changing both the name
-    and the number means someone else typed over the row, and a saved caller's
-    number in any other row is that caller. Without one, a new name is a rename
-    and keeps the link, unless it is the name of another saved caller without a
-    number whose own row was cleared or renamed in the same save: then the row
-    is that caller."""
+    """Give each caller the id of the saved person they are; the others keep their
+    new id. The private link stays only with the same name, because a new name may
+    be someone else. The rules go in order, each for all rows, and a saved person is
+    given out once. With a number, changing both the name and the number means
+    someone else typed over the row, and a saved caller's number in any other row is
+    that caller. Without one, a new name is a rename, unless it is the name of another
+    saved caller without a number whose own row was cleared or renamed in the same
+    save: then the row is that caller."""
     unused = {c.id: c for c in saved.callers}
     ids = set(unused)
     out = list(callers)
@@ -1206,7 +1206,7 @@ def _with_saved_ids(callers: tuple[Caller, ...], posted: list[str],
             old = next((o for o in unused.values() if rule(c, cid, o)), None)
             if old and out[i] is c:
                 del unused[old.id]
-                out[i] = replace(c, id=old.id, link=old.link)
+                out[i] = replace(c, id=old.id, link=old.link if c.name == old.name else None)
     return tuple(out)
 
 
