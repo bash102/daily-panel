@@ -45,3 +45,8 @@ def test_cli(tmp_path, capsys):
     assert assets.main([str(tmp_path)]) == 0
     assert (tmp_path / "click.wav").exists() and (tmp_path / "beep.wav").exists()
     assert assets.main([]) == 2
+
+
+def test_a_chime_that_cannot_be_written_leaves_the_others(tmp_path):
+    (tmp_path / assets.BELL).mkdir()
+    assert set(assets.ensure_chimes(tmp_path)) == {assets.CLICK, assets.BEEP}

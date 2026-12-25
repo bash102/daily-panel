@@ -83,7 +83,7 @@ Each item is a multi-step audio sequence that ends in a print.
 - Other buttons are ignored for about 1s after an action starts. Within that limit, pressing a different button switches to it, subject to the rules above.
 - Repeated presses of the same button skip at most about once per second, except on Print (see 2.1).
 - Every accepted press plays a short click on the box speaker.
-- One bell rings on the box speaker when a caller's new message can be played, so after a parent's OK if it needs one. Several at once ring once. While the box plays or records, the bell waits. Messages that arrive in quiet hours or while the box is off don't ring: red pulses for them.
+- One bell rings on the box speaker when a caller's new message can be played, so after a parent's OK if it needs one. Several that arrive together ring once. While the box plays or records, the bell waits. Messages that reach the box in quiet hours don't ring, also not later: red pulses for them.
 - Red waits for the release while a caller's message plays, so that a hold can stop it, and red held for 3s records (see 2.2). Everything else acts on the press.
 - Holding red and yellow for 5s is a hidden parent gesture for safe shutdown and a network-status chime.
 

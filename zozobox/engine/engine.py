@@ -119,7 +119,7 @@ class Engine:
         self._next_state_poll = -math.inf
         self._next_led_refresh = -math.inf
         self._known_messages: set[str] | None = None  # None: not looked yet
-        self._bell_due = False
+        self._to_ring: set[str] = set()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._click_retry_until: float | None = None
@@ -647,6 +647,8 @@ class Engine:
             if day != self._day or quiet != self._quiet:
                 if self._day is not None and day != self._day:
                     log.info("box day rolled over to %s", day)
+                if quiet != self._quiet:
+                    self._known_messages = None  # what came just before the change doesn't ring
                 self._day, self._quiet = day, quiet
                 if quiet:
                     self._red_waiting = False
@@ -678,17 +680,18 @@ class Engine:
         self._apply_leds()
 
     def _check_bell(self) -> None:
-        """Ring once when a caller's message can be played for the first time. It
-        waits while the box is busy. Messages that came in quiet hours, or while
-        the box was off, don't ring."""
+        """Ring once for callers' messages that can now be played for the first
+        time: at the next check, so that several sync brings in ring together,
+        or once the box is free. Those that came in quiet hours don't ring."""
         unheard = {rec.id for rec, _ in builders.playable_messages(self) if rec.heard_at is None}
-        known, self._known_messages = self._known_messages, unheard | (self._known_messages or set())
-        if known is None or self._quiet or not unheard:
-            self._bell_due = False
-        elif unheard - known:
-            self._bell_due = True
-        if self._bell_due and self.settings.bell is not None and self._idle():
-            self._bell_due = False
+        if self._known_messages is None or self._quiet:
+            self._known_messages, self._to_ring = unheard, set()
+            return
+        new = unheard - self._known_messages
+        self._known_messages |= new
+        self._to_ring = (self._to_ring | new) & unheard
+        if self._to_ring and not new and self.settings.bell is not None and self._idle():
+            self._to_ring = set()
             self._begin(builders.build_bell(self))
 
     def _has_new(self, role: Role) -> bool:

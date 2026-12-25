@@ -20,11 +20,14 @@ at the earlier -10 dBFS and 25 ms they were too quiet on the Pi jack + amp.
 from __future__ import annotations
 
 import io
+import logging
 import math
 import struct
 import sys
 import wave
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 RATE = 48000
 CLICK = "click.wav"
@@ -99,8 +102,12 @@ def ensure_chimes(directory: str | Path) -> dict[str, Path]:
             same = False
         if not same:
             tmp = p.with_name(p.name + ".tmp")
-            tmp.write_bytes(data)
-            tmp.replace(p)
+            try:
+                tmp.write_bytes(data)
+                tmp.replace(p)
+            except OSError as e:
+                log.error("chimes: cannot write %s: %s", p, e)
+                continue  # the others still sound
         out[name] = p
     return out
 

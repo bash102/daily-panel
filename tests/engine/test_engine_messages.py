@@ -1088,24 +1088,32 @@ def rings(box):
     return [e.payload["what"] for e in box.events("play")].count("bell")
 
 
+def settle(box):
+    """A check that sees what is new, and the one that rings for it."""
+    box.refresh()
+    box.refresh()
+
+
 def test_new_messages_ring_one_bell_on_the_speaker(bell_box):
     box = bell_box
-    box.refresh()
+    settle(box)
     assert rings(box) == 1 and box.eng.current.step.output is Output.SPEAKER
     box.step_through()
-    box.refresh()
+    settle(box)
     assert rings(box) == 1  # not again for the same message
     box.set_callers("Ana", "Ben", "Cleo")
-    box.add_caller_message("b", "ben")
-    box.add_caller_message("c", "cleo")
-    box.refresh()
+    for rec, name in (("b", "ben"), ("c", "cleo")):  # sync adds them one by one
+        box.add_caller_message(rec, name)
+        box.refresh()
+        assert rings(box) == 1
+    settle(box)
     box.step_through()
-    box.refresh()
+    settle(box)
     assert rings(box) == 2
 
 
 def test_a_press_cuts_the_bell_off_and_plays_the_message(bell_box):
-    bell_box.refresh()
+    settle(bell_box)
     bell_box.press(RED)
     assert bell_box.playing() == [announce_key("Ana")]
 
@@ -1113,33 +1121,39 @@ def test_a_press_cuts_the_bell_off_and_plays_the_message(bell_box):
 def test_the_bell_waits_until_the_box_is_free(bell_box):
     box = bell_box
     box.press(Role.STORY)
-    box.refresh()
+    settle(box)
     assert box.eng.busy and rings(box) == 0
     box.step_through()
     box.refresh()
     assert rings(box) == 1
 
 
-def test_no_bell_once_the_message_was_heard(bell_box):
+def test_no_bell_for_a_message_heard_while_an_older_one_waits(bell_box):
     box = bell_box
+    settle(box)
+    box.step_through()
+    box.press(Role.STORY)
+    box.set_callers("Ana", "Ben")
+    box.add_caller_message("b", "ben")
+    settle(box)
     box.press(RED)
     box.step_through()
-    box.refresh()
-    assert heard(box, "a") and rings(box) == 0
+    settle(box)
+    assert heard(box, "b") and not heard(box, "a") and rings(box) == 1
 
 
-def test_messages_from_quiet_hours_or_before_the_start_do_not_ring(bell_box, make_box):
+def test_messages_from_quiet_hours_or_on_the_box_at_its_start_do_not_ring(bell_box):
     box = bell_box
     box.eng._known_messages = None  # as after a restart
-    box.refresh()
+    settle(box)
     assert rings(box) == 0 and box.led(RED) is LedState.PULSE_NEW
     box.store.settings.set_quiet_hours("09:00", "11:00")  # it is 10:00
     box.poll_state()
-    assert box.eng._quiet
-    box.set_callers("Ana", "Ben")
+    box.set_callers("Ana", "Ben", "Cleo")
     box.add_caller_message("b", "ben")
-    box.refresh()
+    settle(box)
+    box.add_caller_message("c", "cleo")  # not seen before quiet hours end
     box.clock.set_local(2026, 3, 10, 11, 1)
     box.poll_state()
-    box.refresh()
+    settle(box)
     assert not box.eng._quiet and rings(box) == 0 and box.led(RED) is LedState.PULSE_NEW
