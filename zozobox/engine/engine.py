@@ -386,9 +386,8 @@ class Engine:
 
     def _on_long_hold(self, ev: LongHold) -> None:
         """Record a message from the child, as when a parent asks for it."""
-        may, self._may_record = self._may_record, False
         cur = self.current
-        if (not may or self.roles.get(ev.button) is not Role.MESSAGES or self._is_quiet()
+        if (not self._may_record or self.roles.get(ev.button) is not Role.MESSAGES or self._is_quiet()
                 or (cur is not None and cur.name != "messages")):
             return
         exp = builders.build_record_message(self, ev.button)

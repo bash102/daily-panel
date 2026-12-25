@@ -119,9 +119,11 @@ class ButtonArbiter:
         if since is None:
             return []
         after = {Hold: self.cfg.hold_s, LongHold: self.cfg.long_hold_s}
-        due = [kind for kind in self._holds[button] if t - since >= after[kind]]
-        self._holds[button] = [kind for kind in self._holds[button] if kind not in due]
-        return [kind(button, t) for kind in due]
+        left = self._holds[button]
+        events: list[Event] = []
+        while left and t - since >= after[left[0]]:
+            events.append(left.pop(0)(button, t))
+        return events
 
     def _apply(self, button: Btn, pressed: bool, t: float) -> list[Event]:
         if pressed == self._down[button]:

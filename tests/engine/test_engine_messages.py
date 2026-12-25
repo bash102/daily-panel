@@ -972,6 +972,16 @@ def test_long_hold_of_another_button_or_after_one_records_nothing(box):
     assert box.eng.current.name == "story"
 
 
+def test_long_hold_of_another_button_does_not_use_up_reds(box):
+    box.add_story()
+    box.press(Role.STORY)
+    box.press(RED)  # both are down
+    box.long_hold(Role.STORY)
+    assert not box.eng.busy
+    box.long_hold(RED)
+    assert box.eng.current.name == "record_message"
+
+
 def test_long_hold_in_quiet_hours_records_nothing(box):
     box.press(RED)
     box.store.settings.set_quiet_hours("09:00", "12:00")

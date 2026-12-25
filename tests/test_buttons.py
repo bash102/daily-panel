@@ -131,6 +131,13 @@ def test_each_press_can_become_a_long_hold():
     assert a.tick(23.0) == [LongHold(R, 23.0)]
 
 
+def test_a_long_hold_never_comes_before_the_hold():
+    a = ButtonArbiter(ButtonConfig(hold_s=2.0, long_hold_s=1.0), Pins())
+    a.edge(R, True, 10.0)
+    assert a.tick(11.5) == []
+    assert a.tick(12.0) == [Hold(R, 12.0), LongHold(R, 12.0)]
+
+
 def test_hold_time_is_configurable():
     a = ButtonArbiter(ButtonConfig(hold_s=0.5), Pins())
     a.edge(R, True, 10.0)
