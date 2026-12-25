@@ -177,9 +177,9 @@ def test_chord_drops_hold_and_release_of_its_buttons():
 def test_chord_given_up_early_still_drops_them():
     a, _ = arb()
     ev = a.edge(R, True, 10.0) + a.edge(Y, True, 10.2) + a.edge(Y, False, 10.6)
-    assert ev + a.tick(12.0) + a.edge(R, False, 12.1) == [Press(R, 10.0)]
+    assert ev + a.tick(13.5) + a.edge(R, False, 13.6) == [Press(R, 10.0)]
     # the next press is a normal one again
-    assert a.edge(R, True, 13.0) + a.edge(R, False, 13.2) == [Press(R, 13.0), Release(R, 13.2)]
+    assert a.edge(R, True, 14.0) + a.edge(R, False, 14.2) == [Press(R, 14.0), Release(R, 14.2)]
 
 
 def test_a_release_cannot_overtake_the_hold():

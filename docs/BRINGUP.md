@@ -319,6 +319,7 @@ The second half restarts only this box. Don't pull the plug: other apps run on t
 
 - [ ] Set quiet hours to start 2 minutes from now, and wait: the lights go off.
 - [ ] Press **Record a message for Grandma-La**: the box stays silent.
+- [ ] Hold red for 5 seconds: no invite plays and nothing is recorded.
 - [ ] Reload **Recordings**: it says that the request was dropped because of quiet hours.
 - [ ] Set the real quiet hours back: the lights come on again.
 - [ ] Start a story, and press **Record a message for Grandma-La** while it plays: the page says that it is waiting.

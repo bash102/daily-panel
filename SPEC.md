@@ -58,7 +58,7 @@ Each item is a multi-step audio sequence that ends in a print.
    - A **press** skips to the next message. If there is no other message, it stops.
    - A **hold** of 1s stops. The next press starts over: unheard messages first, then the newest.
 3. Playing messages never starts a recording. The box records a message from the child when the child **holds red for 3s**, or when a parent asks with "Record a message" on the dashboard:
-   - Red held for 3s stops a message that is playing. If that press had just started it, it stays unheard. The press that ends a recording or declines the invite doesn't start another one. In quiet hours, or with nobody chosen to hear the child's messages, holding red records nothing.
+   - Red held for 3s stops a message that is playing. If that press had just started it, it stays unheard. The press that ends the child's recording or declines the invite doesn't start another one. In quiet hours, or with nobody chosen to hear the child's messages, holding red records nothing.
    - It says "Let's send a message to <name>! Talk after the beep.", beeps and records. Without a clip of that sentence it only beeps.
    - Red during the invite cancels. Red during the recording stops and saves. Another button cancels the invite, or saves the recording, and then does its own thing. Recording also stops at the dashboard-set cap (default 30s, max 5 min).
    - An empty or silent recording is discarded and the previous message is kept.
@@ -83,7 +83,7 @@ Each item is a multi-step audio sequence that ends in a print.
 - Other buttons are ignored for about 1s after an action starts. Within that limit, pressing a different button switches to it, subject to the rules above.
 - Repeated presses of the same button skip at most about once per second, except on Print (see 2.1).
 - Every accepted press plays a short click on the box speaker.
-- Red waits for the release while a caller's message plays, so that a hold can stop it (see 2.2). Everything else acts on the press.
+- Red waits for the release while a caller's message plays, so that a hold can stop it, and red held for 3s records (see 2.2). Everything else acts on the press.
 - Holding red and yellow for 5s is a hidden parent gesture for safe shutdown and a network-status chime.
 
 ## 4. LEDs

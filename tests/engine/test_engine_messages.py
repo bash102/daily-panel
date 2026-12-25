@@ -965,6 +965,17 @@ def test_long_hold_records_when_the_message_was_purged_meanwhile(quiet_names):
     assert box.eng.current is not None and box.eng.current.name == "record_message"
 
 
+def test_long_hold_while_the_speaker_is_still_muted_only_puts_the_message_back(quiet_names):
+    box = quiet_names
+    line = box.store.settings.phone_line
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, "ben"))
+    box.press(RED)
+    with box.audio.speaker_muted():
+        box.long_hold(RED)
+        assert not box.eng.busy and box.audio_in.calls == []
+    assert not heard(box, "c") and box.led(RED) is LedState.PULSE_NEW
+
+
 def test_the_press_that_ends_a_recording_does_not_start_another(make_box):
     box = make_box(takes=[FakeTake(duration_s=60.0, wait_for_stop=True)])
     box.record_reply()

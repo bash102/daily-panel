@@ -11,11 +11,11 @@ A deterministic, tick-driven state machine:
 At most one experience runs at a time. A press of another button cancels it
 (no print) and starts that button's experience; a press of the same button is
 the role's skip rule. While a caller's message plays, that press waits: its
-release skips to the next message, a hold stops. A long hold of that button
-records a message from the child instead. Only the message a parent asks for on
-the dashboard starts without a press. Nothing in here may crash the
-box: every failure is logged, the experience in progress ends, and the engine
-carries on.
+release skips to the next message, a hold stops. A long hold of the messages
+button records a message from the child, whether or not one plays. Only the
+message a parent asks for on the dashboard starts without a press. Nothing in
+here may crash the box: every failure is logged, the experience in progress
+ends, and the engine carries on.
 """
 
 from __future__ import annotations
