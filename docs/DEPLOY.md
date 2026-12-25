@@ -549,7 +549,7 @@ This applies once, to a box and worker from before the caller list. **Merging de
 |---|---|---|
 | Migrations applied, old worker (after step 3) | As before: anyone with the PIN | As before (stopped for the changeover) |
 | New worker, old box (after step 4) | Only the number in `REPLY_CONTACT_NUMBER`, without a PIN. **Everyone else who used the PIN is turned away** | Messages wait in the cloud while the box is stopped. If you start the old box, it plays them as before |
-| New worker, new box, no saved list (after step 6) | The same | Red only plays messages. The child's message is recorded only when a parent asks. Names are not spoken until their clips are approved |
+| New worker, new box, no saved list (after step 6) | The same | Red plays messages, and records one when held for 3 seconds. Names are not spoken until their clips are approved |
 | List saved (after step 8) | Everyone on the list | Everything, names once their clips are approved |
 
 **Rolling the worker back.** The old worker runs on the migrated tables, so nothing in D1 is undone. On the computer, at the top of the repo, check out the last commit of `main` before this change and deploy it:
