@@ -10,12 +10,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from zozobox.content.openai_media import DEFAULT_VOICE_INSTRUCTIONS
-from zozobox.content.spend import PRICES
-
 from zozobox.content import (
-    AnthropicClaude, ClaudeError, ClaudeRefusal, ContentConfig, MediaError, OpenAIMedia,
-    tiny_png, tiny_wav,
+    AnthropicClaude, ClaudeError, ClaudeRefusal, ContentConfig, tiny_wav,
 )
 from zozobox.content import weather as W
 from zozobox.content.claude import FALLBACK_BETA, image_block
@@ -142,101 +138,14 @@ def test_image_block():
     assert b["source"]["media_type"] == "image/png"
 
 
-# --------------------------------------------------------------- openai ----
-
-
-class FakeOpenAI:
-    def __init__(self):
-        self.speech_kw = self.image_kw = self.stt_kw = None
-        self.image_result = NS(data=[NS(b64_json=base64.b64encode(tiny_png()).decode())],
-                               usage=NS(input_tokens=50, output_tokens=1000))
-        self.error = None
-        outer = self
-
-        class Speech:
-            def create(self, **kw):
-                outer.speech_kw = kw
-                if outer.error:
-                    raise outer.error
-                return NS(read=lambda: tiny_wav())
-
-        class Images:
-            def generate(self, **kw):
-                outer.image_kw = kw
-                return outer.image_result
-
-        class Transcriptions:
-            def create(self, **kw):
-                outer.stt_kw = kw
-                return NS(text="  happy ")
-
-        self.audio = NS(speech=Speech(), transcriptions=Transcriptions())
-        self.images = Images()
-
-
-def test_openai_tts():
-    pytest.importorskip("openai")
-    fake = FakeOpenAI()
-    m = OpenAIMedia(client=fake, voice="sage")
-    res = m.tts("Hello Zozo")
-    assert res.data.startswith(b"RIFF") and res.ext == "wav"
-    kw = fake.speech_kw
-    assert kw["model"] == "gpt-4o-mini-tts" and kw["voice"] == "sage"
-    assert kw["input"] == "Hello Zozo" and kw["response_format"] == "wav"
-    assert kw["instructions"] == DEFAULT_VOICE_INSTRUCTIONS
-    assert res.usage.provider == "openai" and res.usage.input_units == len("Hello Zozo")
-    m.tts("Night-night", instructions="whisper")  # a per-line style override wins
-    assert fake.speech_kw["instructions"] == "whisper"
-
-
-def test_openai_image():
-    pytest.importorskip("openai")
-    fake = FakeOpenAI()
-    res = OpenAIMedia(client=fake).image("a cat")
-    assert res.data == tiny_png()
-    assert fake.image_kw["model"] == "gpt-image-2" and fake.image_kw["output_format"] == "png"
-    price = PRICES["gpt-image-2"]
-    assert res.usage.usd == pytest.approx((50 * price["input"] + 1000 * price["output"]) / 1e6)
-    fake.image_result = NS(data=[NS(b64_json=None)], usage=None)
-    with pytest.raises(MediaError) as ei:
-        OpenAIMedia(client=fake).image("a cat")
-    assert ei.value.usage is not None  # billed anyway -> still logged
-
-
-def test_openai_transcribe(tmp_path):
-    pytest.importorskip("openai")
-    fake = FakeOpenAI()
-    p = tmp_path / "a.wav"
-    p.write_bytes(tiny_wav(2.0))
-    res = OpenAIMedia(client=fake).transcribe(p)
-    assert res.text == "happy" and fake.stt_kw["model"] == "gpt-4o-mini-transcribe"
-    assert res.usage.input_units == 2
-
-
-def test_openai_errors_are_mapped():
-    openai = pytest.importorskip("openai")
-    import httpx2
-
-    req = httpx2.Request("POST", "https://api.openai.com/v1/audio/speech")
-    fake = FakeOpenAI()
-    fake.error = openai.AuthenticationError("bad", response=httpx2.Response(401, request=req),
-                                            body=None)
-    with pytest.raises(MediaError) as ei:
-        OpenAIMedia(client=fake).tts("x")
-    assert ei.value.retryable is False and "OPENAI_API_KEY" in str(ei.value)
-    fake.error = openai.APITimeoutError(request=req)
-    with pytest.raises(MediaError, match="timed out"):
-        OpenAIMedia(client=fake).tts("x")
-
-
 # --------------------------------------------------------------- config ----
 
 
 def test_config_from_env():
-    c = ContentConfig.from_env({"ZOZOBOX_IMAGE_MODEL": "img-x", "ZOZOBOX_TTS_VOICE": "nova",
+    c = ContentConfig.from_env({"ZOZOBOX_IMAGE_MODEL": "img-x", "ZOZOBOX_TTS_VOICE": "voice-x",
                                 "ZOZOBOX_CONTENT_JOB_TIMEOUT_S": "60", "OTHER": "1"})
-    assert c.image_model == "img-x" and c.voice == "nova" and c.job_timeout_s == 60
-    assert c.claude_model == "claude-opus-5-5" and c.tts_model == "gpt-4o-mini-tts"
+    assert c.image_model == "img-x" and c.voice == "voice-x" and c.job_timeout_s == 60
+    assert c.claude_model == "claude-opus-5-5"
     assert ContentConfig.from_env({"ZOZOBOX_CONTENT_JOB_TIMEOUT_S": "x"}).job_timeout_s == 900
 
 

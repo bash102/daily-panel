@@ -18,8 +18,8 @@ the dashboard. A reviewer that cannot be reached (outage, bad key) is not a
 rejection: the content is withheld and a `content_error` is logged.
 
 Every stored item, evergreen copies and phrases included, goes through the
-store's first-month approval gate (SPEC 7.1): approval is left to the store
-default, so it is `pending` while settings.approval_required(day) holds.
+store's parent-approval gate (SPEC 7.1): approval is left to the store
+default, so it is `pending` while its kind is in settings.holds, else `auto`.
 
 A job that exceeds its timeout is cancelled cooperatively: it stops at its
 next checkpoint (before any paid call or store write) and removes its partial
@@ -35,6 +35,7 @@ spend_cap_usd) paid calls are refused and `spend_cap_reached` is logged.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import logging
 import os
@@ -48,18 +49,22 @@ import uuid
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Iterator
 
+from ..config import LETTER_CARD_WORDS
+from ..phone_line import caller_phrases, effective
+from ..store.settings import child_names
 from . import evergreen as eg
 from . import prompts as P
 from .claude import AnthropicClaude, ClaudeAPI, ClaudeError, DEFAULT_CLAUDE_MODEL, image_block
-from .openai_media import (
-    DEFAULT_IMAGE_MODEL, DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL, DEFAULT_VOICE,
-    DEFAULT_VOICE_INSTRUCTIONS, MediaAPI, MediaError, OpenAIMedia,
+from .media import (
+    DEFAULT_IMAGE_MODEL, DEFAULT_VOICE, CloudMedia, MediaAPI, MediaError,
 )
 from .spend import SpendCapReached, SpendMeter
 from .weather import (FEEL_BANDS, TEMPLATE_ICONS, OpenMeteo, WeatherAPI, feel_slug,
                       template_text, template_weather)
+from .world import image_subject, world_block
 
 log = logging.getLogger(__name__)
 
@@ -78,16 +83,12 @@ NIGHTLY_JOBS = ("weather", "story", "letter", "coloring")
 class ContentConfig:
     claude_model: str = DEFAULT_CLAUDE_MODEL
     image_model: str = DEFAULT_IMAGE_MODEL
-    tts_model: str = DEFAULT_TTS_MODEL
-    stt_model: str = DEFAULT_STT_MODEL
     voice: str = DEFAULT_VOICE
-    voice_instructions: str = DEFAULT_VOICE_INSTRUCTIONS
-    image_quality: str = "medium"
     gen_effort: str = "medium"
     review_effort: str = "low"  # pass/fail classification
     job_timeout_s: float = 900.0
-    # Per HTTP attempt; the SDKs retry max_retries times, so one call is
-    # bounded by about api_timeout_s * (api_max_retries + 1).
+    # Per HTTP attempt, and a stalled one can take three times this. The clients retry
+    # max_retries times, so keep the total well under job_timeout_s.
     api_timeout_s: float = 120.0
     api_max_retries: int = 1
     cancel_grace_s: float = 30.0  # wait for a timed-out job to stop
@@ -100,17 +101,13 @@ class ContentConfig:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "ContentConfig":
         """Non-secret overrides: ZOZOBOX_CLAUDE_MODEL, ZOZOBOX_IMAGE_MODEL,
-        ZOZOBOX_TTS_MODEL, ZOZOBOX_STT_MODEL, ZOZOBOX_TTS_VOICE,
-        ZOZOBOX_IMAGE_QUALITY, ZOZOBOX_CONTENT_JOB_TIMEOUT_S."""
+        ZOZOBOX_TTS_VOICE, ZOZOBOX_CONTENT_JOB_TIMEOUT_S."""
         env = os.environ if env is None else env
         c = cls()
         m = {
             "ZOZOBOX_CLAUDE_MODEL": "claude_model",
             "ZOZOBOX_IMAGE_MODEL": "image_model",
-            "ZOZOBOX_TTS_MODEL": "tts_model",
-            "ZOZOBOX_STT_MODEL": "stt_model",
             "ZOZOBOX_TTS_VOICE": "voice",
-            "ZOZOBOX_IMAGE_QUALITY": "image_quality",
         }
         changes: dict[str, Any] = {f: env[k] for k, f in m.items() if env.get(k)}
         t = env.get("ZOZOBOX_CONTENT_JOB_TIMEOUT_S")
@@ -138,17 +135,15 @@ class Clients:
 
     @classmethod
     def from_env(cls, config: ContentConfig | None = None) -> "Clients":
-        """Real clients. Keys come from ANTHROPIC_API_KEY / OPENAI_API_KEY,
-        read by the SDKs themselves on first use."""
+        """Real clients. Keys come from ANTHROPIC_API_KEY (read by the SDK
+        on first use), OPENROUTER_API_KEY and AZURE_SPEECH_KEY."""
         c = config or ContentConfig.from_env()
         return cls(
             claude=AnthropicClaude(c.claude_model, timeout_s=c.api_timeout_s,
                                    max_retries=c.api_max_retries),
-            media=OpenAIMedia(
-                image_model=c.image_model, tts_model=c.tts_model, stt_model=c.stt_model,
-                voice=c.voice, voice_instructions=c.voice_instructions,
-                image_quality=c.image_quality, timeout_s=c.api_timeout_s,
-                max_retries=c.api_max_retries,
+            media=CloudMedia(
+                image_model=c.image_model, voice=c.voice,
+                timeout_s=c.api_timeout_s, max_retries=c.api_max_retries,
             ),
             weather=OpenMeteo(),
         )
@@ -181,7 +176,8 @@ class JobCancelled(BaseException):
 
 
 # Letters with few toddler-familiar words: accept fewer words for them.
-MIN_WORDS: dict[str, int] = {"X": 2}
+# Letters with few drawable toddler words (evergreen.LETTER_WORDS matches these).
+MIN_WORDS: dict[str, int] = {"X": 1, "U": 2, "Z": 2}
 DEFAULT_MIN_WORDS = 3
 
 # (data_dir, job) -> the thread running it; survives Pipeline instances so a
@@ -247,7 +243,24 @@ def _clean(s: Any, limit: int = 200) -> str:
     return re.sub(r"\s+", " ", str(s or "")).strip()[:limit]
 
 
+def _fold(s: str) -> str:
+    """For finding the child's name: ignores case and curly vs straight apostrophes."""
+    return s.lower().replace("\u2019", "'")
+
+
 # -------------------------------------------------------------- pipeline ----
+
+
+
+def _slug(word: str) -> str:
+    """A file-name-safe form of a word: "x-ray" -> "x-ray", "ice cream" -> "ice-cream"."""
+    return re.sub(r"[^a-z0-9]+", "-", word.lower()).strip("-")
+
+
+
+def phrase_texts(store) -> dict[str, str]:
+    """Every fixed phrase by key: the hand-written ones and the callers' names."""
+    return {**eg.PHRASE_TEXTS, **caller_phrases(effective(store.settings.phone_line))}
 
 
 class Pipeline:
@@ -267,6 +280,19 @@ class Pipeline:
         self.meter = SpendMeter(store, self.clock)
         self._cancel: dict[threading.Thread, threading.Event] = {}
         self._stragglers: list[threading.Thread] = []
+
+    @property
+    def child(self) -> str:
+        """The child's name, read when a text is built: it can change between runs."""
+        return self.store.settings.child_name
+
+    def _saved_world(self) -> Any:
+        """A copy of the settings that `world_block` and `image_subject` read, so
+        both see the same lists when the settings change during a job."""
+        s = self.store.settings
+        return SimpleNamespace(child_name=s.child_name, caregivers=s.caregivers,
+                               friends=s.friends, comfort_things=s.comfort_things,
+                               places=s.places)
 
     # -- cancellation ---------------------------------------------------------
     def _checkpoint(self) -> None:
@@ -304,13 +330,13 @@ class Pipeline:
         self._checkpoint()
         return res.data
 
-    def _tts(self, rel: str, text: str, purpose: str, instructions: str | None = None) -> str:
+    def _tts(self, rel: str, text: str, purpose: str, style: str | None = None) -> str:
         """TTS `text`, loudness-normalise into media/<rel> (WAV). Returns rel.
-        `instructions` overrides the voice style for this line (None = default)."""
+        `style` overrides the voice style for this line (None = default)."""
         self._checkpoint()
         self.meter.ensure_budget(purpose)
         try:
-            res = self.clients.media.tts(text, instructions=instructions)
+            res = self.clients.media.tts(text, style=style)
         except MediaError as e:
             self.meter.record(e.usage, purpose)
             raise
@@ -350,12 +376,12 @@ class Pipeline:
         return ReviewUnavailable(f"review unavailable: {type(e).__name__}: {e}"[:400],
                                  retryable=getattr(e, "retryable", True) is not False)
 
-    def review_text(self, kind: str, text: str) -> Verdict:
+    def review_text(self, kind: str, text: str, world: str = "") -> Verdict:
         """Independent second Claude call. Raises ReviewUnavailable when no
         verdict could be had: unreviewed content is never served, but an
         outage is not reported as a safety failure."""
         try:
-            data = self._claude(f"{kind}_review", P.REVIEW_SYSTEM,
+            data = self._claude(f"{kind}_review", P.review_system(self.child, world),
                                 P.review_text_prompt(kind, text), P.REVIEW_SCHEMA,
                                 effort=self.config.review_effort, max_tokens=4000)
         except SpendCapReached:
@@ -364,11 +390,11 @@ class Pipeline:
             raise self._unavailable(e) from None
         return self._verdict(data)
 
-    def review_image(self, kind: str, data: bytes, meant: str) -> Verdict:
+    def review_image(self, kind: str, data: bytes, meant: str, world: str = "") -> Verdict:
         try:
             png, mt = self._review_copy(data)
             out = self._claude(
-                f"{kind}_image_review", P.REVIEW_SYSTEM,
+                f"{kind}_image_review", P.review_system(self.child, world),
                 [image_block(png, mt), {"type": "text", "text": P.review_image_prompt(kind, meant)}],
                 P.REVIEW_SCHEMA, effort=self.config.review_effort, max_tokens=4000,
             )
@@ -392,9 +418,13 @@ class Pipeline:
             with Image.open(io.BytesIO(data)) as im:
                 im.load()
                 px = self.config.review_image_px
-                if max(im.size) <= px and mt == "image/png":
+                if (max(im.size) <= px and mt == "image/png" and im.mode in ("1", "L", "RGB")
+                        and "transparency" not in im.info):
                     return data, mt
-                im = im.convert("RGB")
+                # On white, as it prints: dropping the alpha can turn clear areas black.
+                rgba = im.convert("RGBA")
+                im = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"),
+                                           rgba).convert("RGB")
                 im.thumbnail((px, px))
                 buf = io.BytesIO()
                 im.save(buf, format="PNG")
@@ -503,20 +533,21 @@ class Pipeline:
         return out
 
     def parse_story(self, data: dict[str, Any]) -> Story:
+        child = self.child
         raw = data.get("chunks")
         if not isinstance(raw, list):
             raise GenerationError("story: no chunks")
         chunks = rechunk([str(c) for c in raw])
         if not chunks:
             raise GenerationError("story: empty")
-        story = Story(_clean(data.get("title"), 80) or "Zozo's Story",
+        story = Story(_clean(data.get("title"), 80) or f"{child_names(child)['Child']}'s Story",
                       _clean(data.get("theme"), 120), _clean(data.get("value"), 60), chunks)
         lo, hi = self.config.story_words
         n = _words(story.text)
         if not lo <= n <= hi:
             raise GenerationError(f"story: {n} words, wanted {lo}-{hi}")
-        if "zozo" not in story.text.lower():
-            raise GenerationError("story: Zozo is not in it")
+        if _fold(child) not in _fold(story.text):
+            raise GenerationError(f"story: {child} is not in it")
         return story
 
     def job_story(self) -> str:
@@ -528,12 +559,15 @@ class Pipeline:
         value = self.rng.choice(values)
 
         def attempt(n: int) -> None:
-            data = self._claude("story", P.GENERATION_SYSTEM, P.story_prompt(recent, value),
+            world = world_block(self._saved_world(), friends=True)
+            data = self._claude("story", P.generation_system(self.child, world),
+                                P.story_prompt(recent, value, self.child, world),
                                 P.STORY_SCHEMA, effort=self.config.gen_effort)
             story = self.parse_story(data)
             meta = {"title": story.title, "theme": story.theme, "value": story.value,
                     "text": story.text, "source": "generated", "attempt": n}
-            v = self.review_text("story", f"Title: {story.title}\n\n" + "\n\n".join(story.chunks))
+            v = self.review_text("story", f"Title: {story.title}\n\n" + "\n\n".join(story.chunks),
+                                 world)
             if not v.passed:
                 self._reject("story", n, "text", v.reasons, {**meta, "chunks_text": story.chunks})
                 recent.append(story.title)
@@ -592,7 +626,7 @@ class Pipeline:
         return media
 
     def _drawing(self, kind: str, subject: str, rel: str, n: int, meta: dict,
-                 item_kind: str | None = None) -> tuple[str | None, bool]:
+                 item_kind: str | None = None, world: str = "") -> tuple[str | None, bool]:
         """Generate + review one line drawing (up to 2 tries). Returns
         (rel or None, whether any image was rejected by the reviewer).
         `kind` names the spend purpose; rejections are stored as `item_kind`.
@@ -609,7 +643,7 @@ class Pipeline:
                     break
                 continue
             try:
-                v = self.review_image(kind, data, subject)
+                v = self.review_image(kind, data, subject, world)
             except ReviewUnavailable as e:
                 if not e.retryable:
                     raise
@@ -633,7 +667,7 @@ class Pipeline:
         avoid: list[str] = []
 
         def attempt(n: int) -> None:
-            data = self._claude("letter_words", P.GENERATION_SYSTEM,
+            data = self._claude("letter_words", P.generation_system(self.child),
                                 P.words_prompt(letter, avoid, need), P.WORDS_SCHEMA,
                                 effort=self.config.gen_effort, max_tokens=8000)
             words = self.parse_words(letter, data, avoid, need)
@@ -646,11 +680,12 @@ class Pipeline:
             d = self._item_dir("letter")
             try:
                 media = self._letter_audio(d, letter, words)
-                # The drawing is optional: a rejected or failed image only drops it.
-                drawing, _ = self._drawing("letter", f"a {words[0]}", f"{d}/drawing.png", n,
-                                           meta)
-                if drawing:
-                    media["drawing"] = drawing
+                # Drawings are optional: a rejected or failed image only drops that one.
+                for i, w in enumerate(words[:LETTER_CARD_WORDS]):
+                    drawing, _ = self._drawing("letter", f"a {w}", f"{d}/drawing_{i}.png", n,
+                                               meta)
+                    if drawing:
+                        media[f"drawing_{i}"] = drawing
                 self._add_item("letter", media, meta)
             except BaseException:
                 self._remove_dir(d)
@@ -675,11 +710,16 @@ class Pipeline:
             return "failed"
         base = {"icon": f.icon, "hi_c": round(f.hi_c, 1), "lo_c": round(f.lo_c, 1),
                 "code": f.code}
+        # Only sentences the child heard: not rejected, withheld or never-played ones.
+        recent = list(dict.fromkeys(
+            it.meta["sentence"] for it in self.store.content.list("weather", limit=30)
+            if it.served and it.meta.get("sentence")))[:7]
 
         def attempt(n: int) -> None:
             data = self._claude(
-                "weather", P.GENERATION_SYSTEM,
-                P.weather_prompt(f.condition, f.hi_c, f.lo_c, f.precip_prob, f.icon == "wind"),
+                "weather", P.generation_system(self.child),
+                P.weather_prompt(f.condition, f.hi_c, f.lo_c, f.precip_prob, f.icon == "wind",
+                                  recent),
                 P.WEATHER_SCHEMA, effort=self.config.gen_effort, max_tokens=4000)
             summary, sentence = _clean(data.get("summary"), 60), _clean(data.get("sentence"), 200)
             if not summary or not sentence or _words(sentence) > 30 or _words(summary) > 6:
@@ -723,23 +763,31 @@ class Pipeline:
         recent = self._recent_meta("coloring", "title", self.config.recent_n)
 
         def attempt(n: int) -> None:
-            data = self._claude("coloring_theme", P.GENERATION_SYSTEM, P.coloring_prompt(recent),
+            saved = self._saved_world()
+            world = world_block(saved)
+            data = self._claude("coloring_theme", P.generation_system(self.child, world),
+                                P.coloring_prompt(recent, self.child, world),
                                 P.COLORING_SCHEMA, effort=self.config.gen_effort, max_tokens=8000)
-            title, subject = _clean(data.get("title"), 40), _clean(data.get("subject"), 200)
-            intro = _clean(data.get("intro"), 200)
+            title, intro = _clean(data.get("title"), 40), _clean(data.get("intro"), 200)
+            thing = data.get("comfort_thing")
+            subject = image_subject(str(data.get("subject") or ""),
+                                    thing if isinstance(thing, str) else "", saved)
+            # Again after the cut to 200 characters: it can turn a longer word into a name.
+            subject = image_subject(_clean(subject, 200), "", saved)
             if not title or not subject or not intro or _words(intro) > 25:
                 raise GenerationError("coloring: unusable theme")
             meta = {"title": title, "subject": subject, "intro_text": intro,
                     "source": "generated", "attempt": n}
             v = self.review_text("coloring page theme",
-                                 f"Title: {title}\nPicture: {subject}\nSpoken: {intro}")
+                                 f"Title: {title}\nPicture: {subject}\nSpoken: {intro}", world)
             if not v.passed:
                 self._reject("coloring", n, "text", v.reasons, meta)
                 recent.append(title)
                 raise SafetyRejected("text", v.reasons)
             d = self._item_dir("coloring")
             try:
-                art, rejected = self._drawing("coloring", subject, f"{d}/art.png", n, meta)
+                art, rejected = self._drawing("coloring", subject, f"{d}/art.png", n, meta,
+                                              world=world)
                 if art is None:
                     if rejected:  # already stored and logged as safety_failed
                         raise SafetyRejected("image", ["no image passed the review"])
@@ -756,9 +804,19 @@ class Pipeline:
     # ========================================================= evergreen ====
 
     @staticmethod
-    def eg_story_media(s: eg.EvergreenStory) -> dict[str, str]:
-        return {f"chunk_{i}": f"evergreen/story/{s.slug}/chunk_{i}.wav"
+    def eg_story_media(s: eg.EvergreenStory, child: str) -> dict[str, str]:
+        # The clips say the name, so each name has its own; a hash is
+        # safe in a path whatever the name contains.
+        d = f"evergreen/story/{s.slug}-{hashlib.sha256(child.encode()).hexdigest()[:12]}"
+        return {f"chunk_{i}": f"{d}/chunk_{i}.wav"
                 for i in range(len(s.chunks))}
+
+    @staticmethod
+    def eg_letter_drawings(letter: str) -> dict[str, str]:
+        """Optional drawings for the first LETTER_CARD_WORDS words (not part of _ready)."""
+        words = eg.LETTER_WORDS.get(letter.upper(), ())[:LETTER_CARD_WORDS]
+        return {f"drawing_{i}": f"evergreen/letter/{letter.upper()}/drawing-{_slug(w)}.png"
+                for i, w in enumerate(words)}
 
     @staticmethod
     def eg_coloring_media(c: eg.EvergreenColoring) -> dict[str, str]:
@@ -774,8 +832,9 @@ class Pipeline:
     def eg_letter_media(letter: str) -> dict[str, str]:
         words = eg.LETTER_WORDS.get(letter.upper(), ())
         m = {"intro": f"evergreen/letter/{letter.upper()}/intro.wav"}
-        for i in range(len(words)):
-            m[f"word_{i}"] = f"evergreen/letter/{letter.upper()}/word_{i}.wav"
+        for i, w in enumerate(words):
+            # Named by the word, so changing a word list records fresh clips.
+            m[f"word_{i}"] = f"evergreen/letter/{letter.upper()}/word-{_slug(w)}.wav"
         return m
 
     def _ready(self, media: dict[str, str]) -> bool:
@@ -784,8 +843,7 @@ class Pipeline:
     def _copy_evergreen(self, kind: str, media: dict[str, str], meta: dict[str, Any], *,
                         for_date: date | None = None, source: str = "evergreen"):
         """Serve a copy (so purging the served item never deletes the master).
-        Approval follows the store default: pending during the first month
-        (SPEC 7.1: every item needs parent approval then)."""
+        Approval follows the store default (SPEC 7.1)."""
         self._checkpoint()
         d = self._item_dir(kind)
         try:
@@ -807,10 +865,11 @@ class Pipeline:
         return never + used
 
     def _fallback_story(self) -> bool:
-        by_slug = {s.slug: s for s in eg.STORIES}
+        child = self.child
+        by_slug = {s.slug: s for s in eg.stories(child)}
         for slug in self._pick_evergreen("story", list(by_slug)):
             s = by_slug[slug]
-            media = self.eg_story_media(s)
+            media = self.eg_story_media(s, child)
             if self._ready(media):
                 self._copy_evergreen("story", media, {
                     "title": s.title, "value": s.value, "text": s.text,
@@ -839,6 +898,8 @@ class Pipeline:
         for L in order:
             media = self.eg_letter_media(L)
             if self._ready(media):
+                media.update({k: rel for k, rel in self.eg_letter_drawings(L).items()
+                              if self.store.media_exists(rel)})
                 self._copy_evergreen("letter", media, {
                     "letter": L, "words": list(eg.LETTER_WORDS[L]), "evergreen_slug": L})
                 return True
@@ -855,11 +916,11 @@ class Pipeline:
                 if it.meta.get("key") == key]
 
     def bootstrap_phrases(self, *, force: bool = False) -> dict[str, str]:
-        """TTS the fixed phrases. Like every item they follow the first-month
-        approval gate: a new phrase is pending until a parent approves it, and
-        a replaced phrase stays in use until its replacement is servable."""
+        """TTS the fixed phrases. Like every item they follow the approval gate:
+        while phrases are held a new one is pending until a parent approves it,
+        and a replaced phrase stays in use until its replacement is servable."""
         out: dict[str, str] = {}
-        for key, text in eg.PHRASE_TEXTS.items():
+        for key, text in phrase_texts(self.store).items():
             try:
                 cur = self.store.content.phrase(key)
                 pending = self._pending_phrases(key)
@@ -872,7 +933,7 @@ class Pipeline:
                     continue
                 rel = f"phrases/{key}-{uuid.uuid4().hex[:8]}.wav"
                 try:
-                    self._tts(rel, text, "phrase_tts", eg.PHRASE_VOICE_INSTRUCTIONS.get(key))
+                    self._tts(rel, text, "phrase_tts", eg.PHRASE_VOICE_STYLES.get(key))
                     self._checkpoint()
                     # Fixed, hand-written text: passed; approval per store default.
                     item = self.store.content.add("phrase", media={"audio": rel},
@@ -906,9 +967,10 @@ class Pipeline:
         coloring art is kept."""
         out: dict[str, str] = {}
         f = force_audio
-        for s in eg.STORIES:
+        child = self.child
+        for s in eg.stories(child):
             try:
-                for (k, rel), text in zip(self.eg_story_media(s).items(), s.chunks):
+                for (k, rel), text in zip(self.eg_story_media(s, child).items(), s.chunks):
                     self._ensure_tts(rel, text, "evergreen_tts", force=f)
                 out[f"story:{s.slug}"] = "ready"
             except SpendCapReached:
@@ -941,6 +1003,13 @@ class Pipeline:
                 self._ensure_tts(media["intro"], eg.letter_intro(L), "evergreen_tts", force=f)
                 for i, w in enumerate(words):
                     self._ensure_tts(media[f"word_{i}"], eg.word_prompt_text(L, w), "evergreen_tts", force=f)
+                # Optional, like a nightly letter's: a failed or rejected drawing is
+                # logged by _drawing and retried on the next bootstrap.
+                for rel, w in zip(self.eg_letter_drawings(L).values(), words):
+                    if not self.store.media_exists(rel):
+                        self._drawing("evergreen_letter", f"a {w}", rel, 1,
+                                      {"letter": L, "word": w, "evergreen_slug": L,
+                                       "source": "evergreen_bootstrap"}, item_kind="letter")
                 out[key] = "ready"
             except SpendCapReached:
                 out[key] = "capped"
@@ -970,6 +1039,9 @@ class Pipeline:
 
     def status(self) -> dict[str, Any]:
         c = self.store.content
+        child = self.child
+        stories_missing = sorted(s.slug for s in eg.STORIES
+                                 if not self._ready(self.eg_story_media(s, child)))
         st: dict[str, Any] = {
             "month_to_date_usd": round(self.meter.month_to_date(), 4),
             "spend_cap_usd": self.meter.cap(),
@@ -977,9 +1049,10 @@ class Pipeline:
             "current": {},
             "pending_approval": len(c.pending_approval()),
             "safety_failed": len(c.list(safety="failed", limit=1000)),
-            "phrases_missing": [k for k in eg.PHRASE_TEXTS if c.phrase(k) is None],
+            "phrases_missing": [k for k in phrase_texts(self.store) if c.phrase(k) is None],
+            "evergreen_stories_missing": stories_missing,
             "evergreen_ready": {
-                "story": sum(self._ready(self.eg_story_media(s)) for s in eg.STORIES),
+                "story": len(eg.STORIES) - len(stories_missing),
                 "coloring": sum(self._ready(self.eg_coloring_media(x)) for x in eg.COLORING),
                 "letter": sum(self._ready(self.eg_letter_media(L)) for L in eg.LETTER_WORDS),
                 "weather": sum(self.store.media_exists(self.eg_weather_rel(i, h))

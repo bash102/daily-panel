@@ -5,8 +5,8 @@
  * - A line-wide limit (beyond the SPEC, against brute force from many
  *   numbers): `globalLimit` wrong PINs from anyone within an hour lock the
  *   line for 1 hour and text the parent once. The line lock never applies to
- *   `lineLockExempt` numbers (GRANDMA_NUMBER), so strangers cannot lock
- *   grandma out; those numbers still have their own 3-try lock. Set
+ *   `lineLockExempt` numbers (REPLY_CONTACT_NUMBER), so strangers cannot lock
+ *   the reply contact out; those numbers still have their own 3-try lock. Set
  *   `globalLimit` to 0 to turn the line-wide lock off.
  */
 
@@ -113,7 +113,7 @@ export class PinGuard {
       result = "locked";
       this.log.warn(`pin: ${this.opts.maxTries} wrong tries from ${maskCaller(caller)}; locked out`);
       await this.safeNotify(
-        `Zozo box: ${this.opts.maxTries} wrong PIN tries on Grandma-La's line from ${caller || "an unknown number"}. ` +
+        `Button box: ${this.opts.maxTries} wrong PIN tries on Grandma-La's line from ${caller || "an unknown number"}. ` +
           `That number is locked out for 1 hour.`,
       );
     }
@@ -134,7 +134,7 @@ export class PinGuard {
         notified_at: nowIso,
       });
       await this.safeNotify(
-        "Zozo box: too many wrong PINs on Grandma-La's line. The line is locked for 1 hour " +
+        "Button box: too many wrong PINs on Grandma-La's line. The line is locked for 1 hour " +
           "(Grandma-La's own number can still call).",
       );
       if (!this.isExempt(caller)) result = "locked";

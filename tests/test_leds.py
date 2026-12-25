@@ -1,16 +1,18 @@
+from types import SimpleNamespace
+
 import pytest
 
 from zozobox.config import Btn, LedConfig
-from zozobox.hw.pi import mode2_value
+from zozobox.hw.pi import Pca9685LedBackend, mode2_value
 from zozobox.leds import DUTY_MAX, FakeLedBackend, LedController, LedState, level_for, to_duty
 
 CFG = LedConfig()
 
 
-def ctl(t0=0.0):
-    t = [t0]
+def ctl(cfg=CFG):
+    t = [0.0]
     be = FakeLedBackend()
-    c = LedController(CFG, be, clock=lambda: t[0], start_thread=False)
+    c = LedController(cfg, be, clock=lambda: t[0], start_thread=False)
     return c, be, t
 
 
@@ -20,19 +22,42 @@ def test_static_levels():
     assert level_for(LedState.BRIGHT, 5, 0, CFG) == 1
 
 
-@pytest.mark.parametrize("state,period", [(LedState.PULSE_SLOW, CFG.slow_pulse_s), (LedState.PULSE_FAST, CFG.fast_pulse_s)])
+@pytest.mark.parametrize("state,period", [
+    (LedState.PULSE_NEW, CFG.new_pulse_s), (LedState.PULSE_SLOW, CFG.slow_pulse_s),
+    (LedState.PULSE_FAST, CFG.fast_pulse_s)])
 def test_pulse_starts_dim_peaks_mid_period(state, period):
     assert level_for(state, 10, 10, CFG) == pytest.approx(CFG.dim_level)
     assert level_for(state, 10 + period / 2, 10, CFG) == pytest.approx(1.0)
     assert level_for(state, 10 + period, 10, CFG) == pytest.approx(CFG.dim_level)
 
 
-def test_duty_gamma_and_clamp():
+@pytest.mark.parametrize("trim,max_brightness", [
+    (0.5, 1.0), (1.0, 1.0), (1.6, 1.0), (2.0, 1.0), (2.0, 0.5), (3.0, 0.5)])
+def test_a_pulse_rises_smoothly_to_full_for_every_trim(trim, max_brightness):
+    """Trimmed above 1, a colour is at full before the wave is: the pulse turns back there."""
+    cfg = LedConfig(dim_level=0.25, max_brightness=max_brightness, trim={Btn.RED: trim})
+    c, be, t = ctl(cfg)
+    c.set(Btn.RED, LedState.PULSE_NEW)
+    duty = []
+    for i in range(21):
+        t[0] = i * cfg.new_pulse_s / 40
+        c.render()
+        duty.append(be.duty[cfg.channels[Btn.RED]])
+    assert duty == sorted(set(duty))
+    assert duty[-1] == to_duty(min(trim * max_brightness, 1), cfg)
+
+
+def test_duty_gamma():
     assert to_duty(0, CFG) == 0
     assert to_duty(1, CFG) == DUTY_MAX
-    assert to_duty(2, CFG) == DUTY_MAX
     assert 0 < to_duty(0.5, CFG) < DUTY_MAX // 2  # gamma pulls mid-levels down
-    assert to_duty(1, CFG, trim=0.5) < DUTY_MAX
+
+
+def test_levels_are_scaled_and_clamped():
+    assert level_for(LedState.BRIGHT, 0, 0, CFG, trim=0.5) == 0.5
+    assert level_for(LedState.BRIGHT, 0, 0, CFG, trim=2) == 1
+    assert level_for(LedState.BRIGHT, 0, 0, CFG, trim=-1) == 0
+    assert level_for(LedState.DIM, 0, 0, LedConfig(dim_level=0.2, max_brightness=0.5)) == 0.1
 
 
 def test_starts_off_and_writes_all_channels():
@@ -106,3 +131,24 @@ def test_ensure_lg_wd_points_lgpio_at_a_writable_dir(tmp_path, monkeypatch):
     assert pi.ensure_lg_wd(str(tmp_path), {}) is None  # writable cwd: leave it alone
     env = {"LG_WD": "/somewhere"}
     assert pi.ensure_lg_wd(str(home), env) is None and env["LG_WD"] == "/somewhere"
+
+
+def test_a_dead_led_driver_does_not_flood_the_log(caplog):
+    """Pulsing lights write on every frame, all day."""
+    c, be, t = ctl()
+    c.set_all(LedState.PULSE_NEW)
+    be.fail_next = 10**9
+    for i in range(1, 61 * 50):
+        t[0] = i / 50
+        c.render()
+    assert len(caplog.records) == 2  # once a minute
+    be.fail_next = 0
+    c.render()
+    assert all(be.duty.values())  # it kept trying
+
+
+@pytest.mark.parametrize("mode1,asleep", [(0x20, False), (0x11, True)])
+def test_a_chip_that_lost_power_is_asleep(mode1, asleep):
+    b = Pca9685LedBackend.__new__(Pca9685LedBackend)
+    b._pca = SimpleNamespace(mode1_reg=mode1)
+    assert b.asleep() is asleep

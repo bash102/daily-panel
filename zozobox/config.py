@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+LETTER_CARD_WORDS = 2  # words on a letter card, each under its own drawing
+
 
 class Btn(str, Enum):
     RED = "red"
@@ -19,7 +21,7 @@ class Btn(str, Enum):
 
 class Role(str, Enum):
     PRINT = "print"
-    GRANDMA = "grandma"
+    MESSAGES = "messages"
     SOUNDBOARD = "soundboard"
     STORY = "story"
 
@@ -34,10 +36,13 @@ class ButtonConfig:
     debounce_s: float = 0.020
     # After an accepted press, all presses (any button) are dropped, not queued.
     lockout_s: float = 1.0
+    # An accepted press still down after this long is a hold (red: stop the messages).
+    hold_s: float = 1.0
+    long_hold_s: float = 3.0
     # Hidden parent gesture: hold both for chord_hold_s.
     chord: tuple[Btn, Btn] = (Btn.RED, Btn.YELLOW)
     chord_hold_s: float = 5.0
-    # How often the input thread reconciles pin levels and checks the chord.
+    # How often the input thread reconciles pin levels and checks holds and the chord.
     poll_s: float = 0.010
 
 
@@ -59,6 +64,8 @@ class LedConfig:
         default_factory=lambda: {Btn.RED: 1.0, Btn.GREEN: 1.0, Btn.BLUE: 1.0, Btn.YELLOW: 1.0}
     )
     gamma: float = 2.2
+    # Seconds per pulse: something new, playing, recording.
+    new_pulse_s: float = 4.0
     slow_pulse_s: float = 2.0
     fast_pulse_s: float = 0.5
     frame_hz: float = 50.0
@@ -72,7 +79,7 @@ class BoxConfig:
     roles: dict[Btn, Role] = field(
         default_factory=lambda: {
             Btn.GREEN: Role.PRINT,
-            Btn.RED: Role.GRANDMA,
+            Btn.RED: Role.MESSAGES,
             Btn.YELLOW: Role.SOUNDBOARD,
             Btn.BLUE: Role.STORY,
         }

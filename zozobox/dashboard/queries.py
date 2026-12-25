@@ -7,27 +7,41 @@ problem in one table never takes the whole dashboard down.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
+import os
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from pathlib import PurePosixPath
-from typing import Any, Callable
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Any, Callable
 
+from ..phone_line import DEFAULT_ID, effective, normalize_number
 from ..store import (
     PRINT_ROTATION,
+    RECORD_MESSAGE,
     Approval,
+    BoxRequest,
     ContentItem,
     Event,
+    EventType,
     Kind,
     Recording,
     RecStatus,
+    RequestStatus,
     Safety,
     Slot,
     Store,
 )
+from ..store.settings import child_names
+from ..sync.client import CONTROL_PREFIX
+from ..today import (card_content, letter_words, media_file, next_card, sound_keys,
+                     story_content)
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..engine.sources import PhraseBook, Soundboard
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +49,7 @@ SPEND_EVENT = "spend"
 SPEND_CAP_EVENT = "spend_cap_reached"
 SAFETY_FAILED_EVENT = "safety_failed"
 WITHHOLD_EVENT = "dashboard_withhold"
+PANEL_CHILD = "your child"
 
 AUDIO_EXTS = {".wav": "audio/wav", ".opus": "audio/ogg", ".ogg": "audio/ogg",
               ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4"}
@@ -133,7 +148,7 @@ def _next_quiet_transition(t: datetime, quiet: Any, tz: Any) -> datetime:
 
 def effective_publish_at(recorded_at: datetime, review_delay_s: float, quiet: Any,
                          tz: Any) -> datetime:
-    """When the cloud publishes a pending Zozo message (docs/SYNC.md): the
+    """When the cloud publishes a pending child message (docs/SYNC.md): the
     review clock runs only outside quiet hours. Mirrors computePublishAt in
     cloud/worker/src/time.ts: a message recorded in quiet hours starts its
     clock when they end, and a window that runs out exactly as quiet hours
@@ -157,10 +172,11 @@ def effective_publish_at(recorded_at: datetime, review_delay_s: float, quiet: An
 
 @dataclass(frozen=True)
 class ReviewInfo:
-    """Zozo's live message as the parent should see it. `ends_at` is the
+    """The child's live message as the parent should see it. `ends_at` is the
     effective publish time (review clock paused in quiet hours, like the
     cloud). The cloud is authoritative: `published` comes from the
-    published_at the sync client copies back."""
+    published_at the sync client copies back. A message a parent approved from
+    hold has no review delay."""
     rec: Recording
     ends_at: datetime
     remaining_s: float
@@ -172,7 +188,8 @@ class ReviewInfo:
 
     @property
     def in_review(self) -> bool:
-        return self.remaining_s > 0 and self.rec.status is RecStatus.LIVE and not self.published
+        return (self.remaining_s > 0 and self.rec.status is RecStatus.LIVE and not self.published
+                and not self.rec.approved)
 
     @property
     def paused(self) -> bool:
@@ -201,6 +218,82 @@ def review_info(store: Store, rec: Recording | None) -> ReviewInfo | None:
     return ReviewInfo(rec, ends, (ends - now).total_seconds(), bool(quiet))
 
 
+# -- the callers' messages ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CallerMessage:
+    rec: Recording
+    name: str
+    state: str
+
+
+def caller_messages(store: Store) -> list[CallerMessage]:
+    """Each listed caller's current message, newest first."""
+    line = effective(store.settings.phone_line)
+    recs = [rec for rec, _ in store.recordings.caller_messages(line)]
+    return list(describe_messages(store, recs).values())
+
+
+def describe_messages(store: Store, recs: list[Recording]) -> dict[str, CallerMessage]:
+    """Who left each caller message in `recs` and whether the red button plays
+    it, by recording id. The child's own recordings are left out."""
+    line = effective(store.settings.phone_line)
+    current = {rec.id: caller for rec, caller in store.recordings.caller_messages(line)}
+    out = {}
+    for rec in recs:
+        if rec.slot is not Slot.ALLOWED_CALLERS:
+            continue
+        # Messages from before the caller list count as the reply contact's.
+        old = rec.caller_id in (None, DEFAULT_ID)
+        caller = current.get(rec.id) or line.caller(line.reply_contact if old else rec.caller_id)
+        if rec.status is RecStatus.WITHHELD:
+            state = "withheld"
+        elif rec.status is RecStatus.HELD:
+            state = "held"
+        elif rec.id in current:
+            state = "plays" if store.has_sound(rec) else "no_sound"
+        elif rec.status is RecStatus.LIVE and caller is None and not old:
+            state = "removed"
+        else:
+            state = "replaced"
+        name = caller.name if caller else (
+            rec.meta.get("caller_name") or ("Grandma-La" if old else "Someone not on the list"))
+        out[rec.id] = CallerMessage(rec, name, state)
+    return out
+
+
+def reply_name(store: Store) -> str | None:
+    """Who hears the child's messages, if anyone."""
+    line = effective(store.settings.phone_line)
+    contact = line.caller(line.reply_contact)
+    return contact.name if contact else None
+
+
+def held_messages(store: Store) -> list[tuple[Recording, str]]:
+    """What waits for a parent's OK, oldest first, with whom each is from (and,
+    for the child's own, to)."""
+    recs = store.recordings.held()
+    callers = describe_messages(store, recs)
+    child, to = child_names(store.settings.child_name, PANEL_CHILD)["child"], reply_name(store)
+
+    def own(rec: Recording) -> str:
+        name = rec.meta.get("to") or to
+        return f"{child} to {name}" if name else child
+
+    return [(r, callers[r.id].name if r.id in callers else own(r)) for r in recs]
+
+
+def record_request(store: Store) -> tuple[BoxRequest | None, bool]:
+    """The last request to record a message, if it was made today (box day),
+    and whether the box may still act on it."""
+    req, now = store.requests.latest(RECORD_MESSAGE), store.now()
+    waiting = req is not None and req.status is RequestStatus.PENDING and not req.stale(now)
+    if req is not None and not waiting and store.box_day(req.created_at) != store.box_day(now):
+        req = None
+    return req, waiting
+
+
 # -- sync status ------------------------------------------------------------------
 
 SYNC_STALE_S = 10 * 60
@@ -214,6 +307,8 @@ class SyncInfo:
     last_error: str | None
     stale: bool          # no successful pass for SYNC_STALE_S (or never)
     never: bool          # the sync client has never reported
+    phone_number: str | None
+    message_page: str | None
 
 
 def _parse_iso(v: Any) -> datetime | None:
@@ -236,7 +331,9 @@ def sync_info(store: Store) -> SyncInfo:
     stale = ok is None or (now - ok).total_seconds() > SYNC_STALE_S
     err = st.last_error if isinstance(st.last_error, str) and st.last_error else None
     online = st.online if isinstance(st.online, bool) else None
-    return SyncInfo(run, ok, online, err, stale, run is None and ok is None)
+    number = st.phone_number if isinstance(st.phone_number, str) else None
+    page = st.message_page if isinstance(st.message_page, str) else None
+    return SyncInfo(run, ok, online, err, stale, run is None and ok is None, number, page)
 
 
 def process_status(store: Store) -> dict[str, str] | None:
@@ -258,15 +355,88 @@ def withhold_status(store: Store) -> dict[str, bool]:
     history) is unknown. Sync also sends withholds on its own, to cancel a
     superseded reply the cloud still holds as pending; that recording stays
     `superseded` (a parent withhold makes it `withheld`), so it is left out
-    here and never shows as a parent's pending withhold."""
+    here and never shows as a parent's pending withhold. So is a held message
+    that was never approved: the cloud has nothing to publish."""
     rows = store.db.query(
-        "SELECT o.remote_key, o.status FROM outbox o JOIN recordings r "
-        "ON o.remote_key = 'control/zozo/' || r.id || '-withhold.json' "
-        "WHERE o.remote_key GLOB 'control/zozo/*-withhold.json' AND r.status = ? ORDER BY o.id",
-        (RecStatus.WITHHELD.value,),
+        "SELECT r.*, o.status AS sent FROM outbox o JOIN recordings r "
+        "ON o.remote_key = ? || r.id || '-withhold.json' "
+        "WHERE r.status = ? ORDER BY o.id",
+        (CONTROL_PREFIX, RecStatus.WITHHELD.value),
     )
-    return {r["remote_key"][len("control/zozo/"):-len("-withhold.json")]: r["status"] == "done"
-            for r in rows}
+    return {r["id"]: r["sent"] == "done" for r in rows
+            if not Recording.from_row(r).never_approved}
+
+
+@dataclass(frozen=True)
+class TodayItem:
+    """A card in the print rotation, or the story. `item` is None for mood, and
+    when nothing is ready; `waiting` counts items of this kind to approve."""
+
+    kind: str
+    item: ContentItem | None
+    says: tuple[str, ...]
+    audio: tuple[str, ...]
+    done: bool
+    next_up: bool
+    waiting: int
+
+
+def _says(kind: str, c: ContentItem | None) -> list[Any]:
+    from ..content.evergreen import PHRASE_TEXTS, letter_intro, word_prompt_text
+
+    if kind == "mood":
+        return [PHRASE_TEXTS["ask_mood"]]
+    if c is None:
+        return [PHRASE_TEXTS["no_story_yet"]] if kind == "story" else []
+    if kind == "letter":
+        letter = str(c.meta["letter"]).strip()
+        return [letter_intro(letter), *(word_prompt_text(letter, w) for w in letter_words(c))]
+    return [c.meta.get({"weather": "sentence", "coloring": "intro_text", "story": "text"}[kind])]
+
+
+def today_items(store: Store, pending: list[ContentItem]) -> list[TodayItem]:
+    """What the box prints and says today, in print order, then the story."""
+    day = store.daily.snapshot()
+    waiting = Counter(i.kind.value for i in pending)
+    next_kind, _ = next_card(store)
+
+    def row(kind: str, c: ContentItem | None, done: bool) -> TodayItem:
+        keys = [k for k in sound_keys(c) if media_file(store, c, k)] if c else []
+        return TodayItem(kind, c, tuple(str(s) for s in _says(kind, c) if s),
+                         tuple(c.media[k] for k in keys), done, kind == next_kind, waiting[kind])
+
+    return [*(row(k, None if k == "mood" else card_content(store, k), k in day.printed)
+              for k in PRINT_ROTATION),
+            row("story", story_content(store), day.story_heard)]
+
+
+@dataclass(frozen=True)
+class Sound:
+    """A clip the soundboard button can play, and the words said after it."""
+
+    clip: Path
+    name: str
+    says: tuple[str, Path] | None
+
+
+def sound_id(clip: Path) -> str:
+    """Names a clip in a URL. File names can repeat across folders."""
+    return hashlib.sha256(os.fsencode(clip)).hexdigest()[:16]
+
+
+def sounds(soundboard: Soundboard, phrases: PhraseBook) -> list[Sound]:
+    from ..content.evergreen import PHRASE_TEXTS
+    from ..engine.sources import animal_phrase, clip_name
+
+    out = []
+    for clip in soundboard.clips():
+        phrase = animal_phrase(clip)
+        said = phrases.path_for(phrase) if phrase else None
+        # A file name need not be valid UTF-8, but the page must be.
+        name = os.fsencode(clip_name(clip)).decode("utf-8", "replace")
+        out.append(Sound(clip, name.replace("_", " ").capitalize(),
+                         (PHRASE_TEXTS[phrase], said) if said else None))
+    return sorted(out, key=lambda s: (s.says is None, s.name))
 
 
 # -- home ---------------------------------------------------------------------
@@ -276,19 +446,15 @@ def withhold_status(store: Store) -> dict[str, bool]:
 class Home:
     today: date | None = None
     quiet: bool | None = None
-    content: list[dict[str, Any]] = field(default_factory=list)
+    items: list[TodayItem] | None = None
     pending_approvals: int | None = None
-    snapshot: Any = None
-    rotation: tuple[str, ...] = PRINT_ROTATION
-    grandma_unheard: bool | None = None
-    grandma_live: Recording | None = None
-    zozo_review: ReviewInfo | None = None
+    caller_messages: list[CallerMessage] | None = None
+    reply_name: str | None = None
+    child_review: ReviewInfo | None = None
     outbox: Any = None
     sync: SyncInfo | None = None
     withholds: dict[str, bool] | None = None
     processes: dict[str, str] | None = None
-    approval_until: date | None = None
-    approval_unknown: bool = False  # the deadline (or the box day) could not be read
     disk: dict[str, int] | None = None
     spend: Spend | None = None
     safety_events: list[Event] = field(default_factory=list)
@@ -301,27 +467,16 @@ def home(store: Store) -> Home:
     h.today = safe(store.box_day, None, "box day")
     h.quiet = safe(store.is_quiet, None, "quiet hours")
 
-    def content_rows():
-        rows = []
-        for kind in ("story", "letter", "weather", "coloring"):
-            item = store.content.current_for_today(kind)
-            rows.append({"kind": kind, "item": item})
-        return rows
-
-    h.content = safe(content_rows, [], "today's content")
-    h.pending_approvals = safe(lambda: len(pending_approvals(store)), None, "approvals")
-    h.snapshot = safe(store.daily.snapshot, None, "daily state")
-    h.grandma_unheard = safe(lambda: store.recordings.has_unheard(Slot.GRANDMA), None, "grandma")
-    h.grandma_live = safe(lambda: store.recordings.live(Slot.GRANDMA), None, "grandma")
-    h.zozo_review = safe(lambda: review_info(store, store.recordings.live(Slot.ZOZO)), None,
-                         "zozo message")
+    pending = safe(lambda: pending_approvals(store), None, "approvals")
+    h.pending_approvals = safe(lambda: waiting_count(store), None, "approvals")
+    h.items = safe(lambda: today_items(store, pending or []), None, "today's content")
+    h.caller_messages = safe(lambda: caller_messages(store), None, "caller messages")
+    h.reply_name = safe(lambda: reply_name(store), None, "phone line")
+    h.child_review = safe(lambda: review_info(store, store.recordings.live(Slot.CHILD_USER)), None,
+                         "child message")
     h.outbox = safe(store.outbox.stats, None, "outbox")
     h.sync = safe(lambda: sync_info(store), None, "sync status")
     h.processes = process_status(store)
-    _err = object()
-    until = safe(lambda: store.settings.approval_required_until, _err, "approval deadline")
-    h.approval_unknown = until is _err or h.today is None
-    h.approval_until = None if until is _err else until
     h.withholds = safe(lambda: withhold_status(store), None, "withholds")
     h.disk = safe(store.disk_usage, None, "disk usage")
     h.spend = safe(lambda: spend(store), None, "spend")
@@ -418,6 +573,37 @@ def mood_log(store: Store, days: int = 30) -> tuple[list[MoodDay], list[tuple[st
     return out, summary
 
 
+# -- unknown callers --------------------------------------------------------------
+
+UNKNOWN_CALLER_DAYS = 90
+UNKNOWN_CALLER_GROUPS = 20
+
+
+@dataclass
+class UnknownCaller:
+    number: str | None = field(repr=False)  # None: hidden numbers, all together
+    last_at: datetime
+    count: int = 0
+
+
+def unknown_callers(store: Store) -> list[UnknownCaller]:
+    """Who was turned away lately, latest call first. Numbers added to the list
+    since then are left out."""
+    listed = {c.number for c in store.settings.phone_line.callers}
+    groups: dict[str | None, UnknownCaller] = {}
+    for ev in store.events.query(EventType.PHONE_REJECTED, limit=None, newest_first=True,
+                                 since=store.now() - timedelta(days=UNKNOWN_CALLER_DAYS)):
+        caller = ev.payload.get("caller")
+        number = caller if isinstance(caller, str) and caller else None
+        try:
+            number = number and normalize_number(number)
+        except ValueError:
+            pass  # not a usual phone number: show it as it came
+        if number not in listed:
+            groups.setdefault(number, UnknownCaller(number, ev.ts)).count += 1
+    return list(groups.values())[:UNKNOWN_CALLER_GROUPS]
+
+
 # -- stats ----------------------------------------------------------------------
 
 
@@ -440,6 +626,8 @@ def stats(store: Store, days: int = 14) -> tuple[list[StatsDay], list[str]]:
         if ev.payload.get("action") == "ignored":
             continue
         role = str(ev.payload.get("role") or ev.payload.get("button") or "?")
+        if role == "messages":
+            role = "grandma"  # the column keeps its heading, and old events already say this
         columns.add(role)
         presses[ev.day][role] += 1
     quiet: Counter[date] = Counter(
@@ -467,3 +655,8 @@ def pending_approvals(store: Store) -> list[ContentItem]:
     (failed ones are never servable and show under safety checks instead)."""
     return [i for i in store.content.pending_approval()
             if i.approval is Approval.PENDING and i.safety is not Safety.FAILED]
+
+
+def waiting_count(store: Store) -> int:
+    """Generated items and voice messages that wait for a parent's OK."""
+    return len(pending_approvals(store)) + len(store.recordings.held())

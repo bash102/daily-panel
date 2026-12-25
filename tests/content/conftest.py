@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -8,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from zozobox.content import Clients, FakeClaude, FakeMedia, FakeWeather, Pipeline
+from zozobox.content import media as media_mod
 from zozobox.store import Store
 
 NY = ZoneInfo("America/New_York")
@@ -78,3 +80,30 @@ def clients(claude, media, weather):
 @pytest.fixture
 def pipeline(store, clients, clock):
     return Pipeline(store, clients, clock)
+
+
+@pytest.fixture
+def sleeps():
+    """The waits between retries, in seconds."""
+    return []
+
+
+@pytest.fixture
+def cloud(monkeypatch, sleeps):
+    """`cloud(default)` fakes the network and returns (requests, replies). Each
+    request gets the next of `replies` (raised if it is an exception), then `default`."""
+    def install(default: bytes):
+        requests, replies = [], []
+
+        def urlopen(req, timeout):
+            requests.append(req)
+            reply = replies.pop(0) if replies else default
+            if isinstance(reply, Exception):
+                raise reply
+            return io.BytesIO(reply)
+
+        monkeypatch.setattr(media_mod.time, "sleep", sleeps.append)
+        monkeypatch.setattr(media_mod.urllib.request, "urlopen", urlopen)
+        return requests, replies
+
+    return install

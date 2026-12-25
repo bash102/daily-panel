@@ -6,13 +6,19 @@ timestamp, so it lands on the right box day and in order. Idempotent: a take
 that already has a mood event is never processed again. Stops early when the
 spend cap is reached or the classifier is offline (no point hammering).
 
-A failure that belongs to one take (OpenAI rejected its audio, the file can't
+A failure that belongs to one take (the worker rejected its audio, the file can't
 be read, Claude's answer was cut off; see errors.PER_TAKE_KINDS) doesn't stop
 the run: an event `mood_reprocess_failed` {pending_id, media, provider, kind} is
 logged for the take and the run moves on to the next one. After MAX_ATTEMPTS
 such failures the take is recorded as "unknown" (reason e.g. "stt_rejected")
 so it never blocks the queue. MAX_CONSECUTIVE_FAILURES per-take failures in a
 row in one run look like a global problem and stop the run as "offline".
+
+The worker answers 500 both when Whisper is down and when it can't handle one
+clip. Such a take is skipped and stays pending, but the failure is not counted
+towards MAX_ATTEMPTS, so an outage never turns takes into "unknown". Takes take
+turns: those that never failed go first, then the ones that failed longest ago,
+so clips that always fail don't hold up the others.
 """
 
 from __future__ import annotations
@@ -31,10 +37,11 @@ PURPOSE = "mood_offline"
 MOOD_REPROCESS_FAILED = "mood_reprocess_failed"
 MAX_ATTEMPTS = 3
 MAX_CONSECUTIVE_FAILURES = 3
+STT_DOWN = ("cloudflare", "server")
 
 GIVE_UP_REASONS = {
-    ("openai", "bad_request"): "stt_rejected",
-    ("openai", "unreadable"): "audio_unreadable",
+    ("cloudflare", "bad_request"): "stt_rejected",
+    ("cloudflare", "unreadable"): "audio_unreadable",
     ("anthropic", "truncated"): "claude_truncated",
 }
 
@@ -92,6 +99,9 @@ def reprocess_pending(
     each take on the spend cap. Never raises for a single bad take."""
     ledger = ledger if ledger is not None else SpendLedger(store)
     todo = unmatched_pending(store)
+    last_failure = {e.payload.get("media"): e.id
+                    for e in store.events.query(MOOD_REPROCESS_FAILED, limit=None)}
+    todo.sort(key=lambda ev: last_failure.get(ev.media, 0))
     rep = ReprocessReport(pending=len(todo))
     if dry_run:
         rep.left_pending = len(todo)
@@ -164,14 +174,17 @@ def _attempt(ev) -> dict[str, Any]:
 
 def _note_failure(store, ev, f: _PerTakeFailure) -> str | None:
     """Log one failed attempt for this take; return the give-up reason when
-    it has now failed MAX_ATTEMPTS times, else None."""
+    it has now failed MAX_ATTEMPTS times, else None. Only failures that count
+    as an attempt add up."""
     try:
         prior = sum(1 for e in store.events.query(MOOD_REPROCESS_FAILED, limit=None)
-                    if e.payload.get("media") == ev.media)
+                    if e.payload.get("media") == ev.media
+                    and (e.payload.get("provider"), e.payload.get("kind")) != STT_DOWN)
     except Exception:
         log.exception("mood: could not count failures for event %s", ev.id)
         prior = 0
-    attempts = prior + 1
+    counts = (f.provider, f.kind) != STT_DOWN
+    attempts = prior + counts
     log.warning("mood: pending take %s failed (%s %s), attempt %d/%d",
                 ev.id, f.provider, f.kind, attempts, MAX_ATTEMPTS)
     try:
@@ -180,7 +193,7 @@ def _note_failure(store, ev, f: _PerTakeFailure) -> str | None:
                              "provider": f.provider, "kind": f.kind})
     except Exception:
         log.exception("mood: could not log failure for event %s", ev.id)
-    if attempts < MAX_ATTEMPTS:
+    if not counts or attempts < MAX_ATTEMPTS:
         return None
     return GIVE_UP_REASONS.get((f.provider, f.kind), f"{f.provider}_{f.kind}")
 
@@ -208,8 +221,9 @@ def _classify_one(store, classifier, ev):
         log.exception("mood: classifier raised for event %s; treating as offline", ev.id)
         return None
     if res.offline:
-        if getattr(res, "per_take", False):
-            return _PerTakeFailure(getattr(res, "provider", ""), getattr(res, "kind", ""))
+        provider, kind = getattr(res, "provider", ""), getattr(res, "kind", "")
+        if getattr(res, "per_take", False) or (provider, kind) == STT_DOWN:
+            return _PerTakeFailure(provider, kind)
         return None
     label = res.label if res.label in CLASSIFIER_LABELS else "unknown"
     return label, res.transcript, extra

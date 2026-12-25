@@ -5,12 +5,13 @@ small pack of silly clips in the box voice. The texts below are fixed and were
 reviewed by hand against SPEC 2.4 (age 2-3, gentle, never scary), so they
 skip the AI safety review (safety=passed, like the fixed phrases).
 
-They are still TTS output, so they follow the same first-month approval rule
-as every other generated item (SPEC 7.1, PLAN "Notes from M6-M9"): each clip
-is a content item of kind `soundboard` (media `soundboard/<slug>-<id>.wav`
-in the store's media dir, meta {"key": slug, "text": ...}), pending until a
-parent approves it on the dashboard. The engine's StoreSoundboard plays only
-servable ones (approved, or auto after the first month).
+They are still TTS output, so they follow the same approval rule as every
+other generated item (SPEC 7.1, PLAN "Notes from M6-M9"): each clip is a
+content item of kind `soundboard` (media `soundboard/<slug>-<id>.wav` in the
+store's media dir, meta {"key": slug, "text": ...}), pending while soundboard
+clips are held, until a parent approves it on the dashboard. The engine's
+StoreSoundboard plays only servable ones (approved, or auto when the kind isn't
+held).
 
 Owner-added recordings (`zozobox-import-clip`, docs/DEPLOY.md "Soundboard
 clips") go to the soundboard directory instead and need no approval: the
@@ -39,8 +40,8 @@ MEDIA_PREFIX = "soundboard"
 STARTER_SUBDIR = "starter"
 
 # slug -> text. Short (2-6 s spoken). Edit here, then re-run bootstrap with
-# --force-soundboard to regenerate them (each new take waits for approval in
-# the first month; the approved take stays in use until then).
+# --force-soundboard to regenerate them (while clips are held, each new take
+# waits for approval and the approved take stays in use until then).
 STARTER_CLIPS: dict[str, str] = {
     "cow": "Moo! said the cow. Moooooo!",
     "duck": "Quack, quack! said the little yellow duck.",
@@ -72,7 +73,8 @@ def _items(store, key: str) -> list:
 def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str]:
     """TTS every starter clip that has no usable take yet (all of them with
     `force`). A usable take is a servable item, or one still waiting for
-    approval, whose audio file exists. Returns slug -> generated | skipped |
+    approval, whose audio file exists. A clip whose takes were all
+    rejected is not made again without `force`. Returns slug -> generated | skipped |
     capped | failed. Spend is logged like any other TTS call (purpose
     `soundboard_tts`)."""
     store = pipeline.store
@@ -82,14 +84,13 @@ def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str
             items = _items(store, slug)
             usable = [it for it in items if it.approval.value in ("pending", "approved", "auto")
                       and "audio" in it.media and store.media_exists(it.media["audio"])]
-            if usable and not force:
+            rejected = items and all(it.approval.value == "rejected" for it in items)
+            if (usable or rejected) and not force:
                 out[slug] = "skipped"
                 continue
             rel = f"{MEDIA_PREFIX}/{slug}-{uuid.uuid4().hex[:8]}.wav"
             try:
                 pipeline._tts(rel, text, PURPOSE)
-                # Fixed, hand-written text: passed; approval per store default
-                # (pending in the first month, auto afterwards).
                 item = store.content.add(Kind.SOUNDBOARD, media={"audio": rel},
                                          meta={"key": slug, "text": text, "title": slug},
                                          safety="passed")
@@ -97,7 +98,9 @@ def bootstrap_soundboard(pipeline: Any, *, force: bool = False) -> dict[str, str
                 with contextlib.suppress(Exception):
                     store.media_path(rel).unlink(missing_ok=True)
                 raise
-            for old in items:
+            for old in _items(store, slug):
+                if old.id == item.id:
+                    continue
                 # An unapproved older take is replaced outright; an approved one
                 # stays in use until the new take is servable itself.
                 if old.approval.value == "pending" or item.servable:

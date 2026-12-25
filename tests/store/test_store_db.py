@@ -3,8 +3,8 @@ import threading
 
 import pytest
 
-from zozobox.store import SCHEMA_VERSION, Store, StoreError
-from zozobox.store.db import Database, parse_ts, ts_str
+from zozobox.store import SCHEMA_VERSION, Slot, Store, StoreError
+from zozobox.store.db import MIGRATIONS, Database, parse_ts, ts_str
 from zozobox.store.content import Kind
 
 
@@ -98,15 +98,42 @@ def test_float_clock_is_accepted(tmp_path):
         assert s.now().tzinfo is not None
 
 
-def test_v2_copies_the_old_volume_to_both_outputs(tmp_path):
-    from zozobox.store.db import MIGRATIONS
+def test_migration_renames_slots(tmp_path, clock):
+    db = Database(tmp_path / "zozobox.db", migrations=MIGRATIONS[:1])
+    heard = ts_str(clock())
+    for rec_id, slot, heard_at in (("g", "grandma_message", heard), ("z", "child_message", None)):
+        db.conn.execute(
+            "INSERT INTO recordings(id, slot, media, created_at, heard_at) VALUES (?,?,?,?,?)",
+            (rec_id, slot, f"rec/{rec_id}.opus", ts_str(clock()), heard_at),
+        )
+    db.close()
+    with Store(tmp_path, clock=clock) as s:
+        g = s.recordings.live(Slot.ALLOWED_CALLERS)
+        z = s.recordings.live(Slot.CHILD_USER)
+        assert (g.id, g.media, g.heard_at) == ("g", "rec/g.opus", parse_ts(heard))
+        assert (z.id, z.media, z.heard_at) == ("z", "rec/z.opus", None)
 
-    path = tmp_path / "m.db"
-    db = Database(path, migrations=MIGRATIONS[:1])
-    with db.tx() as c:
-        c.execute("INSERT INTO settings VALUES ('volume', '0.35', 'x')")
+
+def test_migration_adds_caller_and_keeps_the_live_message(tmp_path, clock):
+    db = Database(tmp_path / "zozobox.db", migrations=MIGRATIONS[:2])
+    for rec_id, status in (("old", "superseded"), ("live", "live")):
+        db.conn.execute(
+            "INSERT INTO recordings(id, slot, media, created_at, status) VALUES (?,?,?,?,?)",
+            (rec_id, "allowed_callers", f"rec/{rec_id}.wav", ts_str(clock()), status),
+        )
     db.close()
-    db = Database(path)
-    rows = {r["key"]: r["value"] for r in db.query("SELECT key, value FROM settings")}
+    with Store(tmp_path, clock=clock) as s:
+        rec = s.recordings.live(Slot.ALLOWED_CALLERS)
+        assert (rec.id, rec.caller_id) == ("live", None)
+        assert not s.recordings.get("old").live
+        clock.advance(minutes=1)
+        s.recordings.put(Slot.ALLOWED_CALLERS, "rec/new.wav", rec_id="new", caller_id="default")
+        assert s.recordings.get("live").superseded_by == "new"
+
+
+def test_migration_copies_the_volume_to_both_outputs(tmp_path, clock):
+    db = Database(tmp_path / "zozobox.db", migrations=MIGRATIONS[:4])
+    db.conn.execute("INSERT INTO settings VALUES ('volume', '0.35', ?)", (ts_str(clock()),))
     db.close()
-    assert rows == {"volume": "0.35", "handset_volume": "0.35", "speaker_volume": "0.35"}
+    with Store(tmp_path, clock=clock) as s:
+        assert (s.settings.handset_volume, s.settings.speaker_volume) == (0.35, 0.35)

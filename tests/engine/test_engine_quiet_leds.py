@@ -13,26 +13,55 @@ def states(box):
 
 def test_resting_states(box):
     box.add_all_content()
-    box.add_grandma()
+    box.add_caller_message()
     box.tick()
     box.clock.advance(box.settings.led_refresh_s)
     box.tick()
     assert states(box) == {
-        Role.PRINT: LedState.BRIGHT,
-        Role.GRANDMA: LedState.BRIGHT,
+        Role.PRINT: LedState.PULSE_NEW,
+        Role.MESSAGES: LedState.PULSE_NEW,
         Role.SOUNDBOARD: LedState.DIM,
-        Role.STORY: LedState.BRIGHT,
+        Role.STORY: LedState.PULSE_NEW,
     }
 
 
 def test_empty_box_is_dim_but_print_has_mood(box):
     # mood needs no content, so Print is "new" until it has printed
     assert states(box) == {
-        Role.PRINT: LedState.BRIGHT,
-        Role.GRANDMA: LedState.DIM,
+        Role.PRINT: LedState.PULSE_NEW,
+        Role.MESSAGES: LedState.DIM,
         Role.SOUNDBOARD: LedState.DIM,
         Role.STORY: LedState.DIM,
     }
+
+
+def test_red_pulses_while_any_listed_caller_has_an_unheard_message(box):
+    box.set_callers("Ana", "Ben")
+    box.add_caller_message("a", "ana")
+    box.clock.advance(60)
+    box.add_caller_message("b", "ben")
+    box.add_caller_message("x", "stranger")
+    box.refresh()
+    box.press(Role.MESSAGES)
+    box.step_through()
+    assert box.store.recordings.get("b").heard_at is not None
+    assert box.led(Role.MESSAGES) is LedState.PULSE_NEW  # the older one is still new
+    box.set_callers("Ben")
+    box.refresh()
+    assert box.led(Role.MESSAGES) is LedState.DIM  # only unlisted callers' are left
+    box.set_callers("Ana", "Ben")
+    box.refresh()
+    assert box.led(Role.MESSAGES) is LedState.PULSE_NEW
+    box.press(Role.MESSAGES)
+    box.step_through()
+    assert box.led(Role.MESSAGES) is LedState.DIM
+
+
+def test_red_is_dim_when_the_unheard_message_cannot_play(box):
+    rec = box.add_caller_message()
+    box.store.media_path(rec.media).unlink()
+    box.refresh()
+    assert box.led(Role.MESSAGES) is LedState.DIM
 
 
 def test_active_button_pulses_others_keep_state(box):
@@ -42,7 +71,7 @@ def test_active_button_pulses_others_keep_state(box):
     assert box.led(Role.SOUNDBOARD) is LedState.DIM
     box.press(Role.SOUNDBOARD)
     assert box.led(Role.SOUNDBOARD) is LedState.PULSE_SLOW
-    assert box.led(Role.STORY) is LedState.BRIGHT  # abandoned, still unheard
+    assert box.led(Role.STORY) is LedState.PULSE_NEW  # abandoned, still unheard
 
 
 def test_quiet_hours_leds_off_and_back(box):
@@ -64,7 +93,7 @@ def test_quiet_press_plays_sleepy_at_most_every_5_min(box):
     assert box.clicks() == 0
     assert box.led(Role.STORY) is LedState.OFF
     box.step_through()
-    for role in (Role.STORY, Role.PRINT, Role.GRANDMA, Role.SOUNDBOARD):
+    for role in (Role.STORY, Role.PRINT, Role.MESSAGES, Role.SOUNDBOARD):
         box.clock.advance(30)
         box.press(role)
         box.step_through()
@@ -94,13 +123,13 @@ def test_running_experience_finishes_when_quiet_starts(box):
     assert box.sounds()[-1] == "sleepy"
 
 
-def test_quiet_press_during_grandma_recording_saves_it(make_box):
+def test_quiet_press_during_reply_recording_saves_it(make_box):
     box = make_box(takes=[FakeTake(duration_s=4.0, wait_for_stop=True)])
-    box.press(Role.GRANDMA)
+    box.record_reply()
     box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
     box.store.settings.set_quiet_hours("09:00", "12:00")
     box.press(Role.SOUNDBOARD)
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
     assert box.sounds()[-1] == "sleepy"
 
 

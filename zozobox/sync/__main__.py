@@ -1,7 +1,7 @@
 """CLI: python -m zozobox.sync {once,run} [--data-dir DIR] [--interval S] [-v]
 
 Drains the upload outbox to the cloud worker, pushes config changes and
-imports grandma's new messages (docs/SYNC.md).
+imports callers' new messages (docs/SYNC.md).
 
 Environment:
     ZOZOBOX_CLOUD_URL   worker base URL (its PUBLIC_BASE_URL), https:// only;
@@ -23,42 +23,15 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import signal
 import sys
 import threading
 from typing import Callable, Sequence
 
-CLOUD_URL_ENV = "ZOZOBOX_CLOUD_URL"
-TOKEN_ENV = "ZOZOBOX_BOX_TOKEN"
+from ..stopping import stop_on_signals
+from .config import cloud_settings
+
 DATA_DIR_ENV = "ZOZOBOX_DATA_DIR"
 EXIT_CONFIG = 3  # config/store error: see the module docstring
-
-
-PLACEHOLDERS = ("replace-me", "example.workers.dev", "<", ">")
-
-
-def check_cloud_config(url: str, token: str) -> str | None:
-    """Why the cloud settings are unusable (None = fine). The box token is
-    only ever sent to a real https worker URL, never to a template value."""
-    if not url or not token:
-        return f"set {CLOUD_URL_ENV} and {TOKEN_ENV}"
-    for name, val in ((CLOUD_URL_ENV, url), (TOKEN_ENV, token)):
-        if any(p in val.lower() for p in PLACEHOLDERS):
-            return f"{name} is still a placeholder (edit ~/.config/zozobox/env)"
-    from urllib.parse import urlsplit
-
-    try:
-        u = urlsplit(url)
-        host = u.hostname or ""
-    except ValueError:
-        return f"{CLOUD_URL_ENV} is not a valid URL"
-    if not host or u.username or u.password:
-        return f"{CLOUD_URL_ENV} is not a valid URL"
-    if u.scheme == "https":
-        return None
-    if u.scheme == "http" and host in ("localhost", "127.0.0.1", "::1"):
-        return None
-    return f"{CLOUD_URL_ENV} must be an https:// URL"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -84,9 +57,7 @@ def main(
     args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    url = os.environ.get(CLOUD_URL_ENV, "").strip()
-    token = os.environ.get(TOKEN_ENV, "").strip()
-    problem = check_cloud_config(url, token)
+    url, token, problem = cloud_settings(os.environ)
     if problem:
         print(f"error: {problem}", file=sys.stderr)
         return EXIT_CONFIG
@@ -123,8 +94,7 @@ def main(
             return 0 if rep.ok else 2
         stop = stop or threading.Event()
         if threading.current_thread() is threading.main_thread():
-            for sig in (signal.SIGTERM, signal.SIGINT):
-                signal.signal(sig, lambda *_: stop.set())
+            stop_on_signals(stop)
         client.run(stop, interval_s=args.interval, max_backoff_s=args.max_backoff)
         return 0
     finally:

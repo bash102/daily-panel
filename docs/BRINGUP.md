@@ -7,7 +7,7 @@ This checklist is for the owner, at the real box, after [DEPLOY.md](DEPLOY.md) s
 - [ ] Use an adult tester and harmless sample audio. Keep the child away from both outputs until the enclosure, cord restraint and sound measurements pass. Never calibrate against a person's ear.
 - [ ] Record the deployed revision with `git -C ~/apps/daily-panel rev-parse --short HEAD`. Note the original settings so you can restore them. Keep PINs, tokens and recordings out of the test log.
 - [ ] Check `ZOZOBOX_NIGHTLY_AT` in `~/.config/zozobox/env`. On the updated supervisor, `off` pauses nightly runs and catch-up. **12:00 schedules noon.** Removing the override restores 02:30. A change takes effect on service restart. Bootstrap and mood jobs can still run.
-- [ ] Before creating new content, open **Approvals** and confirm the date. The 30 days start when the store is created. Use **Require review for at least 30 days from today** on the first day of actual use. Check automatically approved material already in the archive and withhold unsuitable items before use.
+- [ ] Before creating new content, open **Settings** and check the switches under **Parental controls**. A switch affects only what arrives after you save. Check automatically approved material already in the archive and withhold unsuitable items before use.
 
 ### Stop for bench tests
 
@@ -123,15 +123,15 @@ The 12 V arcade buttons have a built-in resistor of about 460 Ω. At 12 V that g
 - [ ] **Buttons:** NO to GPIO red 17, green 21, blue 22, yellow 20 (pins 11, 40, 15, 38), COM to GND. No pull resistors.
 - [ ] **PCA9685:** VCC to 3.3 V (pin 1), GND common, SDA pin 3, SCL pin 5, V+ to 5 V, OE left open.
 - [ ] **LEDs:** anodes to 5 V, cathodes to PWM 0/1/2/3. Built-in button resistors bridged (or sized as in 1.3).
-- [ ] **I2C check:** `sudo i2cdetect -y 1` shows `40` (and usually `70`, the All Call address). If not, check VCC, SDA/SCL, the A0-A5 jumpers (all open) and that I2C is enabled.
+- [ ] **I2C check:** `sudo i2cdetect -y 1` shows `40` (and usually `70`, the All Call address). If not, check VCC, SDA/SCL, the A0-A5 jumpers (all open) and that I2C is enabled. Two wiring faults seen at bring-up: a wire one pin off (the board's pull-up showed on GPIO 4, pin 7, which reads high even with the Pi's pull-down applied: `pinctrl set 4 ip pd; pinctrl get 4`), and SDA and SCL swapped (the board then answers only when SDA is driven on GPIO 3).
 - [ ] **USB:** the handset and the QL-800 are plugged in; the printer has its own power adapter.
 - [ ] **Speaker:** the Pi's 3.5 mm jack goes to the external amp (its gain knob taped, step 5). The plug must be clean and strain-relieved (see the bring-up log).
 - [ ] **Handset cord:** at most 30 cm, with strain relief.
 
 ## 2. LEDs and the invert check
 
-- [ ] Run `bench leds --hold 2`. Each LED steps through off, dim, bright, slow pulse and fast pulse in turn.
-- [ ] **Invert check.** "off" must be fully dark, "dim" a faint glow and "bright" full brightness. If off is bright and bright is dark, set `[leds] invert = false`. If off still glows faintly, the outputs are not open-drain: check `open_drain = true` and the wiring (SPEC 1.1).
+- [ ] Run `bench leds --hold 4`. Each LED steps through off, dim, bright, gentle pulse, slow pulse and fast pulse in turn.
+- [ ] **Invert check.** "off" must be fully dark, "dim" a faint glow and "bright" full brightness. If off is bright and bright is dark, set `[leds] invert = false`. If off still glows faintly, the outputs are not open-drain: check `open_drain = true` and the wiring (SPEC 1.1). **An LED that stays lit after the bench tool exits** (which sets every channel to 0) is not on a PWM pin, usually its cathode is on the column's GND pin. With the built-in resistor bridged nothing limits its current: power off and move it to the PWM pin. **An LED that is steadily on during `bench leds`** is on another channel: see the bring-up log of 2026-12-20 for finding it.
 - [ ] **Flicker.** The pulse states show no visible flicker. Also check with a phone camera; if needed, raise `pwm_hz`, up to 1500.
 - [ ] **Balance.** The four colours look equally bright when dim. If not, use `[leds].trim` (for example `{ blue = 0.7 }`), and `dim_level` if dim is too bright or too faint.
 
@@ -155,7 +155,7 @@ The 12 V arcade buttons have a built-in resistor of about 460 Ω. At 12 V that g
 
 ## 5. Volume ceiling calibration (hearing safety, SPEC 5)
 
-You need a sound level meter, or a calibrated meter app, set to dBA and slow response. The target is **75 to 80 dBA at the earpiece**, held against the meter as it would be against an ear. Do the box speaker at Zozo's usual distance.
+You need a sound level meter, or a calibrated meter app, set to dBA and slow response. The target is **75 to 80 dBA at the earpiece**, held against the meter as it would be against an ear. Do the box speaker at the child's usual distance.
 
 ### Volume math
 
@@ -209,7 +209,7 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 
 **Worked example: the handset at bring-up.** The owner chose the level by ear, playing a -16 LUFS speech clip at raw `PCM 90%`, which is -3.74 dB (raw 132 of 147). On the mapped scale that is `p = (10^((-3.74 + 0.94)/60) - 0.349) / 0.651 = (0.898 - 0.349) / 0.651 = 0.84`, so `max_fraction = 0.84`. Going forward: `0.84 x (1 - 0.349) + 0.349 = 0.896`, then `60 x log10(0.896) - 0.94 = -3.81 dB`, which rounds to the -3.74 dB step. With `default_volume = 1.0` (the owner wants the handset at its maximum), the total digital gain is `-12.0 + -3.74 = -15.7 dB`. A -16 LUFS asset reaches the earpiece DAC at about -31.7 LUFS, with peaks at or below `-1.5 - 15.7 = -17.2 dBFS`. At the template's old `default_volume = 0.7`, the handset would have played at `p = 58%` (-9.3 dB), 5.6 dB quieter.
 
-**The speaker.** The jack's mixer can go **above** unity (+4 dB), and **the amp's gain knob comes after every cap**. At first, `max_fraction = 0.7` (`60 x log10(0.7) + 4.00 = -5.29 dB`) plus the `-6 dB` cap gave `-11.3 dB` into the amp. That was audible only with the amp knob at maximum, where the amp's gain also raised the noise. Better gain staging is to send the most signal the Pi can give without clipping and turn the amp down. So the cap is now `0 dB` and `max_fraction = 0.85`: `60 x log10(0.85) + 4.00 = -0.23 dB` (measured: -0.23 dB). That is 11 dB more, and a -1.5 dBTP asset peaks at -1.7 dBFS, so nothing clips. Going higher would clip: `max_fraction = 1.0` is +4 dB. **With the cap at 0 dB, the taped amp knob is the speaker's only loudness limit**: set it by ear for speech at Zozo's usual distance, tape it, and then do the dBA check. Turning the knob later undoes the calibration.
+**The speaker.** The jack's mixer can go **above** unity (+4 dB), and **the amp's gain knob comes after every cap**. At first, `max_fraction = 0.7` (`60 x log10(0.7) + 4.00 = -5.29 dB`) plus the `-6 dB` cap gave `-11.3 dB` into the amp. That was audible only with the amp knob at maximum, where the amp's gain also raised the noise. Better gain staging is to send the most signal the Pi can give without clipping and turn the amp down. So the cap is now `0 dB` and `max_fraction = 0.85`: `60 x log10(0.85) + 4.00 = -0.23 dB` (measured: -0.23 dB). That is 11 dB more, and a -1.5 dBTP asset peaks at -1.7 dBFS, so nothing clips. Going higher would clip: `max_fraction = 1.0` is +4 dB. **With the cap at 0 dB, the taped amp knob is the speaker's only loudness limit**: set it by ear for speech at the child's usual distance, tape it, and then do the dBA check. Turning the knob later undoes the calibration.
 
 **Chimes.** The click (2 kHz, 40 ms, 8 ms decay) and the beep (880 Hz, 300 ms) peak at `PEAK_DBFS = -2 dBFS` (`zozobox/assets.py`), level with the speech peaks. At the earlier -10 dBFS (and a 25 ms click) they were too quiet on the speaker. The owner compared -6, -4 and -2 dBFS by ear and chose -2.
 
@@ -245,22 +245,111 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 - [ ] `sudo systemctl start app-zozobox`, then `journalctl -u app-zozobox -g "engine ready"`. The output should say `leds=ok, buttons=ok, audio=ok, printer=ok, mood_classifier=ok`. Anything `failed` is named, with its reason.
 - [ ] Refresh **Home → Box processes** twice a minute apart. Confirm engine and sync are running with stable restart counts and the expected nightly schedule. Check **Sync** for a fresh successful pass. A green `/healthz` only proves the web app responds. Investigate missing reports, retries or growing counts in `journalctl -u app-zozobox --since "10 minutes ago"`.
 - [ ] Every accepted press clicks on the box speaker.
-- [ ] Print goes through the rotation letter → weather → mood → coloring, and each prints once. A fifth press replays the audio with no card. The Print LED is bright until all four have printed.
+- [ ] Print goes through the rotation letter → weather → mood → coloring, and each prints once. A fifth press replays the audio with no card. The Print LED pulses gently until all four have printed.
 - [ ] **Mood:** answer "happy", and you hear "You feel happy!" and get the happy face. Stay silent, and you get four faces. Unplug the network and answer: you get four faces, and within the hour the supervisor's mood reprocess job labels the take (`journalctl -u app-zozobox -g '^mood:'`).
 - [ ] Story plays. Pressing again skips a chunk. Once the story is heard, the Story LED goes dim.
 - [ ] Soundboard plays a different clip each press.
 
-## 9. Grandma line (Twilio) with the PIN
+## 9. Phone line and red button: the testing cycle
 
-- [ ] Call the Twilio number from grandma's phone. Enter the wrong PIN 3 times: the call hangs up, and the parent gets a text. Wait out the lockout (1 hour), or test from another phone.
-- [ ] Call again with the right PIN and press 2. Leave a message.
-- [ ] Within about 30 s (one sync pass), the Grandma LED is bright. Press Grandma: her message plays on the handset and the speaker, then "Say hi to Grandma!", a beep, and recording (fast pulse).
-- [ ] Say something and press Grandma to stop. The dashboard shows Zozo's reply with its review countdown.
-- [ ] Delete one reply during the window and check it is never published. Let another run out: grandma gets a text. She calls, presses 1, and hears it.
+The PIN code is deleted only after the owner has ticked everything here. Do it outside quiet hours, after the rollout in [DEPLOY.md](DEPLOY.md#changing-over-to-the-caller-list).
+
+You need **two phones** and nine short calls. The phone line must already be updated for parental controls ([DEPLOY.md](DEPLOY.md#updating-the-phone-line-for-parental-controls)).
+- **Phone A** belongs to the person chosen to hear the child's messages (Grandma-La). She has to be reachable twice.
+- **Phone B** is any phone that is **not** on the caller list yet, for example a parent's.
+
+Sync runs every 30 s, so give the box a minute after each call.
+
+**Prepare**
+- [ ] Set the **Review delay** in Settings to 1 minute, and note the old value: ____
+- [ ] Press red until every message of other callers has played: the red light is dim.
+
+**Turned away**
+- [ ] Call 1, phone B: you hear "This line is only for family and friends. Contact the child's caretakers for access.", and the call ends without a PIN prompt or a beep.
+- [ ] Call 2, phone B with the number hidden (in the US, dial `*67` first): you hear the same sentence.
+- [ ] Open **Settings → Phone line → Recent unknown callers**: it shows phone B's number and "Hidden number", with the times of these calls.
+
+**Listed callers**
+
+Every message in this part should last about 10 seconds, or the red button checks can't fail. Say the words given, then count slowly from one to ten.
+
+- [ ] Add phone B to the list as `Test phone`, leave Grandma-La chosen to hear the messages, and save: phone B is gone from the unknown callers.
+- [ ] Run `zbox zozobox.content bootstrap` (DEPLOY.md, "Run content by hand"): "A message from Test phone!" is in **Approvals**, or already approved if spoken phrases don't wait for approval.
+- [ ] Approve it, if it is waiting: it leaves **Approvals**.
+- [ ] Call 3, phone B: the line says "Hi Test phone!" and asks for a message, without a PIN or a menu.
+- [ ] Say "First message", count to ten and press `#`: the line thanks you.
+- [ ] Wait a minute and look at the red button: it pulses gently.
+- [ ] Call 4, phone B: say "Second message", count to ten and press `#`. After a minute, open **Recordings**. Under **Messages for <name>** there is one message from Test phone, and playing it there gives "Second message". (**History** also lists the one it replaced.)
+- [ ] Call 5, phone A: the line says "Hi Grandma-La! Welcome." and offers the menu, without a PIN.
+- [ ] Press 2, say "Grandma-La's message", count to ten and press `#`: after a minute it is on **Recordings** too.
+
+**Red button**
+
+Grandma-La's message is now the newest and Test phone's the next one, whoever else has left messages. Do these in order.
+
+- [ ] Press red: you hear "A message from Grandma-La!" and her message, and then nothing more, no beep.
+- [ ] Press red: you hear "A message from Test phone!" and "Second message".
+- [ ] When it has ended, look at the red button: it is dim.
+- [ ] Press red again after each message ends, until Grandma-La's comes round: every other listed caller's message plays once, and "First message" never does.
+- [ ] While hers plays, at about "five", hold red for two seconds: it stops, and nothing else starts.
+- [ ] Press red: Grandma-La's message plays again from its beginning. (Test phone's would mean that the hold didn't start the round over.)
+- [ ] While it plays, at about "three", tap red: it skips to Test phone's message.
+- [ ] Let that end. Then press red and keep it down for two seconds: a message starts, and plays on to its end.
+
+**A message from the child**
+- [ ] On **Recordings**, press **Record a message for Grandma-La**: the box says "Let's send a message to Grandma-La! Talk after the beep."
+- [ ] Press red before the beep: it stops, without a beep or a recording.
+- [ ] Start a story, and press **Record a message for Grandma-La** while it plays: the page says that it is waiting for the box.
+- [ ] Let the story end: the box says the invite, beeps, and the red button pulses fast.
+- [ ] Say something and press red: the fast pulse stops.
+- [ ] Reload **Recordings**: the child's message is there, with its review countdown.
+- [ ] Wait for the review delay and up to 5 minutes more: phone A gets the text "New message from <name>! ...".
+- [ ] Look at phone B: it got no text.
+- [ ] Call 6, phone A, and press 1: she hears the message.
+
+**Red held for 3 seconds**
+
+- [ ] Hold red until the box says the invite, then let go. It beeps and records. Press red to stop.
+- [ ] Record again, and stop it by holding red for 5 seconds: it stops, and no other recording starts.
+- [ ] With a new message waiting, hold red: the message stops and the invite plays. Afterwards red still pulses for the new message.
+
+**Nothing is recorded by surprise**
+
+The second half restarts only this box. Don't pull the plug: other apps run on this Pi (step 13).
+
+- [ ] Set quiet hours to start 2 minutes from now, and wait: the lights go off.
+- [ ] Press **Record a message for Grandma-La**: the box stays silent.
+- [ ] Hold red for 5 seconds: no invite plays and nothing is recorded.
+- [ ] Reload **Recordings**: it says that the request was dropped because of quiet hours.
+- [ ] Set the real quiet hours back: the lights come on again.
+- [ ] Start a story, and press **Record a message for Grandma-La** while it plays: the page says that it is waiting.
+- [ ] Before the story ends, run `sudo systemctl kill -s SIGKILL app-zozobox` on the Pi. This ends the box's programs as suddenly as a power cut: the story stops at once.
+- [ ] Wait two minutes: no invite plays and nothing is recorded.
+- [ ] Reload **Recordings**: it says that the box couldn't start the recording you asked for.
+
+**A held message and the daily limit**
+- [ ] Set Test phone's **Their messages** to **Wait for my OK** and save. Press red until every message has played: the red light is dim.
+- [ ] Call 7, phone B: say "Held message" and press `#`: the line says "Thank you! Your message is saved. Goodbye!"
+- [ ] After a minute, the red light is still dim and **Approvals** shows the message.
+- [ ] Approve it: the red button pulses. Press red: you hear "Held message".
+- [ ] Set Test phone's **Messages per day** to 1, save, and wait a minute.
+- [ ] Call 8, phone B: you hear "You've already left your messages for today. Please call again tomorrow!", and the call ends without a beep.
+- [ ] Set Test phone's two fields back to **Play right away** and no limit, and save.
+
+**Removed caller**
+- [ ] Clear Test phone's name and number and save: the list no longer has them.
+- [ ] Press red, letting each message end, until Grandma-La's has played twice: Test phone's never plays.
+- [ ] Only if nobody else has a message: press red to start Grandma-La's, and tap red while it plays: it stops, and doesn't start again.
+- [ ] Call 9, phone B: you hear the same sentence as in call 1.
+- [ ] After a minute, open **Recent unknown callers**: phone B's number is back.
+
+**Finish**
+- [ ] Set the review delay back to the old value: Settings shows it.
+- [ ] Owner: everything above is ticked, so the PIN code can go. Signed off on: ____
 
 ### 9.1 Replacement and withdrawal under interrupted sync
 
-Coordinate with the SMS recipient. Use distinct, harmless adult test phrases. Allow a full review window plus two five-minute Worker cycles outside quiet hours for each negative check. Note the previous published phrase so you can recognise it.
+Start each recording with **Record a message** on the dashboard. Coordinate with the SMS recipient. Use distinct, harmless adult test phrases. Allow a full review window plus two five-minute Worker cycles outside quiet hours for each negative check. Note the previous published phrase so you can recognise it.
 
 - [ ] With sync working, record A and wait for upload. While it is still pending, replace it with B and withhold B before the next sync. Refresh **Recordings** until the cloud confirms withdrawal. Check that neither A nor B generates a text or plays on the line.
 - [ ] Repeat with the Pi's internet disconnected before recording A. Wait through a sync attempt, replace A with B and withhold B. Use the local dashboard if available, or restore connectivity and withhold B promptly during review. Confirm A stays archived and neither reply publishes. Repeat once without withholding B and verify exactly one text and playback of B.
@@ -269,28 +358,28 @@ Coordinate with the SMS recipient. Use distinct, harmless adult test phrases. Al
 ## 10. Sync
 
 - [ ] `journalctl -u app-zozobox -g '^sync:' -f` shows no errors (sync only logs warnings and errors). The dashboard shows the sync status as online.
-- [ ] Prints, Zozo's recordings and mood takes appear in the R2 bucket under `prints/`, `recordings/zozo/` and `mood/`.
+- [ ] Prints, the child's recordings and mood takes appear in the R2 bucket under `prints/`, `recordings/child_user/` and `mood/`.
 - [ ] Pull the network for 10 minutes, use the box, then reconnect. The outbox drains, and nothing is lost.
 - [ ] Before testing poweroff, arrange downtime for the other apps on this Pi. Have an administrator run `sudo visudo -cf /etc/sudoers.d/zozobox-poweroff` and verify the rule names the service user and only the intended poweroff command.
 - [ ] Hold red and yellow for 5 s while online. You hear two beeps, the LEDs blink, and the Pi powers off cleanly. Offline (or with sync not running for more than 5 minutes, for example while the cloud values in the env file are placeholders), you hear one beep.
 
-## 11. First-month approvals
+## 11. Approvals
 
-- [ ] Right after bootstrap, approve all the fixed phrases and the evergreen items on the dashboard. Until then the box plays no speech, only clicks and beeps.
-- [ ] Every morning for the first month, review and approve the night's story, letter, weather and coloring page. Anything not approved is not served; the evergreen fallback is used instead.
+- [ ] Right after bootstrap, approve all the fixed phrases and the evergreen items on the dashboard. While spoken phrases wait for approval, the box plays only clicks and beeps until you approve them.
+- [ ] While stories, letter cards and coloring pages wait for approval, review the night's ones every morning. Anything not approved is not served. Weather cards don't wait unless you switch that on (they still pass the safety review).
 - [ ] Check the dashboard's safety-flag and spend panels once a week. The cap is $30/month.
 
 ## 12. Quiet hours
 
 - [ ] On the dashboard, set quiet hours to start 2 minutes from now.
 - [ ] When they start, all LEDs go off. A press plays "Shh, the box is sleeping" once, and further presses within 5 minutes are silent. Nothing prints, and Story is blocked.
-- [ ] A grandma reply recorded just before quiet hours does not publish during them: its review window pauses.
+- [ ] A message from the child recorded just before quiet hours does not publish during them: its review window pauses.
 - [ ] Set the real quiet hours back.
 
 ## 13. Toddler slap test
 
 - [ ] Slap all four buttons with a flat hand, repeatedly, for 30 s. The box never crashes or locks up, and plays at most about one thing per second, without stacking sounds.
-- [ ] Slap during each experience: during a print (the card still prints, or the next press replays), during the grandma recording (the reply is saved and the slapped button starts), and during the mood question.
+- [ ] Slap during each experience: during a print (the card still prints, or the next press replays), during a recording a parent asked for (it is saved and the slapped button starts), and during the mood question.
 - [ ] Yank the handset cord gently and knock the box: nothing comes loose, and the cord holds.
 - [ ] Knock the box while speech plays on the speaker: no crackle or hiss bursts from the 3.5 mm plug. It needs strain relief (a cable tie, or a right-angle plug); an oxidized or loose contact makes hiss and hum.
 - [ ] Reboot cleanly on the shared Pi. Reserve sudden power-loss tests for an isolated spare image with recoverable test data. Confirm startup, retained prints and messages, and recovery of any pending transfers.
@@ -311,18 +400,57 @@ Step 5 must pass before use. Recheck the measurements after any audio change. Re
 
 - [ ] **dBA check, both outputs** (step 5), with a meter. The handset (`max_fraction 0.84`) and the speaker (taped amp knob) were set by ear; at most 80 dBA is still required.
 - [ ] **Speaker noise.** If hiss is noticeable in a quiet room at night, fit a USB DAC (cleaner and louder than the Pi jack, so the amp knob can come down); for hum, a 3.5 mm ground-loop isolator. Then redo the speaker settings in "Volume math".
-- [ ] **Chimes.** The click is only "audible" at -3.2 dBFS peak. Try a brighter click (about 3 kHz), a two-tone tick, or a slightly longer one, and watch whether Zozo notices her presses. Check the beep is friendly, not startling.
+- [ ] **Chimes.** The click is only "audible" at -3.2 dBFS peak. Try a brighter click (about 3 kHz), a two-tone tick, or a slightly longer one, and watch whether the child notices their presses. Check the beep is friendly, not startling.
 - [ ] **Speaker vs. handset balance.** The dashboard has a volume for each output (both start at `default_volume 1.0`). If one is too loud next to the other, lower its volume there; change `max_fraction` only to move a ceiling.
-- [ ] **Speech loudness.** Every asset is -16 LUFS. Check that stories, letters, grandma messages and the soundboard feel equally loud on both outputs, and that no clip is harsh at the top of the jack's range.
-- [ ] **Mic.** Re-check the threshold with Zozo's real voice at her distance (step 6). Keep `Auto Gain Control` off unless quiet takes keep getting lost.
+- [ ] **Speech loudness.** Every asset is -16 LUFS. Check that stories, letters, callers' messages and the soundboard feel equally loud on both outputs, and that no clip is harsh at the top of the jack's range.
+- [ ] **Mic.** Re-check the threshold with the child's real voice at their usual distance (step 6). Keep `Auto Gain Control` off unless quiet takes keep getting lost.
 - [ ] **Handset pick-up button.** It produced no events in the bring-up test. Decide whether a hook switch (SPEC) is worth adding.
+
+## 15. Private message page: a check from a real phone
+
+Do this after [DEPLOY.md, "Updating the phone line for private links"](DEPLOY.md#updating-the-phone-line-for-private-links), outside quiet hours. You need the dashboard and a phone with WhatsApp, iPhone or Android, ideally the kind the relative uses. A list must already be saved (DEPLOY.md, "Phone line"): with no list yet, saving a test caller alone would stop everyone else from calling.
+
+Start only when **Recordings** shows no message from the child in review or waiting to be published, and none waits in **Approvals**: the test would replace it.
+
+Step 2 also withholds, for good, everything the child recorded for the person who hears the messages now. It stays in the archive, but they can't play it again after step 14. If they should keep it, leave the choice as it is in step 2 and skip steps 11 to 14.
+
+The test caller has no number, so no text is sent while they hear the child's messages. A message from the child that is published during this check is texted to nobody.
+
+**Create and share the link**
+1. [ ] In **Settings → Phone line**, note who hears the child's messages: ____. Under **Parental controls**, note the **Review delay**: ____, set it to 1 minute and press **Save settings**.
+2. [ ] Add a caller `Nana` with no number, choose Nana to hear the child's messages, and press **Save phone line**. Nana's row shows **Private link: None**.
+3. [ ] Press **Create link** for Nana. A card **Private link for Nana** shows an address ending in `/messages/#` and a long code, with **Copy** and, on most phones, **Share link**.
+4. [ ] Share it, or copy it, into a WhatsApp chat with the test phone. Wait a minute.
+
+**Send a message**
+5. [ ] On the phone, tap the link in the chat. It opens in the phone's browser or in WhatsApp's own. If it says "This link isn't working. If you just got it, wait a few minutes and press Try again. Otherwise, ask for a new one.", the box hasn't synced yet: wait, then press **Try again**. You see "Hello, Nana!" and a line asking you to press **Record** and talk to the child. **Italiano** switches the language; switch back with **English**.
+6. [ ] Press **Record** and allow the microphone. A timer counts toward 2:00. Say a short sentence and press **Stop**.
+7. [ ] If the page says the microphone is blocked or the browser can't record, copy the link from the chat, open it in Safari (iPhone) or Chrome (Android), and go on there. Which one worked: ____
+8. [ ] Play **Your message**: you hear your sentence. Press **Send**: you see "Sent! It's on its way to" the child's box, and "If you send another one, it replaces this one."
+9. [ ] Wait a minute. The red button pulses gently. Press it: you hear your sentence, after "A message from Nana!" once that name is voiced. If Nana is set to **Wait for my OK**, approve it in **Approvals** first.
+10. [ ] Send a full message too. Press **Record**, keep talking until it stops by itself at 2:00, and press **Send**. You see "Sent!" again. Then listen as in step 9: you hear this message to its end, and not the first one. If it doesn't send, the recording stays on the page: note what the page says: ____ Then run `npx wrangler tail` in `cloud/worker`, press **Send** again and note the error: ____ If only the long message fails, the suspect is the Cloudflare free plan's CPU limit for each request.
+
+**Hear the child's message**
+11. [ ] On **Recordings**, press **Record a message for Nana**. The box beeps, after inviting the child to talk once that sentence is voiced. Say a test sentence into the handset. Press red to stop. If the child's messages wait for your OK, approve it.
+12. [ ] Wait about seven minutes, then reload the page on the phone. Under the child's latest message there is the date and a player. Play it: you hear the test sentence.
+13. [ ] Do this even if step 12 failed. On **Recordings**, play the child's message at the top. If it is your test sentence, press **Withhold** and confirm, then reload the page until **History** shows **Cloud confirmed withholding** next to it. If the test message still waits in **Approvals**, reject it there instead. If nothing was recorded, withhold nothing. Go on only when one of these is done: the person you noted must never be able to hear the test message.
+
+**An ordinary caller**
+14. [ ] In **Settings → Phone line**, choose the noted person to hear the child's messages again and press **Save phone line**. Wait a minute and reload the page on the phone: the child's message is gone, and **Record** is still there.
+
+**Turn the link off**
+15. [ ] In **Settings → Phone line**, press **Turn off link** in Nana's row and confirm. The dashboard says "The link is off." Wait a minute.
+16. [ ] Reload the page on the phone: it says "This link isn't working. If you just got it, wait a few minutes and press Try again. Otherwise, ask for a new one."
+
+**Finish**
+17. [ ] Under **Parental controls**, set the review delay back and press **Save settings**. In **Settings → Phone line**, clear Nana's name, press **Save phone line** and confirm. Nana is gone from the list.
 
 ## Bring-up log: raspberryfly, 2026-11-28
 
 What was found and changed on the real Pi. Owner-side values that are not in the repo (they live in `~/.config/zozobox/box.toml` and `/etc/asound.conf`) are listed so a rebuild can restore them.
 
 - **Pi:** Raspberry Pi 3 Model B Plus Rev 1.3, 905 MB RAM plus 905 MB zram swap (zstd, priority 100). Debian 13 (trixie), kernel 6.18.50+rpt-rpi-v8, America/New_York, NTP synced. Shared with dsdigest, emporia-data and babyburn. Hence `memory_max = "450M"` and `ZOZOBOX_JOB_MEMORY_MB` 256 (PR #1); resize from MemoryPeak after a nightly run.
-- **SSH:** `ssh pi` (the Tailscale name) timed out; `ssh bash102@raspberryfly.local` worked.
+- **SSH:** `ssh pi` (the Tailscale name) timed out; `ssh bash102@raspberryfly.local` worked. In December 2026 `ssh pi` worked again.
 - **host-setup.sh:** installed 180 packages (ffmpeg pulls most of them, +682 MB). As dependencies, it also upgraded `libexpat1` and `zlib1g`. I2C was already on (`dtparam=i2c_arm=on`, `/dev/i2c-1`), so no reboot was needed. `i2cdetect` lives in `/usr/sbin` (use `sudo i2cdetect -y 1`). The bus was empty because the PCA9685 was not wired yet.
 - **USB:** QL-800 `04f9:209b`, POP Phone `2d1d:000f`, TP-Link Archer T3U Wi-Fi. There is no separate speaker DAC: the speaker is the Pi's 3.5 mm jack (`Headphones`) into an externally powered amp.
 - **Speaker without dmix:** dmix on `hw:CARD=Headphones` hangs on the first write (stock `dmix:CARD=Headphones` too, with any period/buffer size, `slowptr` or `hw_ptr_alignment`), while `hw` and `plughw` play fine. The card has 8 firmware-mixed subdevices, and three overlapping `aplay`s through softvol -> hw all completed. `deploy/asound.conf` now has no speaker dmix.
@@ -333,6 +461,18 @@ What was found and changed on the real Pi. Owner-side values that are not in the
 - **Deploy:** `git-deploy install daily-panel` took 2 min 26 s, with MemoryPeak about 106 MiB at idle. The GitHub webhook returned 200 on a push to `main` and redeployed in 11 s. Its 403s are expected: GitHub's `ping` and pushes to other branches (including the branch deletion after a merge) fail pi-ops' trigger rule, which accepts only a signed push to `refs/heads/main`. `[audio] default_volume` was ignored, because the store's built-in 0.7 won (fixed in PR #4). Note that **saving the dashboard Settings page stores every field**, the volume included.
 - **Cloud:** the account had no workers.dev subdomain, and wrangler's OAuth token cannot create one: the API returns `Authentication error`, so it has to be made in the dashboard. Worker: `https://zozobox.bz-xb732zz.workers.dev`. `BOX_TOKEN` was generated on the Pi and piped into `wrangler secret put`, so it was never displayed. `PARENT_NUMBER` now takes two parents, comma-separated.
 - **Twilio:** the first calls rang, or gave a busy tone, and **never reached the worker** (no `/twilio/*` in `wrangler tail`), because the number's voice webhook had not been saved. After **Configure → Voice → A call comes in: Webhook, `…/twilio/voice`, HTTP POST → Save configuration** (look for the green banner), the full flow worked: voice → pin → menu → recorded → recording-status → R2, and the Pi had the 4 s message `live` about 30 s after hang-up. Debug tip: run `npx wrangler tail zozobox --format pretty` while calling. No `/twilio/voice` line means the problem is on Twilio's side.
-- **Voice:** the first bootstrap (exit 0, 905 s, $0.38, box MemoryPeak 336 MiB under the 450M cap) used coral with "a little slowly ... calm", which sounded slow and flat, with praise falling where it should lift; "Night night" was also mispronounced. Auditions went on the dashboard's Approvals page as pending takes (approve one per phrase; the newest approved take wins): 10 voices (coral, nova, marin, alloy, ash, ballad, cedar, sage, shimmer, verse), then three preschool-teacher styles for marin and ash. **Chosen: marin, mostly "sing-song" with a little "extra-expressive"** (`openai_media.DEFAULT_VOICE*`). The sleeping line has its own soft lullaby style (`evergreen.PHRASE_VOICE_INSTRUCTIONS`) and is spelled "Night-night!". "Grandma-La" beat "Grandmala". After a voice change, re-record everything with `python -m zozobox.content bootstrap --force --force-evergreen-audio --force-soundboard` (about $0.13; every phrase then waits for approval again). The intent was to pause nightly generation during auditions. The recorded setting `ZOZOBOX_NIGHTLY_AT=12:00` schedules noon. Use `off` with the updated supervisor to pause it.
+- **Voice (later replaced by Azure's Tiana, chosen on 2026-12-23):** the first bootstrap (exit 0, 905 s, $0.38, box MemoryPeak 336 MiB under the 450M cap) used coral with "a little slowly ... calm", which sounded slow and flat, with praise falling where it should lift; "Night night" was also mispronounced. Auditions went on the dashboard's Approvals page as pending takes (approve one per phrase; the newest approved take wins): 10 voices (coral, nova, marin, alloy, ash, ballad, cedar, sage, shimmer, verse), then three preschool-teacher styles for marin and ash. **Chosen: marin, mostly "sing-song" with a little "extra-expressive"**. The sleeping line has its own soft lullaby style and is spelled "Night-night!". "Grandma-La" beat "Grandmala". To re-record after a voice change, see docs/DEPLOY.md, "Changing over to the Azure voice". The intent was to pause nightly generation during auditions. The recorded setting `ZOZOBOX_NIGHTLY_AT=12:00` schedules noon. Use `off` with the updated supervisor to pause it.
 - **Pending:** handset and speaker dBA calibration, PCA9685, LEDs and buttons (not wired yet), printer, and the rest of this checklist.
 
+## Bring-up log: raspberryfly, 2026-12-19 and 2026-12-20 (LEDs and buttons)
+
+- **I2C:** `i2cdetect` was empty at first. Two wiring faults, found one after the other: the PCA9685's wires were one pin off (its pull-up showed on GPIO 4, pin 7), and after moving them SDA and SCL were swapped. To find the swap, the bus was bit-banged by hand with `pinctrl` (`lgpio` refused to claim GPIO 2/3 while they were in I2C mode): the board acknowledged `0x40` and `0x70` only with SDA on GPIO 3. After swapping the wires, `i2cdetect -y 1` shows `40` and `70`.
+- **Green LED lit with the board off:** its cathode was not on a PWM pin. Moved to the PWM pin of its column.
+- **LED channels:** the cathodes are on channels **6-9**, not 0-3. They were found by blinking a group of channels, each a different number of times (channel 6 once, 7 twice, ...), and counting the blinks on each button. In `box.toml`: `channels = { red = 9, green = 6, blue = 8, yellow = 7 }`.
+- **Invert, flicker:** `bench leds --hold 2`: order red, green, blue, yellow; off fully dark (so `invert = true` with open-drain is right); no visible flicker at 1000 Hz.
+- **Dim level:** the default `dim_level = 0.06` is invisible on these buttons: with gamma 2.2 it is 8/4096 duty (0.2%). Now `dim_level = 0.25` (194/4096, 4.7%).
+- **Balance:** by eye at dim, with all four held at dim by `bench` (no arguments) so that a BRIGHT button does not skew the comparison, over five rounds: `trim = { red = 0.85, green = 0.5, blue = 2.0, yellow = 1.6 }` (dim duty: green 42, red 135, yellow 545, blue 891 of 4096). Green is much brighter than the rest at equal duty, blue much dimmer. A trim above 1 does not raise "bright" past full, and green's 0.5 caps its "bright" at about 22% duty, so the colours are balanced at dim, not at bright. Blue's light gathers at the rim of the cap (where the LED sits under the dome); a diffuser under the dome would spread it, trim cannot.
+- **Buttons:** pressed red, green, blue, yellow; each arrived on the right pin (17, 21, 22, 20). Each press showed 4-8 pressed/released pairs within the same second on the raw input (bounce), which the 20 ms software debounce absorbs. Still to do: the lockout, two-at-once and parent-chord checks (step 3).
+- **LEDs dead after every cold boot:** `leds: init failed (RuntimeError: Blinka found installed platform dependencies with unsupported versions ...)`. Blinka accepts Debian's `python3-libgpiod` (which reports 2.2.0) only if a `dpkg-query` finishes within 3 s, and caches a failure for the life of the process. On boot it did not, so the LEDs stayed off until a service restart. The fix is to require `gpiod>=2.2.2,<3` in the `pi` extra (PR #15). Until that is deployed, run `sudo systemctl restart app-zozobox` after a power-on.
+- **Handset:** plugged in after boot, the engine's `amixer -c Phone` volume and mic commands failed at start-up. Keep it plugged in at power-on.
+- **Still to do:** measured Vf and current for the 1.3 table (multimeter), the remaining step 3 checks, and soundboard clips: the engine logs `soundboard: no playable clips` until they are approved.

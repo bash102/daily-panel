@@ -1,9 +1,10 @@
 """Button LED control (SPEC section 4).
 
-States: OFF, DIM (available), BRIGHT (something new), PULSE_SLOW (playing),
-PULSE_FAST (recording). `LedController` renders states to 16-bit duty cycles
+States: OFF, DIM (available), PULSE_NEW (something new, a gentle pulse),
+PULSE_SLOW (playing), PULSE_FAST (recording), BRIGHT (parent shutdown blink
+and bench). `LedController` renders states to 16-bit duty cycles
 with gamma correction and writes only channels whose duty changed. I2C errors
-are logged and retried on the next frame rather than crashing the box.
+are logged (see WARN_EVERY_S) and retried on the next frame rather than crashing the box.
 """
 
 from __future__ import annotations
@@ -20,33 +21,42 @@ from .config import Btn, LedConfig
 log = logging.getLogger(__name__)
 
 DUTY_MAX = 0xFFFF
+WARN_EVERY_S = 60.0
 
 
 class LedState(str, Enum):
     OFF = "off"
     DIM = "dim"
     BRIGHT = "bright"
+    PULSE_NEW = "pulse_new"
     PULSE_SLOW = "pulse_slow"
     PULSE_FAST = "pulse_fast"
 
 
-def level_for(state: LedState, t: float, since: float, cfg: LedConfig) -> float:
+def _clip(x: float) -> float:
+    return min(max(x, 0.0), 1.0)
+
+
+def level_for(state: LedState, t: float, since: float, cfg: LedConfig, trim: float = 1.0) -> float:
     """Perceived brightness 0..1 for a state at time t (state set at `since`)."""
+    # Limits apply before the wave, so that a pulse of a colour trimmed above 1
+    # turns back at full brightness and doesn't stay there for a while.
+    dim, full = (_clip(_clip(level) * _clip(cfg.max_brightness) * trim)
+                 for level in (cfg.dim_level, 1.0))
     if state is LedState.OFF:
         return 0.0
     if state is LedState.DIM:
-        return cfg.dim_level
+        return dim
     if state is LedState.BRIGHT:
-        return 1.0
-    period = cfg.slow_pulse_s if state is LedState.PULSE_SLOW else cfg.fast_pulse_s
+        return full
+    period = {LedState.PULSE_NEW: cfg.new_pulse_s, LedState.PULSE_SLOW: cfg.slow_pulse_s,
+              LedState.PULSE_FAST: cfg.fast_pulse_s}[state]
     # Starts at dim and rises, so a state change never jumps abruptly to full.
     wave = 0.5 - 0.5 * math.cos(2 * math.pi * (t - since) / period)
-    return cfg.dim_level + (1.0 - cfg.dim_level) * wave
+    return dim + (full - dim) * wave
 
 
-def to_duty(level: float, cfg: LedConfig, trim: float = 1.0) -> int:
-    level = min(max(level, 0.0), 1.0) * min(max(cfg.max_brightness, 0.0), 1.0)
-    level = min(level * max(trim, 0.0), 1.0)
+def to_duty(level: float, cfg: LedConfig) -> int:
     return round((level ** cfg.gamma) * DUTY_MAX)
 
 
@@ -60,13 +70,34 @@ class FakeLedBackend:
         self.duty: dict[int, int] = {}
         self.writes = 0
         self.fail_next = 0  # simulate I2C errors
+        self.fail_after = 0
         self.closed = False
+        self.sleeping = False
+        self.setups = 0
+
+    def _transfer(self):
+        self.fail_after -= 1
+        if self.fail_next or self.fail_after == 0:
+            self.fail_next = max(self.fail_next - 1, 0)
+            raise OSError(121, "Remote I/O error")
+
+    def lose_power(self):
+        self.duty.clear()
+        self.sleeping = True
+
+    def asleep(self):
+        self._transfer()
+        return self.sleeping
+
+    def setup(self):
+        self._transfer()
+        self.sleeping = False
+        self.setups += 1
 
     def set_duty(self, channel, duty):
-        if self.fail_next:
-            self.fail_next -= 1
-            raise OSError(121, "Remote I/O error")
-        self.duty[channel] = duty
+        self._transfer()
+        if not self.sleeping:
+            self.duty[channel] = duty
         self.writes += 1
 
     def close(self):
@@ -89,6 +120,7 @@ class LedController:
         now = clock()
         self._state = {b: (LedState.OFF, now) for b in cfg.channels}
         self._written: dict[Btn, int | None] = {b: None for b in cfg.channels}
+        self._warned: float | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.render()
@@ -109,17 +141,11 @@ class LedController:
         with self._lock:
             return self._state[button][0]
 
-    def invalidate(self) -> None:
-        """Forget what was written, so the next render rewrites every channel
-        (after the LED driver came back)."""
-        with self._lock:
-            self._written = {b: None for b in self.cfg.channels}
-
     def render(self) -> None:
         t = self.clock()
         with self._lock:
             targets = {
-                b: to_duty(level_for(s, t, since, self.cfg), self.cfg, self.cfg.trim.get(b, 1.0))
+                b: to_duty(level_for(s, t, since, self.cfg, self.cfg.trim.get(b, 1.0)), self.cfg)
                 for b, (s, since) in self._state.items()
             }
         for b, duty in targets.items():
@@ -130,7 +156,9 @@ class LedController:
                 self._written[b] = duty
             except OSError as e:
                 self._written[b] = None  # unknown; force a rewrite next frame
-                log.warning("LED write failed for %s: %s", b.value, e)
+                if self._warned is None or t - self._warned >= WARN_EVERY_S:
+                    self._warned = t
+                    log.warning("LED write failed for %s: %s", b.value, e)
 
     def _run(self) -> None:
         interval = 1.0 / self.cfg.frame_hz

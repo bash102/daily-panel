@@ -1,7 +1,7 @@
 """The box's local store (PLAN M4): one SQLite DB plus a media directory.
 
     store = Store(data_dir)            # <data_dir>/zozobox.db, <data_dir>/media/
-    store.settings / .content / .daily / .events / .outbox / .recordings
+    store.settings / .content / .daily / .events / .outbox / .recordings / .requests
 
 `clock` returns the current time as an aware datetime (naive = UTC; a float
 is taken as a Unix timestamp). Everything time-dependent goes through it, so
@@ -20,12 +20,14 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from ..phone_line import DEFAULT_ID, effective
 from .content import ContentItem, ContentRepo, check_rel_path
 from .daily import DailyState
 from .db import Database, StoreError, to_utc
 from .events import Event, EventLog
 from .outbox import Outbox
-from .recordings import RecordingSlots
+from .recordings import Recording, RecordingSlots
+from .requests import BoxRequests
 from .settings import Settings
 
 log = logging.getLogger(__name__)
@@ -99,7 +101,8 @@ class Store:
             raise
 
     def _open(self, recover_outbox: bool, backoff_base_s: float, backoff_max_s: float) -> None:
-        self.settings = Settings(self.db, self.clock)
+        self.settings = Settings(self.db, self.clock,
+                                 on_first_callers=lambda line: self.recordings.assign_old(line))
         self.settings.init_defaults()
         self.outbox = Outbox(
             self.db,
@@ -115,7 +118,7 @@ class Store:
             self.db,
             self.clock,
             self.box_day,
-            self.settings.approval_required,
+            lambda kind: kind.value in self.settings.holds,
             on_purge=self._purge_content_media,
             local=self.settings.local,
         )
@@ -133,6 +136,7 @@ class Store:
         self.recordings = RecordingSlots(
             self.db, self.clock, on_purge=lambda r: self._remove_media(r.media)
         )
+        self.requests = BoxRequests(self.db, self.clock)
 
     # -- time -----------------------------------------------------------------
     def now(self) -> datetime:
@@ -155,6 +159,24 @@ class Store:
 
     def media_exists(self, rel: str) -> bool:
         return self.media_path(rel).exists()
+
+    def has_sound(self, rec: Recording) -> bool:
+        """Whether its audio file is there. The box and its red light skip a
+        message without one, and the dashboard says so."""
+        try:
+            return self.media_path(rec.media).is_file()
+        except Exception:
+            return False
+
+    def holds_caller(self, caller_id: str | None) -> bool:
+        """Whether a new message from this caller waits for a parent's OK. No
+        caller and the fallback caller could be anyone on the list, so any hold
+        applies."""
+        line = effective(self.settings.phone_line)
+        if caller_id in (None, DEFAULT_ID):
+            return any(c.hold for c in line.callers)
+        caller = line.caller(caller_id)
+        return caller is not None and caller.hold
 
     def rel_media(self, path: str | Path) -> str:
         """Media-relative form of an absolute path inside the media dir."""

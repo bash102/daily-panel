@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 from types import SimpleNamespace as NS
 
 import anthropic
@@ -6,7 +7,7 @@ import httpx2
 import pytest
 
 from zozobox.mood import ClaudeMoodLabeler, ServiceUnavailable
-from zozobox.mood.labeler import FALLBACK_BETA, LABELS, SYSTEM_PROMPT
+from zozobox.mood.labeler import FALLBACK_BETA, LABELS
 
 REQ = httpx2.Request("POST", "https://api.anthropic.test/v1/messages")
 
@@ -52,9 +53,13 @@ def test_request_shape_follows_api_rules():
 
 
 def test_privacy_only_nickname_and_age():
-    text = json.dumps(ClaudeMoodLabeler(client=FakeAnthropic(resp())).request_params("sad"))
-    assert "Zozo" in SYSTEM_PROMPT and "2-3" in SYSTEM_PROMPT
-    for secret in ("Zoriaz", "location", "audio/wav", "base64"):
+    params = ClaudeMoodLabeler(client=FakeAnthropic(resp())).request_params("sad")
+    assert "The child is age 2-3." in params["system"]
+    params = ClaudeMoodLabeler(client=FakeAnthropic(resp()),
+                               child_name=lambda: "Ada").request_params("sad")
+    text = json.dumps(params)
+    assert sha256(params["system"].encode()).hexdigest()[:16] == "d3beb36c7cab8802"
+    for secret in ("location", "audio/wav", "base64"):
         assert secret not in text
 
 

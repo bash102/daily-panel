@@ -7,7 +7,7 @@ always has them. The same code always produces the same bytes (stdlib only,
 no randomness), and a file is rewritten only when its bytes differ.
 
 - click: a short 2 kHz tick (40 ms, 8 ms decay) played on every accepted press.
-- beep: an 880 Hz tone (300 ms) before the grandma reply records.
+- beep: an 880 Hz tone (300 ms) before the caller reply records.
 
 Both are 48 kHz 16-bit mono like every other asset, with a peak of PEAK_DBFS
 (-2 dBFS; the click's attack overlaps its decay, so it peaks at -3.2): just

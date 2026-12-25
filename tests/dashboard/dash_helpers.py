@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
+from zozobox.content import FakeClaude
 from zozobox.dashboard import DashboardConfig, create_app
 from zozobox.printer import WIDTH_PX, FakePrinter
 from zozobox.store import Kind, Slot, Store
@@ -89,7 +90,14 @@ class Dash:
         self.store = Store(tmp / "data", clock=self.clock)
         self.printer = FakePrinter()
         self.config = DashboardConfig(scrypt_n=2**10)
-        self.app = create_app(self.store, self.printer, config=self.config, clock=self.clock.epoch)
+        self.claude = FakeClaude(lambda call: {"places": ["the duck pond", "the red train"]})
+        self.claude_built = 0
+        self.app = create_app(self.store, self.printer, config=self.config,
+                              clock=self.clock.epoch, claude_factory=self.make_claude)
+
+    def make_claude(self) -> FakeClaude:
+        self.claude_built += 1
+        return self.claude
 
     def client(self) -> Client:
         return Client(self.app)
@@ -114,7 +122,7 @@ class Dash:
         story_audio = self.media("content/story/2026/03/10/a/chunk_0.wav", WAV)
         out["story"] = s.content.add(
             Kind.STORY, media={"chunk_0": story_audio},
-            meta={"title": "Zozo and the Kind Cloud", "text": "Once upon a time Zozo shared."},
+            meta={"title": "The Kind Cloud", "text": "Once upon a time a bear shared."},
             safety="passed", approval="pending")
         art = self.media("content/coloring/2026/03/10/b/art.png", png_bytes((400, 400)))
         out["coloring"] = s.content.add(Kind.COLORING, media={"art": art},
@@ -134,10 +142,10 @@ class Dash:
         out["print"] = s.events.record_print("letter", png_bytes(), extra={"letter": "B"})
         s.daily.mark_printed("letter")
         # recordings
-        zrel = self.media("recordings/zozo/2026/03/10/100000000-abcd1234.wav", WAV)
-        out["zozo"] = s.recordings.put(Slot.ZOZO, zrel, duration_s=4.5)
+        zrel = self.media("recordings/child_user/2026/03/10/100000000-abcd1234.wav", WAV)
+        out["child"] = s.recordings.put(Slot.CHILD_USER, zrel, duration_s=4.5)
         grel = self.media("recordings/grandma/2026/03/09/g1.wav", WAV)
-        out["grandma"] = s.recordings.put(Slot.GRANDMA, grel, duration_s=12.0,
+        out["caller"] = s.recordings.put(Slot.ALLOWED_CALLERS, grel, duration_s=12.0,
                                           created_at=self.clock() - timedelta(hours=20))
         # moods
         mrel = self.media("mood/2026/03/10/100500000-mood0001.wav", WAV)
@@ -155,7 +163,7 @@ class Dash:
         # spend
         s.events.append("spend", {"provider": "anthropic", "model": "claude-opus-5-5",
                                   "purpose": "story", "usd": 1.25})
-        s.events.append("spend", {"provider": "openai", "model": "gpt-image-2",
+        s.events.append("spend", {"provider": "openrouter", "model": "img-x",
                                   "purpose": "coloring", "usd": 0.75})
         # last month's spend must not count
         s.events.append("spend", {"provider": "openai", "usd": 99.0},

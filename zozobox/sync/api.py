@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -35,16 +35,28 @@ class CloudError(Exception):
 
 
 @dataclass(frozen=True)
-class GrandmaMessage:
+class CallerMessage:
     id: str
     key: str
     recorded_at: datetime
     recorded_at_raw: str
     duration_s: float | None
+    # None when the worker did not say.
+    caller_id: str | None = None
+    caller: str | None = field(default=None, repr=False)  # the phone number
+    caller_name: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
-class ZozoStatus:
+class RejectedCall:
+    id: str
+    caller: str | None = field(repr=False)  # the phone number; None when hidden
+    called_at: datetime
+    called_at_raw: str
+
+
+@dataclass(frozen=True)
+class ChildMessageStatus:
     rec_id: str
     status: str  # pending | published | withheld | superseded
     published_at: datetime | None
@@ -69,6 +81,10 @@ def parse_iso(s: Any) -> datetime | None:
     if dt.tzinfo is None:
         return None
     return dt.astimezone(timezone.utc)
+
+
+def _str_or_none(v: Any) -> str | None:
+    return v if isinstance(v, str) else None
 
 
 def quote_key(key: str) -> str:
@@ -142,14 +158,23 @@ class CloudApi:
         return self._call("GET", "/api/objects/" + quote_key(key),
                           timeout=self.upload_timeout_s).body
 
+    def transcribe(self, wav: bytes, *, timeout_s: float) -> str:
+        """The words in a WAV clip, "" when nobody speaks. The cloud keeps neither."""
+        data = self._json(self._call("POST", "/api/transcribe", body=wav,
+                                     content_type="audio/wav", timeout=timeout_s))
+        text = data.get("text") if isinstance(data, dict) else None
+        if not isinstance(text, str):
+            raise CloudError("transcribe: expected a text")
+        return text
+
     # -- queries ----------------------------------------------------------------
-    def grandma_messages(self, since: str | None = None, limit: int = 50) -> list[GrandmaMessage]:
+    def caller_messages(self, since: str | None = None, limit: int = 50) -> list[CallerMessage]:
         q = {"limit": str(limit)}
         if since:
             q["since"] = since
-        data = self._json(self._call("GET", "/api/grandma/messages?" + urllib.parse.urlencode(q)))
+        data = self._json(self._call("GET", "/api/allowed_callers/messages?" + urllib.parse.urlencode(q)))
         if not isinstance(data, list):
-            raise CloudError("grandma messages: expected a list")
+            raise CloudError("caller messages: expected a list")
         out = []
         for m in data:
             if not isinstance(m, dict):
@@ -159,18 +184,45 @@ class CloudApi:
             if ts is None or not isinstance(mid, str) or not isinstance(key, str):
                 continue
             dur = m.get("duration_s")
-            out.append(GrandmaMessage(mid, key, ts, m["recorded_at"],
-                                      float(dur) if isinstance(dur, (int, float)) else None))
+            out.append(CallerMessage(mid, key, ts, m["recorded_at"],
+                                     float(dur) if isinstance(dur, (int, float)) else None,
+                                     _str_or_none(m.get("caller_id")), _str_or_none(m.get("caller")),
+                                     _str_or_none(m.get("caller_name"))))
         return out
 
-    def zozo_messages(self) -> list[ZozoStatus]:
-        data = self._json(self._call("GET", "/api/zozo/messages"))
+    def rejected_calls(self, since: str | None = None, limit: int = 50) -> list[RejectedCall]:
+        """Calls from people not on the list, oldest first; `since` is inclusive."""
+        q = {"limit": str(limit)}
+        if since:
+            q["since"] = since
+        data = self._json(self._call("GET", "/api/phone/rejected?" + urllib.parse.urlencode(q)))
+        if not isinstance(data, list):
+            raise CloudError("rejected calls: expected a list")
+        out = []
+        for m in data:
+            if not isinstance(m, dict):
+                continue
+            ts, cid = parse_iso(m.get("called_at")), m.get("id")
+            if ts is None or not isinstance(cid, str):
+                continue
+            out.append(RejectedCall(cid, _str_or_none(m.get("caller")), ts, m["called_at"]))
+        return out
+
+    def child_messages(self) -> list[ChildMessageStatus]:
+        data = self._json(self._call("GET", "/api/child_user/messages"))
         out = []
         for m in data if isinstance(data, list) else []:
             if isinstance(m, dict) and isinstance(m.get("rec_id"), str):
-                out.append(ZozoStatus(m["rec_id"], str(m.get("status")),
+                out.append(ChildMessageStatus(m["rec_id"], str(m.get("status")),
                                       parse_iso(m.get("published_at")), parse_iso(m.get("publish_at"))))
         return out
+
+    def config(self) -> dict[str, Any]:
+        """The config the worker is using."""
+        data = self._json(self._call("GET", "/api/config"))
+        if not isinstance(data, dict):
+            raise CloudError("config: expected an object")
+        return data
 
     def health(self) -> dict:
         return self._json(self._call("GET", "/api/health"))

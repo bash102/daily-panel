@@ -4,7 +4,8 @@ The engine must not run for hours with inert buttons because the GPIO chip
 or the I2C bus was not ready at boot. These wrappers start with no hardware
 (buttons read as released, LED writes go nowhere), and `ensure()` retries
 the real backend at most every `retry_s`. The engine's main loop calls
-`App.maintain()` once a second, which calls `ensure()`.
+`App.maintain()` once a second, which calls `ensure()`, and `check()` for an
+LED driver that lost power later.
 """
 
 from __future__ import annotations
@@ -74,6 +75,9 @@ class _Retrying:
     def _attach(self, inner: Any) -> None:
         pass
 
+    def check(self) -> None:
+        pass
+
     def close(self) -> None:
         with self._lock:
             self._closed = True
@@ -109,17 +113,55 @@ class RetryingButtonBackend(_Retrying):
 
 
 class RetryingLedBackend(_Retrying):
-    """LedBackend: writes are dropped until the PCA9685 is up. After it comes
-    up, call LedController.invalidate() so every channel is rewritten."""
+    """LedBackend: remembers each channel's duty, and writes them all when the
+    PCA9685 comes up or was set up again.
+
+    The lock covers every transfer: the Adafruit library builds them all in one
+    shared buffer, so a check during a write would corrupt that write."""
 
     def __init__(self, factory: Callable[[], Any], **kw):
         kw.setdefault("name", "leds")
         super().__init__(factory, **kw)
+        self._duty: dict[int, int] = {}
+        self._restored = False
+
+    def _attach(self, inner: Any) -> None:
+        try:
+            for channel, duty in self._duty.items():
+                inner.set_duty(channel, duty)
+            self._restored = True
+        except OSError as e:
+            self._bus_error(e)
+
+    def _bus_error(self, e: OSError) -> None:
+        msg = f"{type(e).__name__}: {e}"
+        if msg != self.last_error:
+            log.warning("%s: %s; checking again every second", self.name, msg)
+        self.last_error = msg
 
     def set_duty(self, channel: int, duty: int) -> None:
-        inner = self.inner
-        if inner is not None:
-            inner.set_duty(channel, duty)
+        with self._lock:
+            self._duty[channel] = duty
+            if self.inner is not None:
+                self.inner.set_duty(channel, duty)
+
+    def check(self) -> None:
+        """Set a chip that lost power up again. After a bus error the next check
+        tries again; failed writes are logged and repeated by LedController."""
+        with self._lock:
+            if self.inner is None:
+                return
+            try:
+                if self._restored:
+                    if not self.inner.asleep():
+                        self.last_error = None
+                        return
+                    log.warning("%s: the driver lost power; setting it up again", self.name)
+                    self._restored = False
+                self.inner.setup()
+                self._attach(self.inner)
+            except OSError as e:
+                self._bus_error(e)
 
 
 __all__ = ["RetryingButtonBackend", "RetryingLedBackend"]

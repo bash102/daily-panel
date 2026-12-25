@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from zozobox.store import PRINT_ROTATION, StoreError
@@ -9,7 +11,7 @@ def test_fresh_day(store):
     assert snap.printed == frozenset()
     assert store.daily.print_item == "letter"
     assert not store.daily.story_heard
-    assert not store.daily.grandma_heard
+    assert not store.daily.message_heard
 
 
 def test_rotation_cycles(store):
@@ -32,8 +34,8 @@ def test_printed_once_per_day(store):
 
 def test_flags(store):
     store.daily.mark_story_heard()
-    store.daily.mark_grandma_heard()
-    assert store.daily.story_heard and store.daily.grandma_heard
+    store.daily.mark_message_heard()
+    assert store.daily.story_heard and store.daily.message_heard
 
 
 def test_resets_at_day_start_not_midnight(store, clock):
@@ -72,3 +74,27 @@ def test_day_start_setting_moves_boundary(store, clock):
     assert store.daily.printed_today("letter")
     clock.set_local(2026, 3, 10, 8, 0)
     assert not store.daily.printed_today("letter")
+
+
+def test_old_daily_flag_is_read(store):
+    day = store.daily.today.isoformat()
+    with store.db.tx() as c:
+        c.execute("INSERT INTO daily(day, data) VALUES (?,?)", (day, '{"grandma_heard": true}'))
+    assert store.daily.message_heard is True
+    assert store.daily.snapshot().message_heard is True
+    store.daily.mark_message_heard()
+    data = json.loads(store.db.query_one("SELECT data FROM daily WHERE day=?", (day,))[0])
+    assert data["message_heard"] is True
+    assert "grandma_heard" not in data
+
+
+def test_message_cursor_resets_with_the_box_day(store, clock):
+    assert store.daily.message_cursor is None
+    store.daily.set_message_cursor("RE1")
+    clock.set_local(2026, 3, 11, 0, 30)  # after midnight: still the same box day
+    assert store.daily.message_cursor == "RE1"
+    clock.set_local(2026, 3, 11, 6, 0)
+    assert store.daily.message_cursor is None
+    store.daily.set_message_cursor("RE2")
+    store.daily.set_message_cursor(None)
+    assert store.daily.message_cursor is None

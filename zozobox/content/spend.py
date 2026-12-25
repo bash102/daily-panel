@@ -2,10 +2,11 @@
 
 After every paid API call the pipeline logs a store event of type `spend`:
 
-    {provider: "anthropic"|"openai", model, purpose, usd, input_units, output_units}
+    {provider: "anthropic"|"openrouter"|"azure", model, purpose, usd, input_units, output_units}
 
-`usd` is an estimate from the call's usage and the price table below (verify
-the prices at build time; providers change them). Before each paid call the
+`usd` is OpenRouter's reported cost, or an estimate from the call's usage and the
+price table below (verify the prices at build time; providers change them). The
+mood job logs its own calls the same way. Before each paid call the
 month-to-date sum of `usd` is compared with `settings.spend_cap_usd`; at or
 over the cap the call is refused and one `spend_cap_reached` event is logged
 per run.
@@ -17,32 +18,28 @@ import logging
 import threading
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable
+from typing import Any, Callable
 
 log = logging.getLogger(__name__)
 
 SPEND_EVENT = "spend"
 CAP_EVENT = "spend_cap_reached"
 
-# USD per 1M units. Anthropic: tokens. OpenAI images: tokens (text in, image
-# out). OpenAI TTS: input characters (no usage is returned for speech).
-# OpenAI STT: audio seconds -> per-minute price below. VERIFY AT BUILD.
-# Verified 2026-11-28 against platform.claude.com model pricing and
-# developers.openai.com/api/docs/pricing (gpt-image-2: text in $5, image in
-# $8, image out $30; gpt-4o-mini-tts: text in $0.60 + audio out $12 per 1M
-# tokens, approximated per character; gpt-4o-mini-transcribe: $0.003/min).
+# USD per 1M units. Anthropic: tokens. Azure speech: billed characters, which
+# include the style tag. Drawings: OpenRouter reports each call's cost;
+# per_image is the fallback when it doesn't. VERIFY AT BUILD.
+# Verified against platform.claude.com model pricing (2026-11-28),
+# prices.azure.com, eastus (2026-12-23) and openrouter.ai/api/v1/models (2026-12-23).
 PRICES: dict[str, dict[str, float]] = {
     "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20},
     "claude-opus-5": {"input": 5.00, "output": 25.00, "cache_read": 0.50},
     "claude-opus-4-8": {"input": 5.00, "output": 25.00, "cache_read": 0.50},
-    "gpt-image-2": {"input": 5.00, "output": 30.00, "per_image": 0.05},
-    "gpt-image-1": {"input": 5.00, "output": 40.00, "per_image": 0.05},
-    "gpt-4o-mini-tts": {"input_chars": 15.00},
-    "gpt-4o-mini-transcribe": {"per_minute": 0.003},
+    "microsoft/mai-image-2.7-flash": {"per_image": 0.011},
+    "en-US-Tiana:DragonHDLatestNeural": {"input_chars": 22.00},
 }
 # Unknown models are priced pessimistically so the cap still bites.
 DEFAULT_PRICE = {"input": 15.00, "output": 75.00, "cache_read": 1.50,
-                 "per_image": 0.20, "input_chars": 30.00, "per_minute": 0.02}
+                 "per_image": 0.20, "input_chars": 30.00}
 
 
 def _price(model: str, key: str) -> float:
@@ -76,27 +73,18 @@ def anthropic_usage(model: str, usage) -> Usage:
     return Usage("anthropic", model, inp + cache_w + cache_r, out, round(usd, 6))
 
 
-def openai_image_usage(model: str, usage) -> Usage:
-    def g(name: str) -> int:
-        v = getattr(usage, name, None) if usage is not None else None
-        return int(v) if isinstance(v, (int, float)) else 0
-
-    inp, out = g("input_tokens"), g("output_tokens")
-    if inp == 0 and out == 0:
-        return Usage("openai", model, 0, 1, _price(model, "per_image"))
-    usd = (inp * _price(model, "input") + out * _price(model, "output")) / 1e6
-    return Usage("openai", model, inp, out, round(usd, 6))
+def openrouter_image_usage(model: str, reply: Any) -> Usage:
+    """OpenRouter puts the real cost of a call in its reply."""
+    usage = reply.get("usage") if isinstance(reply, dict) else None
+    cost = usage.get("cost") if isinstance(usage, dict) else None
+    known = isinstance(cost, (int, float)) and cost > 0
+    return Usage("openrouter", model, 0, 1,
+                 round(float(cost), 6) if known else _price(model, "per_image"))
 
 
-def openai_tts_usage(model: str, text: str) -> Usage:
-    n = len(text)
-    return Usage("openai", model, n, 0, round(n * _price(model, "input_chars") / 1e6, 6))
-
-
-def openai_stt_usage(model: str, seconds: float) -> Usage:
-    secs = max(0.0, float(seconds))
-    return Usage("openai", model, int(round(secs)), 0,
-                 round(secs / 60.0 * _price(model, "per_minute"), 6))
+def azure_tts_usage(voice: str, spoken: str) -> Usage:
+    n = len(spoken)
+    return Usage("azure", voice, n, 0, round(n * _price(voice, "input_chars") / 1e6, 6))
 
 
 class SpendCapReached(RuntimeError):

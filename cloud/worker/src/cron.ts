@@ -1,13 +1,18 @@
 /**
- * Every-5-minutes job: publish Zozo's messages whose review window is over,
- * text grandma once per published message, retry recording ingests, prune.
+ * Every-5-minutes job: publish the child's messages whose review window is over
+ * or that a parent approved (never during quiet hours),
+ * text the reply contact, if they have a number, once per published message, retry recording ingests, prune.
+ * An unreadable caller list stops publishing and texting until the box sends a good one.
  */
 
 import type { Deps } from "./deps";
 import { MAX_INGEST_ATTEMPTS, ingestRecording } from "./ivr";
+import { effectiveLine, replyContact } from "./phoneLine";
 import { computePublishAt, iso, isQuiet, parseIso } from "./time";
 
 export const MAX_SMS_ATTEMPTS = 5;
+const DAY_MS = 86400_000;
+const REJECTED_CALLS_KEPT_MS = 90 * DAY_MS;
 
 export interface CronReport {
   published: string[];
@@ -16,20 +21,22 @@ export interface CronReport {
   ingestsRetried: number;
 }
 
-export function grandmaSmsBody(fromNumber: string): string {
-  return `New message from Zozo! Call ${fromNumber} to listen.`;
+export function replyContactSmsBody(fromNumber: string, child: string): string {
+  return `New message from ${child}! Call ${fromNumber} to listen.`;
 }
 
 export async function publishDue(d: Deps, report: CronReport): Promise<void> {
-  const cfg = await d.repo.getConfig();
+  const cfg = await d.repo.getConfig({ strictLine: true });
+  // Nobody to text when it is published: nobody is texted later either.
+  const smsAttempts = replyContact(effectiveLine(cfg, d.settings.replyContactNumber))?.number ? 0 : MAX_SMS_ATTEMPTS;
   const now = d.now();
   const quietNow = isQuiet(now, cfg);
-  for (const m of await d.repo.pendingZozo()) {
+  for (const m of await d.repo.pendingChildMessages()) {
     try {
       const recordedAt = parseIso(m.recorded_at);
       if (!recordedAt || !m.media_key) continue;
       // Recomputed every run, so a config change applies to pending messages.
-      const publishAt = computePublishAt(recordedAt, cfg);
+      const publishAt = computePublishAt(recordedAt, m.approved ? { ...cfg, review_delay_s: 0 } : cfg);
       if (m.publish_at !== iso(publishAt)) await d.repo.setPublishAt(m.rec_id, iso(publishAt));
       if (quietNow || now.getTime() < publishAt.getTime()) continue;
       if (!(await d.archive.head(m.media_key))) {
@@ -37,9 +44,9 @@ export async function publishDue(d: Deps, report: CronReport): Promise<void> {
         report.waitingForMedia.push(m.rec_id);
         continue;
       }
-      if (await d.repo.markZozoPublished(m.rec_id, iso(now))) {
+      if (await d.repo.markChildPublished(m.rec_id, iso(now), smsAttempts)) {
         report.published.push(m.rec_id);
-        d.log.info(`cron: published Zozo message ${m.rec_id}`);
+        d.log.info(`cron: published child message ${m.rec_id}`);
       }
     } catch (e) {
       d.log.error(`cron: publishing ${m.rec_id} failed: ${String(e)}`);
@@ -47,18 +54,17 @@ export async function publishDue(d: Deps, report: CronReport): Promise<void> {
   }
 }
 
-export async function sendGrandmaTexts(d: Deps, report: CronReport): Promise<void> {
-  if (!d.settings.grandmaNumber) {
-    d.log.warn("cron: GRANDMA_NUMBER not set; not texting");
-    return;
-  }
-  for (const m of await d.repo.zozoNeedingSms(MAX_SMS_ATTEMPTS)) {
+export async function sendReplyContactTexts(d: Deps, report: CronReport): Promise<void> {
+  const cfg = await d.repo.getConfig({ strictLine: true });
+  const contact = replyContact(effectiveLine(cfg, d.settings.replyContactNumber));
+  if (!contact?.number) return;
+  for (const m of await d.repo.childMessagesNeedingSms(MAX_SMS_ATTEMPTS)) {
     try {
-      await d.twilio.sendSms(d.settings.grandmaNumber, grandmaSmsBody(d.settings.fromNumber));
+      await d.twilio.sendSms(contact.number, replyContactSmsBody(d.settings.fromNumber, cfg.child_name));
       await d.repo.markSmsSent(m.rec_id, iso(d.now()));
       report.texted.push(m.rec_id);
     } catch (e) {
-      d.log.error(`cron: texting grandma about ${m.rec_id} failed: ${String(e)}`);
+      d.log.error(`cron: texting the reply contact about ${m.rec_id} failed: ${String(e)}`);
       await d.repo.bumpSmsAttempt(m.rec_id, iso(d.now()));
     }
   }
@@ -68,7 +74,7 @@ export async function runCron(d: Deps): Promise<CronReport> {
   const report: CronReport = { published: [], texted: [], waitingForMedia: [], ingestsRetried: 0 };
   const steps: [string, () => Promise<void>][] = [
     ["publish", () => publishDue(d, report)],
-    ["sms", () => sendGrandmaTexts(d, report)],
+    ["sms", () => sendReplyContactTexts(d, report)],
     [
       "ingest",
       async () => {
@@ -78,7 +84,8 @@ export async function runCron(d: Deps): Promise<CronReport> {
         }
       },
     ],
-    ["prune", () => d.repo.pruneCalls(iso(new Date(d.now().getTime() - 86400_000)))],
+    ["prune", () => d.repo.pruneCalls(iso(new Date(d.now().getTime() - DAY_MS)))],
+    ["prune rejected", () => d.repo.pruneRejected(iso(new Date(d.now().getTime() - REJECTED_CALLS_KEPT_MS)))],
   ];
   for (const [name, step] of steps) {
     try {

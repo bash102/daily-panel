@@ -14,13 +14,15 @@
 pins = { red = 17, green = 21, blue = 22, yellow = 20 }
 # debounce_s = 0.020
 # lockout_s = 1.0
+# hold_s = 1.0                       # red held this long stops the messages (0.3 to 5.0)
+# long_hold_s = 3.0                  # red held this long records a message (1.0 to 10.0, never before hold_s)
 # chord = ["red", "yellow"]          # hidden parent gesture (SPEC 3)
 # chord_hold_s = 5.0
 
 [roles]
-# Which colour does what: print | grandma | soundboard | story (each once).
+# Which colour does what: print | messages | soundboard | story (each once).
 green = "print"
-red = "grandma"
+red = "messages"
 yellow = "soundboard"
 blue = "story"
 
@@ -38,6 +40,7 @@ invert = true
 # pwm_hz = 1000
 # max_brightness = 1.0
 # dim_level = 0.06
+# new_pulse_s = 4.0   # seconds per pulse of a button with something new
 # trim = { red = 1.0, green = 1.0, blue = 1.0, yellow = 1.0 }   # per-colour balance
 
 [audio]

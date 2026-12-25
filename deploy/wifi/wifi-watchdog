@@ -1,0 +1,21 @@
+#!/bin/bash
+# Wi-Fi watchdog (runs every minute from wifi-watchdog.timer).
+# NetworkManager stops retrying a Wi-Fi profile after a few failed associations (it wrongly marks the
+# password as missing), which can leave the box offline for hours. For each Wi-Fi radio (the
+# USB adapter, preferred, and the onboard chip, backup) that is not connected, ask NetworkManager to bring
+# it up on the best saved network for it; `device connect` also clears the blocked-autoconnect state.
+for dev in $(nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1}'); do
+  state=$(nmcli -g GENERAL.STATE device show "$dev" 2>/dev/null)
+  case "$state" in
+    100*) continue ;;                       # connected
+    40*|50*|60*|70*|80*|90*) continue ;;    # connecting right now: let it finish
+    10*|20*) continue ;;                    # unmanaged / unavailable (e.g. radio off)
+  esac
+  echo "$dev not connected (state: ${state:-unknown}); reconnecting"
+  nmcli device set "$dev" autoconnect yes
+  if nmcli --wait 45 device connect "$dev"; then
+    echo "$dev reconnected: $(nmcli -g GENERAL.CONNECTION device show "$dev")"
+  else
+    echo "$dev reconnect failed; will retry next minute"
+  fi
+done

@@ -3,8 +3,11 @@
 const enc = new TextEncoder();
 
 export function bytesToBase64(bytes: Uint8Array): string {
+  // In chunks: byte by byte, a long mood clip could run past the free plan's 10 ms of CPU.
   let s = "";
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]!);
+  for (let i = 0; i < bytes.length; i += 0x2000) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x2000) as unknown as number[]);
+  }
   return btoa(s);
 }
 
@@ -37,6 +40,11 @@ export async function hmacSha1Base64(key: string, msg: string): Promise<string> 
 
 export async function hmacSha256(key: string, msg: string | Uint8Array): Promise<Uint8Array> {
   return hmac("SHA-256", key, msg);
+}
+
+export async function sha256Hex(s: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)));
+  return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /**

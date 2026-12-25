@@ -1,4 +1,4 @@
-# Zozo's button box cloud worker. Placeholders only: no secrets in this file.
+# Button box cloud worker. Placeholders only: no secrets in this file.
 # Secrets are set with `wrangler secret put <NAME>` (see README.md).
 name = "zozobox"
 main = "src/index.ts"
@@ -9,7 +9,13 @@ compatibility_date = "2025-11-01"
 # (used to validate X-Twilio-Signature and to build <Play> media URLs).
 PUBLIC_BASE_URL = "https://zozobox.bz-xb732zz.workers.dev"
 # TWILIO_VOICE = "Polly.Joanna"
+# Off by default. Exactly "true" asks listed callers for CALLER_PIN too.
+# REQUIRE_PIN = "true"
+# Only with REQUIRE_PIN on.
 # GLOBAL_PIN_FAILURE_LIMIT = "10"
+
+[assets]
+directory = "./public"
 
 [[r2_buckets]]
 binding = "ARCHIVE"
@@ -20,6 +26,9 @@ binding = "DB"
 database_name = "zozobox"
 database_id = "ca2e9958-aec2-49c4-b514-5689551e30bb"
 migrations_dir = "migrations"
+
+[ai]
+binding = "AI"
 
 [triggers]
 crons = ["*/5 * * * *"]

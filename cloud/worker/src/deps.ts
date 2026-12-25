@@ -3,17 +3,19 @@
 import { PinGuard, type PinOptions } from "./pin";
 import { Repo } from "./repo";
 import { TwilioRest, type TwilioApi } from "./twilioApi";
-import type { Clock, FetchFn, Logger, ObjectStore, SqlDb } from "./types";
+import type { Clock, FetchFn, Logger, ObjectStore, SqlDb, Transcribe } from "./types";
 
 export interface Settings {
   publicBaseUrl: string;
   voice: string;
-  grandmaPin: string;
+  callerPin: string;
+  /** Ask listed callers for the PIN too. */
+  requirePin: boolean;
   boxToken: string;
   mediaSigningKey: string;
   twilioAuthToken: string;
   fromNumber: string;
-  grandmaNumber: string;
+  replyContactNumber: string;
   /** Every parent's number (E.164); PARENT_NUMBER may list several, comma-separated. */
   parentNumbers: string[];
   pin: Partial<PinOptions>;
@@ -24,6 +26,7 @@ export interface Deps {
   archive: ObjectStore;
   twilio: TwilioApi;
   pin: PinGuard;
+  transcribe: Transcribe;
   now: Clock;
   log: Logger;
   settings: Settings;
@@ -39,6 +42,7 @@ export const DEFAULT_VOICE = "Polly.Joanna";
 export interface DepsInput {
   db: SqlDb;
   archive: ObjectStore;
+  transcribe: Transcribe;
   settings: Settings;
   twilioAccountSid: string;
   now?: Clock;
@@ -50,7 +54,7 @@ export interface DepsInput {
 export function makeDeps(i: DepsInput): Deps {
   const now = i.now ?? (() => new Date());
   const log = i.log ?? console;
-  const repo = new Repo(i.db);
+  const repo = new Repo(i.db, log);
   const twilio =
     i.twilio ?? new TwilioRest(i.twilioAccountSid, i.settings.twilioAuthToken, i.settings.fromNumber, i.fetchFn);
   const notifyParent = async (body: string) => {
@@ -64,8 +68,8 @@ export function makeDeps(i: DepsInput): Deps {
       if (r.status === "rejected") log.error(`pin: could not text parent #${k + 1}: ${String(r.reason)}`);
     });
   };
-  const pin = new PinGuard(repo, i.settings.grandmaPin, notifyParent, now, i.settings.pin, log, [
-    i.settings.grandmaNumber,
+  const pin = new PinGuard(repo, i.settings.callerPin, notifyParent, now, i.settings.pin, log, [
+    i.settings.replyContactNumber,
   ]);
-  return { repo, archive: i.archive, twilio, pin, now, log, settings: i.settings };
+  return { repo, archive: i.archive, twilio, pin, transcribe: i.transcribe, now, log, settings: i.settings };
 }

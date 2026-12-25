@@ -150,9 +150,11 @@ class Outbox:
         return [self.get(i) for i in ids]
 
     def mark_done(self, item_id: int) -> OutboxItem:
+        """The record is not kept: it can hold the caller list."""
         with self._db.tx() as c:
             cur = c.execute(
-                "UPDATE outbox SET status=?, done_at=?, claimed_at=NULL, last_error=NULL WHERE id=?",
+                "UPDATE outbox SET status=?, done_at=?, claimed_at=NULL, last_error=NULL, "
+                "record=NULL WHERE id=?",
                 (DONE, ts_str(self._clock()), item_id),
             )
             if cur.rowcount == 0:
@@ -172,8 +174,8 @@ class Outbox:
             nxt = now + timedelta(seconds=self.backoff_s(attempts))
             c.execute(
                 "UPDATE outbox SET status=?, attempts=?, next_attempt_at=?, claimed_at=NULL, "
-                "last_error=? WHERE id=?",
-                (PENDING, attempts, ts_str(nxt), str(error)[:500], item_id),
+                "last_error=? WHERE id=? AND status<>?",  # a sent one has no record left
+                (PENDING, attempts, ts_str(nxt), str(error)[:500], item_id, DONE),
             )
         return self.get(item_id)
 
@@ -223,11 +225,3 @@ class Outbox:
             oldest_pending_at=parse_ts(oldest),
             last_error=err[0] if err else None,
         )
-
-    def prune_done(self, older_than: timedelta = timedelta(days=30)) -> int:
-        """Drop bookkeeping rows for uploads confirmed long ago (the files stay)."""
-        cutoff = ts_str(self._clock() - older_than)
-        with self._db.tx() as c:
-            return c.execute(
-                "DELETE FROM outbox WHERE status=? AND done_at<?", (DONE, cutoff)
-            ).rowcount

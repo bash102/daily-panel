@@ -21,6 +21,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
+from ..store.settings import DEFAULT_CHILD_NAME, child_names
 from .spend import Usage, anthropic_usage
 
 log = logging.getLogger(__name__)
@@ -105,7 +106,7 @@ class AnthropicClaude:
     def _get_client(self):
         with self._lock:
             if self._client is None:
-                import anthropic  # lazy: only the nightly job needs it
+                import anthropic  # lazy: only paid calls need it
 
                 # Reads ANTHROPIC_API_KEY from the environment.
                 self._client = anthropic.Anthropic(
@@ -218,19 +219,24 @@ def default_fake_response(call: ClaudeCall) -> dict[str, Any]:
     if "review" in p:
         return {"verdict": "pass", "reasons": []}
     if p.startswith("story"):
+        m = re.search(r"^- (.+) \(aged ", call.text(), re.M)
+        child = m.group(1) if m else DEFAULT_CHILD_NAME
+        if child == child_names(DEFAULT_CHILD_NAME)["Child"]:
+            child = DEFAULT_CHILD_NAME
+        Child = child_names(child)["Child"]
         return {
-            "title": "Zozo and the Sharing Picnic",
+            "title": f"{Child} and the Sharing Picnic",
             "theme": "sharing at a picnic",
             "value": "sharing",
             "chunks": [
-                "One sunny morning, Zozo packed a little basket. In went two red apples, "
+                f"One sunny morning, {child} packed a little basket. In went two red apples, "
                 "a soft blanket, and a teddy bear named Bobo. Off to the park!",
-                "At the park, Zozo met a friend named Mia. Mia had no snack. Zozo looked "
-                "at the two red apples. Hmm. Then Zozo smiled and said, here you go!",
+                f"At the park, {child} met a friend named Mia. Mia had no snack. {Child} looked "
+                f"at the two red apples. Hmm. Then {child} smiled and said, here you go!",
                 "Mia gave a big happy smile. Crunch, crunch, crunch! The two friends ate "
                 "their apples on the soft blanket and watched the ducks say quack quack.",
-                "When it was time to go home, Mia gave Zozo a big hug. Sharing feels warm "
-                "and cozy, said Zozo. The end. Sweet dreams, little friend.",
+                f"When it was time to go home, Mia gave {child} a big hug. Sharing feels warm "
+                f"and cozy, said {child}. The end. Sweet dreams, little friend.",
             ],
         }
     if p.startswith("letter"):

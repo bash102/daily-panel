@@ -23,11 +23,13 @@ def test_slap_storm_never_crashes(make_box):
     box = make_box(takes=[FakeTake(duration_s=1.0)] * 50,
                    results=[MoodResult(random.Random(i).choice(["happy", "unknown", "sad"])) for i in range(50)])
     box.add_all_content()
-    box.add_grandma()
+    box.add_caller_message()
     rng = random.Random(42)
     roles = list(Role)
     for i in range(400):
-        box.press(rng.choice(roles))
+        role = rng.choice(roles)
+        box.press(role)
+        rng.choice([box.release, box.hold, lambda role: None])(role)
         for _ in range(rng.randint(0, 3)):
             if rng.random() < 0.5:
                 for p in list(box.audio.plays):
@@ -87,25 +89,23 @@ def test_failed_playback_is_logged_and_sequence_continues(box):
 
 
 def test_missing_phrases_are_skipped(make_box):
-    box = make_box(missing_phrases=["say_hi_grandma", "here_is_your_card", "praise_great_job",
-                                    "praise_well_done", "praise_you_did_it"])
+    box = make_box(missing_phrases=["here_is_your_card", "praise_great_job", "praise_well_done",
+                                    "praise_you_did_it"])
     box.add_letter()
     box.press(Role.PRINT)
     box.step_through()
     assert "here_is_your_card" not in box.sounds()
     assert box.printer.count == 1
-    box.press(Role.GRANDMA)
-    assert box.playing() == ["beep"]
 
 
 def test_missing_beep_and_click_are_harmless(make_box, tmp_path):
     from zozobox.engine import EngineSettings
 
     box = make_box(settings=EngineSettings(click=tmp_path / "nope.wav", beep=None))
-    box.press(Role.GRANDMA)
+    box.record_reply()
     box.step_through()
     assert box.clicks() == 0
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
 
 
 def test_builder_exception_is_contained(box):
@@ -140,11 +140,12 @@ def test_led_failure_is_contained(box):
 
 
 def test_unknown_event_and_unmapped_button(box):
+    box.add_caller_message()
     box.eng.handle("garbage")
     box.eng.handle(Press(Btn.RED, 0.0))  # mapped; fine
     box.eng.roles.pop(Btn.YELLOW)
     box.eng.handle(Press(Btn.YELLOW, 0.0))
-    assert box.eng.current.name == "grandma"
+    assert box.eng.current.name == "messages"
 
 
 def test_parent_chord_stops_everything_and_calls_back(box):
@@ -196,12 +197,12 @@ def test_run_loop_thread_consumes_queue(box):
 
 
 def test_render_error_is_a_print_failure(box, monkeypatch):
-    from zozobox.engine import builders
+    from zozobox import printer
 
     def broken(*a, **k):
         raise ValueError("bad letter")
 
-    monkeypatch.setattr(builders, "render_letter_card", broken)
+    monkeypatch.setattr(printer, "render_letter_card", broken)
     box.add_letter()
     box.press(Role.PRINT)
     box.step_through()
@@ -238,10 +239,10 @@ def test_dir_phrasebook_and_store_phrasebook(box, tmp_path):
     dp = DirPhraseBook(d)
     assert dp.path_for("sleepy") == d / "sleepy.ogg"
     assert dp.path_for("nope") is None
-    rel = box.media("phrases/say_hi.wav")
-    box.add(Kind.PHRASE, {"audio": rel}, {"key": "say_hi_grandma"})
+    rel = box.media("phrases/ask_mood.wav")
+    box.add(Kind.PHRASE, {"audio": rel}, {"key": "ask_mood"})
     sp = StorePhraseBook(box.store, fallback=dp)
-    assert sp.path_for("say_hi_grandma") == box.store.media_path(rel)
+    assert sp.path_for("ask_mood") == box.store.media_path(rel)
     assert sp.path_for("sleepy") == d / "sleepy.ogg"
     assert StorePhraseBook(box.store).path_for("sleepy") is None
 
@@ -257,13 +258,13 @@ def test_dir_soundboard(tmp_path):
     assert DirSoundboard(tmp_path / "missing").clips() == []
 
 
-def test_grandma_message_led_cleared_by_hearing(box):
-    box.add_grandma()
+def test_message_led_cleared_by_hearing(box):
+    box.add_caller_message()
     box.refresh()
-    assert box.led(Role.GRANDMA) is LedState.BRIGHT
-    box.press(Role.GRANDMA)
+    assert box.led(Role.MESSAGES) is LedState.PULSE_NEW
+    box.press(Role.MESSAGES)
     box.step_through()
-    assert box.led(Role.GRANDMA) is LedState.DIM
+    assert box.led(Role.MESSAGES) is LedState.DIM
 
 
 def test_late_recorder_stop_is_delivered_later(make_box):
@@ -281,15 +282,15 @@ def test_late_recorder_stop_is_delivered_later(make_box):
         return real(path, max_s, threading.Event())
 
     box.audio_in.record = slow
-    box.press(Role.GRANDMA)
+    box.record_reply()
     box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
     box.press(Role.STORY)  # switch: join times out
-    assert box.store.recordings.live(Slot.ZOZO) is None
+    assert box.store.recordings.live(Slot.CHILD_USER) is None
     release.set()
     deadline = time.monotonic() + 3
-    while box.store.recordings.live(Slot.ZOZO) is None and time.monotonic() < deadline:
+    while box.store.recordings.live(Slot.CHILD_USER) is None and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert box.store.recordings.live(Slot.ZOZO) is not None
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
 
 
 def test_with_real_button_arbiter_slaps(box):
@@ -316,3 +317,16 @@ def test_with_real_button_arbiter_slaps(box):
         box.tick()
     assert 1 <= box.clicks() <= len(presses)  # a Print re-press is silent
     assert len(box.playing()) <= 1
+
+
+def test_common_lines_vary_their_wording(box):
+    import random
+
+    from zozobox.engine.sources import phrase_variants
+
+    eng = box.eng
+    eng.rng = random.Random(1)
+    picks = [eng.phrase_path("all_printed_today").stem for _ in range(12)]
+    assert set(picks) == set(phrase_variants("all_printed_today"))
+    assert all(a != b for a, b in zip(picks, picks[1:]))  # never the same twice in a row
+    assert eng.phrase_path("praise_great_job").stem == "praise_great_job"  # no variants

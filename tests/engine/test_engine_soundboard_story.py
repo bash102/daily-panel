@@ -1,5 +1,7 @@
 """Soundboard (SPEC 2.3) and Story (SPEC 2.4)."""
 
+import pytest
+
 from zozobox.config import Role
 from zozobox.leds import LedState
 from zozobox.store import Kind
@@ -37,6 +39,41 @@ def test_soundboard_with_one_clip_repeats_it(make_box):
     assert box.playing() == ["clip0"]
 
 
+def test_an_animal_sound_is_followed_by_its_name(make_box):
+    box = make_box(clip_names=["cow"])
+    box.press(Role.SOUNDBOARD)
+    assert box.playing() == ["cow"]
+    box.finish_audio()
+    assert box.playing() == ["animal_cow"]
+    box.finish_audio()
+    assert not box.eng.busy
+
+
+def test_other_sounds_and_unapproved_names_play_alone(make_box):
+    box = make_box(clip_names=["robot", "duck-1a2b3c4d", "cow"], missing_phrases=["animal_cow"])
+    for _ in range(3):
+        box.press(Role.SOUNDBOARD)
+        box.finish_audio()
+        assert not box.eng.busy
+
+
+@pytest.mark.parametrize("during_the_name", [False, True])
+def test_the_next_press_drops_the_name(make_box, during_the_name):
+    box = make_box(clip_names=["cow", "duck"])
+    box.press(Role.SOUNDBOARD)
+    first = box.playing()[0]
+    if during_the_name:
+        box.finish_audio()
+        assert box.playing() == [f"animal_{first}"]
+    other = {"cow": "duck", "duck": "cow"}[first]
+    box.press(Role.SOUNDBOARD)
+    assert box.playing() == [other]
+    box.finish_audio()
+    assert box.playing() == [f"animal_{other}"]
+    box.finish_audio()
+    assert not box.eng.busy
+
+
 def test_soundboard_without_clips_does_nothing(make_box):
     box = make_box(n_clips=0)
     box.press(Role.SOUNDBOARD)
@@ -47,7 +84,7 @@ def test_soundboard_without_clips_does_nothing(make_box):
 def test_story_plays_chunks_and_marks_heard(box):
     story = box.add_story(3)
     box.refresh()
-    assert box.led(Role.STORY) is LedState.BRIGHT
+    assert box.led(Role.STORY) is LedState.PULSE_NEW
     box.press(Role.STORY)
     assert box.playing() == ["chunk_0"]
     assert box.led(Role.STORY) is LedState.PULSE_SLOW
@@ -82,7 +119,7 @@ def test_story_abandoned_is_not_heard(box):
     box.press(Role.SOUNDBOARD)
     box.step_through()
     assert not box.store.daily.story_heard
-    assert box.led(Role.STORY) is LedState.BRIGHT
+    assert box.led(Role.STORY) is LedState.PULSE_NEW
 
 
 def test_no_story_says_so(box):

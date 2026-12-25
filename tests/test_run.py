@@ -26,8 +26,9 @@ from zozobox.run import Settings, Spec, Supervisor, last_scheduled, nightly_due
 
 NY = ZoneInfo("America/New_York")
 REPO = Path(__file__).resolve().parents[1]
-KEYS = {"ANTHROPIC_API_KEY": "sk-ant-x", "OPENAI_API_KEY": "sk-x",
-        "ZOZOBOX_CLOUD_URL": "https://zozo.example.net", "ZOZOBOX_BOX_TOKEN": "t0ken"}
+KEYS = {"ANTHROPIC_API_KEY": "sk-ant-x", "OPENROUTER_API_KEY": "sk-or-x",
+        "AZURE_SPEECH_KEY": "az-x", "AZURE_SPEECH_REGION": "eastus",
+        "ZOZOBOX_CLOUD_URL": "https://box.example.net", "ZOZOBOX_BOX_TOKEN": "t0ken"}
 PY = sys.executable
 
 
@@ -129,8 +130,9 @@ class Harness:
         p.out, p.rc = out, rc
         self.sup.step()
 
-    def status(self, missing=(), pending=()) -> str:
-        return json.dumps({"phrases_missing": list(missing), "phrases_pending": list(pending)})
+    def status(self, missing=(), pending=(), stories=()) -> str:
+        return json.dumps({"phrases_missing": list(missing), "phrases_pending": list(pending),
+                           "evergreen_stories_missing": list(stories)})
 
 
 # ------------------------------------------------- restart and backoff ----
@@ -233,22 +235,34 @@ def test_missing_secrets_skip_jobs_and_sync_but_not_engine_or_dashboard(tmp_path
     for job in ("nightly", "bootstrap", "content-status", "mood"):
         assert job in h.sup.skipped
     assert "child sync skipped" in caplog.text
-    assert "ANTHROPIC_API_KEY is still a placeholder; OPENAI_API_KEY is not set" in caplog.text
+    assert "ANTHROPIC_API_KEY is still a placeholder; ZOZOBOX_CLOUD_URL is still a placeholder" in caplog.text
     h.advance(48 * 3600)  # nothing is ever scheduled
     h.sup.step()
     assert sorted(p.name for p in h.spawned) == ["dashboard", "engine"] and not h.sup.jobs
 
 
+@pytest.mark.parametrize("missing, skipped", [
+    ("AZURE_SPEECH_KEY", {"nightly", "bootstrap", "content-status"}),
+    ("OPENROUTER_API_KEY", {"nightly", "bootstrap", "content-status"}),
+])
+def test_a_missing_key_skips_only_the_jobs_that_use_it(tmp_path, missing, skipped):
+    h = Harness(tmp_path, env={k: v for k, v in KEYS.items() if k != missing})
+    h.sup.start()
+    assert set(h.sup.skipped) == skipped
+    assert all(f"{missing} is not set" in h.sup.skipped[job] for job in skipped)
+
+
 def test_cloud_secrets_alone_still_run_sync(tmp_path):
-    env = {"ZOZOBOX_CLOUD_URL": "https://zozo.example.net", "ZOZOBOX_BOX_TOKEN": "abc"}
+    env = {"ZOZOBOX_CLOUD_URL": "https://box.example.net", "ZOZOBOX_BOX_TOKEN": "abc"}
     h = Harness(tmp_path, env=env)
     h.sup.start()
     assert "sync" in h.sup.services and "mood" in h.sup.skipped
 
 
 def test_plain_http_cloud_url_is_refused(tmp_path):
-    h = Harness(tmp_path, env={**KEYS, "ZOZOBOX_CLOUD_URL": "http://zozo.example.net"})
+    h = Harness(tmp_path, env={**KEYS, "ZOZOBOX_CLOUD_URL": "http://box.example.net"})
     assert "sync" in h.sup.skipped and "https" in h.sup.skipped["sync"]
+    assert "https" in h.sup.skipped["mood"]
 
 
 # ------------------------------------------------------ nightly schedule ----
@@ -363,7 +377,7 @@ def test_bootstrap_runs_once_when_phrases_are_missing(tmp_path, caplog):
     assert h.job("content-status").capture
     h.finish_job("content-status", out=h.status(missing=["sleepy", "hello"]))
     assert h.job("bootstrap").argv[-2:] == ["zozobox.content", "bootstrap"]
-    assert "2 fixed phrase(s) missing (hello, sleepy)" in caplog.text
+    assert "2 fixed clip(s) missing (hello, sleepy)" in caplog.text
     # While it runs: no second check, no second bootstrap, no nightly.
     h.wall = local(2026, 11, 26, 2, 35)
     h.advance(3600)
@@ -383,6 +397,24 @@ def test_bootstrap_runs_once_when_phrases_are_missing(tmp_path, caplog):
     h.sup.step()
     h.finish_job("content-status", out=h.status(missing=["sleepy"]))
     assert len(h.started("bootstrap")) == 2
+
+
+def test_bootstrap_runs_when_evergreen_stories_are_missing(tmp_path, caplog):
+    """After a change of the child's name the stories have no audio yet."""
+    caplog.set_level(logging.INFO, "zozobox.run")
+    h = Harness(tmp_path)
+    h.sup.start()
+    h.advance(60)
+    h.sup.step()
+    h.finish_job("content-status", out=h.status(stories=["duck-pond"]))
+    assert len(h.started("bootstrap")) == 1
+    assert "1 fixed clip(s) missing (story:duck-pond)" in caplog.text
+    # Still missing at the next check, 6 h after the bootstrap finished: no second one.
+    h.finish_job("bootstrap")
+    h.advance(6 * 3600)
+    h.sup.step()
+    h.finish_job("content-status", out=h.status(stories=["duck-pond"]))
+    assert "bootstrap" not in h.sup.jobs and len(h.started("bootstrap")) == 1
 
 
 def test_no_bootstrap_when_phrases_only_await_approval(tmp_path):

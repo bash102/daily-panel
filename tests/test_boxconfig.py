@@ -63,7 +63,7 @@ printer_retry_s = 10
     assert cfg.data_dir == Path("/srv/zz")
     assert cfg.box.buttons.pins[Btn.RED] == 5 and cfg.box.buttons.pins[Btn.GREEN] == 21
     assert cfg.box.buttons.chord == (Btn.GREEN, Btn.BLUE)
-    assert cfg.box.roles[Btn.RED] is Role.STORY and cfg.box.roles[Btn.BLUE] is Role.GRANDMA
+    assert cfg.box.roles[Btn.RED] is Role.STORY and cfg.box.roles[Btn.BLUE] is Role.MESSAGES
     assert cfg.box.leds.invert is False and cfg.box.leds.i2c_address == 0x41
     assert cfg.box.leds.trim[Btn.BLUE] == 0.8 and cfg.box.leds.trim[Btn.RED] == 1.0
     assert cfg.audio.handset.card == "POP" and cfg.audio.handset.mixer_control is None
@@ -84,6 +84,9 @@ def test_env_data_dir_wins():
 @pytest.mark.parametrize("data,msg", [
     ({"leds": {"invrt": True}}, "unknown key 'invrt'"),
     ({"bogus": 1}, "unknown top-level"),
+    ({"leds": {"new_pulse_s": 0}}, "new_pulse_s must be above 0"),
+    ({"leds": {"slow_pulse_s": -1}}, "slow_pulse_s must be above 0"),
+    ({"leds": {"fast_pulse_s": 0}}, "fast_pulse_s must be above 0"),
     ({"buttons": {"pins": {"red": "x"}}}, "integer"),
     ({"buttons": {"pins": {"purple": 4}}}, "not one of"),
     ({"buttons": {"pins": {"red": 21}}}, "share a GPIO"),  # green defaults to 21
@@ -95,10 +98,22 @@ def test_env_data_dir_wins():
     ({"audio": {"speaker": {"max_fraction": 1.5}}}, "max_fraction"),
     ({"app": {"shutdown_command": []}}, "must not be empty"),
     ({"buttons": {"chord": ["red", "red"]}}, "two different"),
+    ({"buttons": {"hold_s": 0.2}}, "hold_s"),
+    ({"buttons": {"hold_s": 5.1}}, "hold_s"),
+    ({"buttons": {"hold_s": float("nan")}}, "hold_s"),
+    ({"buttons": {"long_hold_s": 0.9}}, "long_hold_s"),
+    ({"buttons": {"long_hold_s": 10.1}}, "long_hold_s"),
+    ({"buttons": {"long_hold_s": float("nan")}}, "long_hold_s"),
 ])
 def test_bad_config_is_an_error(data, msg):
     with pytest.raises(ConfigError, match=msg):
         config_from_dict(data, env={})
+
+
+def test_hold_time():
+    assert config_from_dict({}, env={}).box.buttons.hold_s == 1.0
+    for s in (0.3, 5):
+        assert config_from_dict({"buttons": {"hold_s": s}}, env={}).box.buttons.hold_s == s
 
 
 def test_bad_toml_names_the_file(tmp_path):
@@ -106,3 +121,14 @@ def test_bad_toml_names_the_file(tmp_path):
     p.write_text("[leds\n")
     with pytest.raises(ConfigError, match="box.toml"):
         load_app_config(p, env={})
+
+
+@pytest.mark.parametrize("name", ["messages", "grandma"])  # the live box.toml says "grandma"
+def test_messages_role_accepts_the_old_name(name):
+    cfg = config_from_dict({"roles": {"red": name}}, env={})
+    assert cfg.box.roles[Btn.RED] is Role.MESSAGES
+
+
+def test_old_and_new_messages_role_on_two_buttons_is_a_duplicate():
+    with pytest.raises(ConfigError, match="exactly one role"):
+        config_from_dict({"roles": {"red": "messages", "green": "grandma"}}, env={})

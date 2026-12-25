@@ -36,6 +36,7 @@ class EventType:
     MOOD_PENDING = "mood_pending"  # audio queued for offline recognition
     QUIET_PRESS = "quiet_press"
     ERROR = "error"
+    PHONE_REJECTED = "phone_rejected"  # a call from someone not on the caller list
 
 
 @dataclass(frozen=True)

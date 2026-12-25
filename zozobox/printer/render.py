@@ -17,6 +17,8 @@ from typing import Iterable, Sequence
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
+from ..config import LETTER_CARD_WORDS
+
 from .drawings import MOODS, draw_face, draw_weather, normalize_icon
 
 log = logging.getLogger(__name__)
@@ -156,7 +158,8 @@ def trim(img: Image.Image, pad: int = 8) -> Image.Image:
 
 def flatten(img: Image.Image) -> Image.Image:
     """Any input mode -> 'L' on a white background (transparency becomes white)."""
-    if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
+    if img.mode in ("RGBA", "LA", "PA") or (
+            img.mode in ("1", "L", "P", "RGB") and "transparency" in img.info):
         rgba = img.convert("RGBA")
         bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
         img = Image.alpha_composite(bg, rgba)
@@ -200,18 +203,23 @@ def line_art(
 # ------------------------------------------------------------------ cards ---
 
 
-def _fmt_temp(c: float) -> str:
+def _fmt_temp(c: float, units: str = "metric") -> str:
     try:
         c = float(c)
     except (TypeError, ValueError):
         return "--"
     if not math.isfinite(c):
         return "--"
-    return f"{int(round(c))}°C"
+    if units == "imperial":
+        c = c * 9 / 5 + 32
+    return f"{round(c)}°{'F' if units == 'imperial' else 'C'}"
 
 
-def render_letter_card(letter: str, words: Sequence[str], drawing: Image.Image | None) -> Image.Image:
-    """Hollow "Bb" glyphs to color, up to three vocabulary words, optional drawing."""
+def render_letter_card(letter: str, words: Sequence[str],
+                       drawings: Sequence[Image.Image | None] = ()) -> Image.Image:
+    """Hollow "Bb" glyphs to color, then up to LETTER_CARD_WORDS words, each under
+    its own full-width drawing. `drawings[i]` belongs to the i-th non-blank word;
+    a word without one is printed on its own."""
     if not isinstance(letter, str) or len(letter.strip()) != 1 or not letter.strip().isalpha():
         raise ValueError(f"letter must be a single alphabetic character, got {letter!r}")
     ch = letter.strip()
@@ -219,17 +227,20 @@ def render_letter_card(letter: str, words: Sequence[str], drawing: Image.Image |
     outline = 9
     size = fit_size(glyph, 430, INNER - 2 * outline, outline)
     blocks: list[Image.Image | None] = [text_block(glyph, size, outline=outline)]
-    shown = [w.strip() for w in words if w and w.strip()][:3]
+    shown = [w.strip() for w in words if w and w.strip()][:LETTER_CARD_WORDS]
     if shown:
-        wsize = min(fit_size(w.capitalize(), 84) for w in shown)
-        blocks.append(text_block("\n".join(w.capitalize() for w in shown), wsize))
-    if drawing is not None:
-        blocks.append(line_art(drawing, max_h=900))
+        wsize = min(fit_size(w.capitalize(), 120) for w in shown)
+        for i, w in enumerate(shown):
+            art = drawings[i] if i < len(drawings) else None
+            if art is not None:
+                blocks.append(line_art(art, max_h=INNER))  # a square drawing fills the width
+            blocks.append(text_block(w.capitalize(), wsize))
     return stack(blocks)
 
 
-def render_weather_card(summary: str, icon: str, hi_c: float, lo_c: float) -> Image.Image:
-    """Big outlined weather icon, the spoken summary, and the high/low."""
+def render_weather_card(summary: str, icon: str, hi_c: float, lo_c: float,
+                        units: str = "metric") -> Image.Image:
+    """Big outlined weather icon, the spoken summary, and the high/low in `units`."""
     name = normalize_icon(icon)
     if name != (icon or "").strip().lower():
         log.debug("weather icon %r drawn as %r", icon, name)
@@ -237,9 +248,15 @@ def render_weather_card(summary: str, icon: str, hi_c: float, lo_c: float) -> Im
     blocks: list[Image.Image | None] = [pic]
     if summary and summary.strip():
         blocks.append(text_block(wrap(summary.strip(), 54), 54))
-    temps = f"High {_fmt_temp(hi_c)}   Low {_fmt_temp(lo_c)}"
+    temps = f"High {_fmt_temp(hi_c, units)}   Low {_fmt_temp(lo_c, units)}"
     blocks.append(text_block(temps, fit_size(temps, 64)))
     return stack(blocks)
+
+
+def render_phone_card(name: str, number: str) -> Image.Image:
+    """Who a message is for and the number to call, to hand to family and friends."""
+    return stack([text_block(t, fit_size(t, size)) for t, size in (
+        ("Leave a message for", 60), (name, 150), (number, 90))], gap=2 * GAP)
 
 
 def render_mood_card(mood: str | None) -> Image.Image:
@@ -292,5 +309,6 @@ __all__ = [
     "render_letter_card",
     "render_weather_card",
     "render_mood_card",
+    "render_phone_card",
     "render_coloring_page",
 ]

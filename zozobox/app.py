@@ -5,7 +5,7 @@
     python -m zozobox.app --check-config  # load + validate the config, print it
 
 Runs until SIGTERM/SIGINT, then shuts down in order: button input, engine
-(a grandma reply being recorded is saved, print jobs finish), LEDs off,
+(a caller reply being recorded is saved, print jobs finish), LEDs off,
 audio stopped, store closed.
 
 Hardware is optional at runtime: a part that fails to initialize is logged
@@ -21,9 +21,10 @@ then `app.shutdown_command` runs (default `sudo -n /usr/bin/systemctl
 poweroff`; deploy/sudoers/zozobox-poweroff, installed for the service
 user by deploy/host-setup.sh, allows exactly that).
 
-With --fake every backend is a fake; type r/g/b/y (or print/grandma/
-soundboard/story) + Enter to press a button, `chord` for the parent chord,
-`q` to quit. Prints land as PNGs in <data-dir>/fake-prints/.
+With --fake every backend is a fake; type r/g/b/y (or print/messages/
+soundboard/story) + Enter to press a button, `hold` to hold the messages
+button, `chord` for the parent chord, `q` to quit. Prints land as PNGs in
+<data-dir>/fake-prints/.
 """
 
 from __future__ import annotations
@@ -44,12 +45,13 @@ from typing import Any, Callable, Sequence
 from .assets import BEEP, CLICK, ensure_chimes
 from .audio import AudioIn, AudioOut, FakeAudioIn, FakeAudioOut, FakeTake, Output
 from .boxconfig import AppConfig, ConfigError, load_app_config
-from .buttons import ButtonInput, FakeButtonBackend, ParentChord
+from .buttons import ButtonInput, FakeButtonBackend, Hold, LongHold, ParentChord, Press, Release
 from .config import Btn
 from .engine import (DirPhraseBook, Engine, FakeMoodClassifier, MoodResult, StorePhraseBook,
                      StoreSoundboard)
 from .leds import FakeLedBackend, LedController, LedState
 from .printer import FakePrinter, LockedPrinter, SupervisedPrinter, brother_factory, lock_path
+from .stopping import stop_on_signals
 from .store import Store
 from .store.events import EventType
 
@@ -252,8 +254,8 @@ class App:
             classifier = FakeMoodClassifier()
         else:
             def make_classifier():
-                from .mood import OpenAIClaudeMoodClassifier
-                return OpenAIClaudeMoodClassifier.from_store(self.store)
+                from .mood import CloudMoodClassifier
+                return CloudMoodClassifier.from_store(self.store)
             classifier = self._hw("mood_classifier", make_classifier, OfflineClassifier)
 
         phrases = StorePhraseBook(self.store, fallback=DirPhraseBook(cfg.phrases_dir))
@@ -284,12 +286,11 @@ class App:
         """Periodic housekeeping from the main loop: buttons, LEDs and printer
         re-init."""
         for name, backend in self.retrying.items():
+            backend.check()
             if not backend.available and backend.ensure():
                 self.health[name] = "ok"
                 log.warning("%s: hardware is up now", name)
                 self._event("hw_recovered", {"component": name, "attempts": backend.attempts})
-                if name == "leds" and self.leds is not None:
-                    self.leds.invalidate()
         if self.printer_supervisor is not None and not self.printer_supervisor.available:
             if self.printer_supervisor.ensure():
                 self.health["printer"] = "ok"
@@ -308,15 +309,17 @@ class App:
         return 0
 
     # ------------------------------------------------------- parent chord ---
-    def on_parent_chord(self, ev: ParentChord) -> None:
-        """Called on the engine thread: do the slow part in a thread."""
+    def on_parent_chord(self, ev: ParentChord) -> threading.Thread:
+        """Called on the engine thread: do the slow part in a thread. Returns
+        that thread; the engine starts nothing on its own while it runs."""
         with self._chord_lock:
             if self._chord_running:
-                return
+                return self.chord_threads[-1]
             self._chord_running = True
         t = threading.Thread(target=self._parent_shutdown, name="parent-chord", daemon=True)
         self.chord_threads.append(t)
         t.start()
+        return t
 
     def _status_chime(self) -> None:
         beep = self.engine.settings.beep if self.engine else None
@@ -423,7 +426,7 @@ def key_reader(app: App, stop: threading.Event, stream=None) -> None:
     """--fake: map typed lines to presses on the FakeButtonBackend."""
     stream = stream or sys.stdin
     by_role = {r.value: btn for btn, r in app.cfg.box.roles.items()}
-    print("keys: r g b y | print grandma soundboard story | chord | q", flush=True)
+    print("keys: r g b y | print messages soundboard story | hold | record | chord | q", flush=True)
     for line in stream:
         word = line.strip().lower()
         if word in ("q", "quit", "exit"):
@@ -431,6 +434,10 @@ def key_reader(app: App, stop: threading.Event, stream=None) -> None:
             return
         if word == "chord":
             app.buttons.events.put(ParentChord(app.clock()))
+            continue
+        if word in ("hold", "record"):
+            for kind in (Press, Hold, *([LongHold] if word == "record" else []), Release):
+                app.buttons.events.put(kind(by_role["messages"], app.clock()))
             continue
         btn = KEYS.get(word) or by_role.get(word) or next((b for b in Btn if b.value == word), None)
         if btn is None:
@@ -448,7 +455,7 @@ def key_reader(app: App, stop: threading.Event, stream=None) -> None:
 # -------------------------------------------------------------------- CLI ---
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="python -m zozobox.app", description="Zozo box engine")
+    p = argparse.ArgumentParser(prog="python -m zozobox.app", description="Button box engine")
     p.add_argument("--config", help="box config TOML (default $ZOZOBOX_CONFIG or "
                                      "~/.config/zozobox/box.toml; missing = defaults)")
     p.add_argument("--data-dir", help="data dir (default $ZOZOBOX_DATA_DIR or the config's)")
@@ -491,11 +498,7 @@ def main(argv: Sequence[str] | None = None, *, stop: threading.Event | None = No
     stop = stop or threading.Event()
     previous: dict[int, Any] = {}
     if install_signals and threading.current_thread() is threading.main_thread():
-        def _sig(signum, frame):
-            log.info("signal %s: stopping", signal.Signals(signum).name)
-            stop.set()
-        for s in (signal.SIGTERM, signal.SIGINT):
-            previous[s] = signal.signal(s, _sig)
+        previous = stop_on_signals(stop)
 
     app = App(cfg, fake=args.fake, backends=backends)
     try:

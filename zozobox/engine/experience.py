@@ -76,21 +76,5 @@ class Experience:
             self.step.cancel(eng)
             self.step = None
 
-    def find_tag(self, tag: str) -> int | None:
-        for i in range(max(self.index, 0), len(self.steps)):
-            if self.steps[i].tag == tag:
-                return i
-        return None
-
-    def skip_to(self, eng: "Engine", tag: str) -> bool:
-        """Jump forward to the step tagged `tag` (cancelling the current one).
-        False if it is not ahead of us."""
-        i = self.find_tag(tag)
-        if i is None or i <= self.index:
-            return False
-        self.skip_current(eng)
-        self.index = i - 1
-        return True
-
     def __repr__(self) -> str:
         return f"<Experience {self.name} step {self.index}/{len(self.steps)}>"

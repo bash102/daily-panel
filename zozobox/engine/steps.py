@@ -29,8 +29,7 @@ class Step:
     name = "step"
     recording = False  # True while this step holds the mic (LED fast pulse)
 
-    def __init__(self, *, tag: str | None = None):
-        self.tag = tag
+    def __init__(self):
         self.exp: "Experience | None" = None
 
     def start(self, eng: "Engine") -> None:
@@ -44,15 +43,14 @@ class Step:
         pass
 
     def __repr__(self) -> str:
-        return f"<{type(self).__name__} {self.name}{' #' + self.tag if self.tag else ''}>"
+        return f"<{type(self).__name__} {self.name}>"
 
 
 class CallStep(Step):
     """Runs a function on the engine thread (decisions, bookkeeping)."""
 
-    def __init__(self, fn: Callable[["Engine", "Experience"], Any], *, name: str = "call",
-                 tag: str | None = None):
-        super().__init__(tag=tag)
+    def __init__(self, fn: Callable[["Engine", "Experience"], Any], *, name: str = "call"):
+        super().__init__()
         self.fn = fn
         self.name = name
 
@@ -63,29 +61,29 @@ class CallStep(Step):
 class PlayStep(Step):
     """Play one sound and wait for it. A missing sound is skipped with a log
     line. A playback that fails (device error) is logged and the sequence
-    carries on. `on_played` runs only if the sound played to its end."""
+    carries on. `on_started` gets the Playback, which may have failed."""
 
     def __init__(self, path: Path | str | None = None, *, phrase: str | None = None,
                  output: Output = Output.BOTH, label: str | None = None,
-                 on_played: Callable[["Engine"], None] | None = None, tag: str | None = None):
-        super().__init__(tag=tag)
+                 on_started: Callable[["Engine", Playback], None] | None = None):
+        super().__init__()
         self.path = Path(path) if path is not None else None
         self.phrase = phrase
         self.output = output
         self.label = label or (f"phrase:{phrase}" if phrase else (self.path.name if self.path else "sound"))
         self.name = self.label
-        self.on_played = on_played
+        self.on_started = on_started
         self.pb: Playback | None = None
         self.skipped = False
         self._t0 = 0.0
-        self._reported = False  # on_played/failure handled
+        self._reported = False  # failure logged
 
     @property
     def audible(self) -> bool:
-        """The sound actually came out (fully or until skipped): it started
-        and did not fail and was not suppressed."""
+        """The sound actually came out of at least one output (fully or until
+        skipped)."""
         pb = self.pb
-        return pb is not None and pb.done and not pb.failed and not pb.suppressed
+        return pb is not None and pb.done and pb.started and not pb.all_failed
 
     def start(self, eng):
         path = self.path
@@ -98,6 +96,8 @@ class PlayStep(Step):
         self._t0 = eng.clock()
         self.pb = eng.audio_out.play(Path(path), self.output)
         eng.log_play(self.label, path, self.output)
+        if self.on_started is not None:
+            self.on_started(eng, self.pb)
 
     def poll(self, eng):
         if self.pb is None:
@@ -119,23 +119,21 @@ class PlayStep(Step):
         if self.pb.failed:
             log.warning("playback of %s failed", self.label)
             eng.log_error("play_failed", what=self.label)
-        elif not self.pb.stopped and not self.pb.suppressed and self.on_played is not None:
-            self.on_played(eng)
 
     def cancel(self, eng):
         if self.pb is None:
             return
         if self.pb.done and not self.pb.stopped:
             # It already played to its end but was not polled yet (a press
-            # landed between two ticks): it was heard, so report it.
+            # landed between two ticks), or failed: report that.
             self._report(eng)
             return
         self.pb.stop()
 
 
 class PauseStep(Step):
-    def __init__(self, seconds: float, *, tag: str | None = None):
-        super().__init__(tag=tag)
+    def __init__(self, seconds: float):
+        super().__init__()
         self.seconds = seconds
         self.name = f"pause {seconds:g}s"
         self._t0 = 0.0
@@ -156,8 +154,8 @@ class WorkerStep(Step):
     timeout_s: float | None = None
     track = False  # Engine.close() waits for this thread (it writes to the store)
 
-    def __init__(self, *, tag: str | None = None):
-        super().__init__(tag=tag)
+    def __init__(self):
+        super().__init__()
         self.stop_event = threading.Event()
         self._done = threading.Event()
         self._thread: threading.Thread | None = None
@@ -235,15 +233,15 @@ class RecordStep(WorkerStep):
       eng.settings.record_join_s) before cancel returns, so the box speaker
       is unmuted again before the next sound (the click, the next
       experience) plays. With save_on_cancel the take is then delivered
-      right away, so an interrupted grandma reply is saved before the next
+      right away, so an interrupted caller reply is saved before the next
       action starts; without it the take is discarded (file deleted).
     """
 
     recording = True
 
     def __init__(self, path: Path, max_s: float, on_result: Callable, *,
-                 save_on_cancel: bool = False, name: str = "record", tag: str | None = None):
-        super().__init__(tag=tag)
+                 save_on_cancel: bool = False, name: str = "record"):
+        super().__init__()
         self.path = Path(path)
         self.max_s = max_s
         self.on_result = on_result
@@ -326,9 +324,8 @@ class ClassifyStep(WorkerStep):
     name = "classify"
 
     def __init__(self, path: Path, on_result: Callable, *, timeout_s: float,
-                 on_abandon: Callable[["Engine", "ClassifyStep"], None] | None = None,
-                 tag: str | None = None):
-        super().__init__(tag=tag)
+                 on_abandon: Callable[["Engine", "ClassifyStep"], None] | None = None):
+        super().__init__()
         self.path = Path(path)
         self.on_result = on_result
         self.on_abandon = on_abandon
@@ -391,8 +388,8 @@ class PrintStep(WorkerStep):
     track = True
 
     def __init__(self, item: str, render: Callable[[], Any], *, content_id: str | None = None,
-                 extra: dict | None = None, tag: str | None = None):
-        super().__init__(tag=tag)
+                 extra: dict | None = None):
+        super().__init__()
         self.item = item
         self.render = render
         self.content_id = content_id

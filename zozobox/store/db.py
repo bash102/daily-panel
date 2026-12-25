@@ -122,9 +122,27 @@ MIGRATIONS: list[list[str]] = [
         )""",
         "CREATE INDEX recordings_slot ON recordings(slot, created_at)",
     ],
-    # v1 -> v2: `volume` split into one level per output, both starting at the
-    # old level. The old row stays: a process still running the previous code
-    # during a deploy would otherwise jump to the default volume.
+    # v1 -> v2: generic recording slot names.
+    [
+        "UPDATE recordings SET slot='allowed_callers' WHERE slot='grandma_message'",
+        "UPDATE recordings SET slot='child_user' WHERE slot<>'allowed_callers'",
+    ],
+    # v2 -> v3: who left the message; null on rows from before the caller list.
+    ["ALTER TABLE recordings ADD COLUMN caller_id TEXT"],
+    # v3 -> v4: what a parent asks the box to do, at most one pending per kind.
+    [
+        """CREATE TABLE box_requests (
+            id INTEGER PRIMARY KEY,
+            kind TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL,
+            finished_at TEXT
+        )""",
+        "CREATE UNIQUE INDEX box_requests_pending ON box_requests(kind) WHERE status='pending'",
+    ],
+    # v4 -> v5: one volume per output, both starting at the old level. Keep the
+    # old row: a process still on the previous code during a deploy would
+    # otherwise jump to the default volume.
     [
         """INSERT INTO settings (key, value, updated_at)
             SELECT 'handset_volume', value, updated_at FROM settings WHERE key = 'volume'""",

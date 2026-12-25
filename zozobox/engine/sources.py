@@ -5,12 +5,14 @@ simple real implementations and Fake twins for tests.
 - `MoodClassifier`: speech -> mood label (M7 implements the cloud version).
 - `Soundboard`: the bundled clip pack.
 
-Phrase names the engine uses are listed in `PHRASES` (see docs/ENGINE.md).
+Phrase names the engine uses are listed in `PHRASES` (see docs/ENGINE.md);
+the ones naming a caller have keys from `zozobox.phone_line`.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,9 +25,33 @@ AUDIO_EXTS: tuple[str, ...] = (".wav", ".opus", ".ogg", ".mp3", ".flac")
 RECOGNIZED_MOODS: tuple[str, ...] = ("happy", "mad", "sad", "neutral")
 CLASSIFIER_LABELS: tuple[str, ...] = RECOGNIZED_MOODS + ("unknown",)
 
-# Every fixed phrase name the engine may ask for. Missing ones are skipped.
-PHRASES: tuple[str, ...] = (
-    "say_hi_grandma",
+# Alternate wordings for lines the child hears often: phrase -> how many wordings in all.
+# The extra ones are named <phrase>_2, <phrase>_3...; the engine asks for the base
+# name and plays one of the available wordings at random (phrase_variants).
+PHRASE_VARIANT_COUNTS: dict[str, int] = {
+    "all_printed_today": 3,
+    "sleepy": 3,
+    "here_is_your_card": 3,
+    "no_story_yet": 2,
+    "printer_sleepy": 2,
+    "ask_mood": 2,
+}
+
+
+def phrase_variants(name: str) -> tuple[str, ...]:
+    """`name` and its alternate wordings, e.g. sleepy, sleepy_2, sleepy_3."""
+    return (name, *(f"{name}_{i}" for i in range(2, PHRASE_VARIANT_COUNTS.get(name, 1) + 1)))
+
+
+def phrase_base(name: str) -> str:
+    """The phrase a wording belongs to: sleepy_2 -> sleepy."""
+    base, _, n = name.rpartition("_")
+    return base if n.isdigit() and base in PHRASE_VARIANT_COUNTS else name
+
+
+# Every fixed phrase name the engine may ask for, plus the alternate wordings.
+# Missing ones are skipped.
+_BASE_PHRASES: tuple[str, ...] = (
     "sleepy",
     "printer_sleepy",
     "no_story_yet",
@@ -41,7 +67,18 @@ PHRASES: tuple[str, ...] = (
     "praise_great_job",
     "praise_well_done",
     "praise_you_did_it",
+    "animal_cow",
+    "animal_duck",
+    "animal_sheep",
+    "animal_puppy",
+    "animal_kitty",
+    "animal_pig",
+    "animal_horse",
+    "animal_owl",
+    "animal_frog",
+    "animal_lion",
 )
+PHRASES: tuple[str, ...] = tuple(v for p in _BASE_PHRASES for v in phrase_variants(p))
 
 
 # --------------------------------------------------------------- phrases ----
@@ -61,8 +98,12 @@ class DirPhraseBook:
     def path_for(self, name: str) -> Path | None:
         for ext in self.exts:
             p = self.directory / f"{name}{ext}"
-            if p.is_file():
-                return p
+            try:
+                if p.is_file():
+                    return p
+            except OSError as e:
+                log.warning("phrase folder %s: %s", self.directory, e)
+                return None
         return None
 
 
@@ -88,7 +129,8 @@ class StorePhraseBook:
 
 class FakePhraseBook:
     """Creates a tiny placeholder file per phrase under `directory`.
-    Names in `missing` (or not in `names`, when given) return None."""
+    Names in `missing` (or not in `names`, when given) return None; a phrase
+    listed there covers its alternate wordings too (sleepy covers sleepy_2)."""
 
     def __init__(self, directory: str | Path, *, names: Iterable[str] | None = None,
                  missing: Iterable[str] = ()):
@@ -99,7 +141,9 @@ class FakePhraseBook:
 
     def path_for(self, name: str) -> Path | None:
         self.asked.append(name)
-        if name in self.missing or (self.names is not None and name not in self.names):
+        base = phrase_base(name)
+        if name in self.missing or base in self.missing or (
+                self.names is not None and name not in self.names):
             return None
         p = self.directory / f"{name}.wav"
         if not p.exists():
@@ -175,7 +219,7 @@ class DirSoundboard:
 
 class StoreSoundboard:
     """The soundboard the engine process uses: the TTS starter clips from the
-    content store that are servable (approved in the first month, SPEC 7.1),
+    content store that are servable (approved, or auto when the kind isn't held),
     plus every audio file the owner imported into `directory` (no approval:
     the parent chose them). The legacy `starter/` subdirectory is ignored, so
     ungated TTS clips from an older bootstrap are never played."""
@@ -210,6 +254,18 @@ class StoreSoundboard:
                 if first not in self.IGNORED_SUBDIRS:
                     out.append(p)
         return sorted(out)
+
+
+def animal_phrase(clip: Path) -> str | None:
+    """The phrase that names the animal after a clip named after one
+    (cow.wav -> animal_cow). Starter clips (cow-<id>.wav) already say it."""
+    name = f"animal_{clip.stem}"
+    return name if name in PHRASES else None
+
+
+def clip_name(clip: Path) -> str:
+    """A clip's name without the id that starter clips end in."""
+    return re.sub(r"-[0-9a-f]{8}$", "", clip.stem)
 
 
 class FakeSoundboard:

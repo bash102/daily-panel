@@ -4,6 +4,8 @@
  * runs from recording time and pauses during quiet hours).
  */
 
+import type { PhoneLine } from "./phoneLine";
+
 export interface QuietHours {
   start: string; // "HH:MM" local
   end: string; // "HH:MM" local; start == end means never quiet
@@ -13,6 +15,9 @@ export interface BoxConfig {
   quiet_hours: QuietHours;
   timezone: string;
   review_delay_s: number;
+  child_name: string;
+  /** null: the box sent none. */
+  phone_line: PhoneLine | null;
 }
 
 /** Same defaults as the Pi's store settings. */
@@ -20,6 +25,8 @@ export const DEFAULT_CONFIG: BoxConfig = {
   quiet_hours: { start: "19:00", end: "07:00" },
   timezone: "America/New_York",
   review_delay_s: 3600,
+  child_name: "the child",
+  phone_line: null,
 };
 
 export const MAX_REVIEW_DELAY_S = 7 * 86400;
@@ -159,7 +166,7 @@ export function nextTransition(d: Date, cfg: Pick<BoxConfig, "quiet_hours" | "ti
 }
 
 /**
- * When a Zozo message recorded at `recordedAt` publishes: after `review_delay_s`
+ * When a child's message recorded at `recordedAt` publishes: after `review_delay_s`
  * seconds of review clock, where the clock only runs outside quiet hours. A
  * window that runs out exactly as quiet hours start waits for them to end, and
  * a message recorded during quiet hours starts its clock when they end.

@@ -8,8 +8,9 @@ name must not silently fall back to a default). See deploy/box.toml.example
 for every key.
 
     data_dir = "/path"                    # default ~/.local/share/zozobox; env ZOZOBOX_DATA_DIR wins
-    [buttons]  pins = {red=17, ...}, debounce_s, lockout_s, chord, chord_hold_s
-    [roles]    green = "print", red = "grandma", yellow = "soundboard", blue = "story"
+    [buttons]  pins = {red=17, ...}, debounce_s, lockout_s, hold_s, long_hold_s,
+               chord, chord_hold_s
+    [roles]    green = "print", red = "messages", yellow = "soundboard", blue = "story"
     [leds]     channels = {red=0, ...}, invert, open_drain, pwm_hz, dim_level, trim, ...
     [audio]    default_volume; [audio.handset] / [audio.speaker]: card, device,
                mixer_control, max_fraction; [audio.mic]: card, mixer_control,
@@ -200,10 +201,17 @@ def validate(cfg: AppConfig) -> None:
     if len(set(b.leds.channels.values())) != len(b.leds.channels) or \
             any(not 0 <= c <= 15 for c in b.leds.channels.values()):
         raise ConfigError("[leds].channels: four distinct PCA9685 channels 0-15")
+    for key in ("new_pulse_s", "slow_pulse_s", "fast_pulse_s"):
+        if not getattr(b.leds, key) > 0:
+            raise ConfigError(f"[leds].{key} must be above 0 seconds")
     if set(b.roles) != set(Btn) or set(b.roles.values()) != set(Role):
         raise ConfigError("[roles]: each button needs exactly one role, and each role one button")
     if b.buttons.chord[0] == b.buttons.chord[1]:
         raise ConfigError("[buttons].chord: two different buttons")
+    if not 0.3 <= b.buttons.hold_s <= 5.0:
+        raise ConfigError("[buttons].hold_s must be 0.3 to 5.0 seconds")
+    if not 1.0 <= b.buttons.long_hold_s <= 10.0:
+        raise ConfigError("[buttons].long_hold_s must be 1.0 to 10.0 seconds")
     for name in ("handset", "speaker"):
         card = getattr(cfg.audio, name)
         if not 0.0 < card.max_fraction <= 1.0:
@@ -226,7 +234,10 @@ def config_from_dict(data: dict[str, Any], *, env: dict[str, str] | None = None)
         if key in data:
             box = dataclasses.replace(box, **{attr: override(getattr(box, attr), data.pop(key), key)})
     if "roles" in data:
-        roles = _coerce(data.pop("roles"), dict[Btn, Role], "roles")
+        roles = data.pop("roles")
+        if isinstance(roles, dict):  # "grandma" is the old name of the messages role
+            roles = {k: Role.MESSAGES.value if v == "grandma" else v for k, v in roles.items()}
+        roles = _coerce(roles, dict[Btn, Role], "roles")
         merged = dict(box.roles)
         merged.update(roles)
         box = dataclasses.replace(box, roles=merged)

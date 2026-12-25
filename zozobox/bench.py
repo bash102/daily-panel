@@ -24,7 +24,7 @@ import time
 
 from pathlib import Path
 
-from .buttons import ButtonInput, FakeButtonBackend, ParentChord, Press
+from .buttons import ButtonInput, FakeButtonBackend, Hold, LongHold, ParentChord, Press, Release
 from .config import BoxConfig
 from .leds import FakeLedBackend, LedController, LedState
 
@@ -62,6 +62,8 @@ def run_interactive(buttons: ButtonInput, leds: LedController, cfg: BoxConfig) -
             print(f"press {ev.button.value} -> {cfg.roles[ev.button].value}")
             leds.set(ev.button, LedState.PULSE_FAST)
             revert[ev.button] = now + 1.0
+        elif isinstance(ev, (Hold, LongHold, Release)):
+            print(f"{type(ev).__name__.lower()} {ev.button.value}")
         elif isinstance(ev, ParentChord):
             print("PARENT CHORD")
             leds.set_all(LedState.BRIGHT)
@@ -86,7 +88,7 @@ def test_card(kind: str):
     d.ellipse((350, 220, 400, 270), fill=0)
     d.arc((180, 260, 420, 440), 20, 160, fill=0, width=14)
     if kind == "letter":
-        return render_letter_card("B", ["ball", "bear", "bus"], art)
+        return render_letter_card("B", ["ball", "bear"], [art, art])
     if kind == "weather":
         return render_weather_card("Sunny and cold. Wear your jacket!", "sunny", 8, -2)
     if kind == "mood":

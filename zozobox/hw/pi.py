@@ -11,6 +11,7 @@ from typing import Callable
 
 from ..config import Btn, ButtonConfig, LedConfig
 
+PCA9685_MODE1_SLEEP = 0x10
 PCA9685_MODE2 = 0x01
 MODE2_INVRT = 0x10
 MODE2_OUTDRV = 0x04  # 1 = totem-pole, 0 = open-drain
@@ -78,12 +79,22 @@ class Pca9685LedBackend:
         import board  # adafruit-blinka
         from adafruit_pca9685 import PCA9685
 
+        self._cfg = cfg
         self._pca = PCA9685(board.I2C(), address=cfg.i2c_address)
-        self._pca.frequency = cfg.pwm_hz
+        self.setup()
+
+    def setup(self) -> None:
+        self._pca.reset()
+        self._pca.frequency = self._cfg.pwm_hz
         # Open-drain so an "off" pin floats instead of driving 3.3V into a
         # 5V-anode LED (which would glow faintly). Inverted so duty = on-time.
         with self._pca.i2c_device as dev:
-            dev.write(bytes([PCA9685_MODE2, mode2_value(cfg.open_drain, cfg.invert)]))
+            dev.write(bytes([PCA9685_MODE2, mode2_value(self._cfg.open_drain, self._cfg.invert)]))
+
+    def asleep(self) -> bool:
+        """True after a power-on reset: the chip then takes writes without
+        acting on them, and holds its outputs low."""
+        return bool(self._pca.mode1_reg & PCA9685_MODE1_SLEEP)
 
     def set_duty(self, channel: int, duty: int) -> None:
         self._pca.channels[channel].duty_cycle = duty

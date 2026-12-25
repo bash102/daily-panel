@@ -35,9 +35,9 @@ def no_network_no_keys(monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket, "create_connection", refuse)
-    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY",
-              "ZOZOBOX_STT_MODEL", "ZOZOBOX_CLAUDE_MODEL", "ZOZOBOX_DATA_DIR",
-              "ANTHROPIC_PROFILE", "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"):
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ZOZOBOX_CLOUD_URL",
+              "ZOZOBOX_BOX_TOKEN", "ZOZOBOX_CLAUDE_MODEL", "ZOZOBOX_DATA_DIR",
+              "ANTHROPIC_PROFILE", "ANTHROPIC_BASE_URL"):
         monkeypatch.delenv(k, raising=False)
 
 
