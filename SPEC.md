@@ -62,7 +62,7 @@ Each item is a multi-step audio sequence that ends in a print.
    - It says "Let's send a message to <name>! Talk after the beep.", beeps and records. Without a clip of that sentence it only beeps.
    - Red during the invite cancels. Red during the recording stops and saves. Another button cancels the invite, or saves the recording, and then does its own thing. Recording also stops at the dashboard-set cap (default 30s, max 5 min).
    - An empty or silent recording is discarded and the previous message is kept.
-   - If the box is busy, a parent's request waits, for at most 5 minutes. It is dropped in quiet hours, when nobody is chosen to hear the child's messages, when the box restarts, and when the parent buttons (red and yellow) are held.
+   - If the box is busy, a parent's request waits, for at most 5 minutes. If the child holds red meanwhile, that recording is the one the parent asked for. It is dropped in quiet hours, when nobody is chosen to hear the child's messages, when the box restarts, and when the parent buttons (red and yellow) are held.
 4. The child's new message replaces the old one in the single live slot. After a **1-hour** review window, measured from recording time, it is published to the phone line and the reply contact's private page (7.2), and the reply contact gets a text if they have a number. A parent can delete it during the window. The cloud enforces the window. A message a parent approved on the box, when the child's messages wait for approval, has no window; quiet hours still apply.
 5. Callers' messages play without review, unless a parent has set that caller to **Wait for my OK**. Parents can withhold them on the dashboard.
 

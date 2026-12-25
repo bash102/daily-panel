@@ -1042,3 +1042,19 @@ def test_listener_changed_while_the_child_talks(make_box):
     box.tick()
     assert box.store.recordings.live(Slot.CHILD_USER) is None
     assert [r.meta["to"] for r in box.store.recordings.history(Slot.CHILD_USER)] == ["Ana"]
+
+
+def test_a_long_hold_answers_a_waiting_request(make_box):
+    box = make_box(takes=[FakeTake(duration_s=4.0)])
+    fill(box, "Cleo")
+    line = box.store.settings.phone_line
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, line.callers[0].id))
+    box.press(RED)
+    box.request_message()
+    assert status(box) == "pending"
+    box.long_hold(RED)
+    assert status(box) == "started"
+    box.release(RED)
+    box.step_through()
+    box.poll_state()
+    assert not box.eng.busy and len(box.audio_in.calls) == 1

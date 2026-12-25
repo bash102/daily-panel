@@ -403,10 +403,14 @@ class Engine:
                     self.store.recordings.mark_unheard(cur.data["message"])
             except Exception:  # the child still records
                 log.exception("could not put message %s back", cur.data["message"])
-        if self._idle():
-            self._begin(exp)
-        else:
+        if not self._idle():
             self._refresh_leds()
+            return
+        self._begin(exp)
+        # Else it would start next, and its recording would replace this one.
+        req = self.store.requests.pending(RECORD_MESSAGE)
+        if req is not None:
+            self._write_request(self.store.requests.finish, req.id, RequestStatus.STARTED)
 
     def _quiet_press(self, btn: Btn, role: Role, cur: Experience | None) -> None:
         now = self.clock()
