@@ -73,6 +73,11 @@ class Recording:
         """Held, and no parent has approved it, so it was never announced to the cloud."""
         return bool(self.meta.get("held")) and not self.approved
 
+    @property
+    def held_since(self) -> datetime | None:
+        """When it came to the box, if it had to wait for a parent's OK."""
+        return parse_ts(self.meta.get("held_since"))
+
     @classmethod
     def from_row(cls, r) -> "Recording":
         return cls(
@@ -134,12 +139,12 @@ class RecordingSlots:
         late sync), or than one already superseded, is archived as superseded
         instead. No caller and the fallback caller count as the same person. A
         `held` recording only waits for `approve`, and remembers in `meta` that
-        it was held."""
+        it was held, and since when."""
         slot = Slot(slot)
         media = check_rel_path(media)
         created = created_at or self._clock()
         rec_id = rec_id or uuid.uuid4().hex
-        meta = {**(meta or {}), **({"held": True} if held else {})}
+        meta = {**(meta or {}), **({"held": True, "held_since": ts_str(self._clock())} if held else {})}
         with self._db.tx() as c:
             if c.execute("SELECT 1 FROM recordings WHERE id=?", (rec_id,)).fetchone():
                 raise StoreError(f"recording {rec_id!r} already exists")

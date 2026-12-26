@@ -324,7 +324,7 @@ def test_held_message_changes_nothing_for_the_child(store, clock):
     clock.advance(minutes=1)
     held = held_put(store, "b.wav", meta={"k": 1})
     assert held.status is RecStatus.HELD and not held.live
-    assert held.meta == {"k": 1, "held": True}
+    assert held.meta["k"] == 1 and held.meta["held"] and held.held_since == clock()
     live = store.recordings.get(live.id)
     assert live.live and live.heard_at is None
     messages = store.recordings.caller_messages(effective(store.settings.phone_line))

@@ -287,6 +287,7 @@ Every message in this part should last about 10 seconds, or the red button check
 
 Grandma-La's message is now the newest and Test phone's the next one, whoever else has left messages. Do these in order.
 
+- [ ] When the message reaches the box, one bell rings on the box speaker and red pulses.
 - [ ] Press red: you hear "A message from Grandma-La!" and her message, and then nothing more, no beep.
 - [ ] Press red: you hear "A message from Test phone!" and "Second message".
 - [ ] When it has ended, look at the red button: it is dim.

@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from .assets import BEEP, CLICK, ensure_chimes
+from .assets import BEEP, BELL, CLICK, ensure_chimes
 from .audio import AudioIn, AudioOut, FakeAudioIn, FakeAudioOut, FakeTake, Output
 from .boxconfig import AppConfig, ConfigError, load_app_config
 from .buttons import ButtonInput, FakeButtonBackend, Hold, LongHold, ParentChord, Press, Release
@@ -169,11 +169,12 @@ class App:
         try:
             self.chimes = ensure_chimes(cfg.chimes_dir)
         except Exception as e:
-            log.error("chimes: cannot write %s: %s (no clicks or beeps)", cfg.chimes_dir, e)
+            log.error("chimes: cannot write %s: %s (no clicks, beeps or bell)", cfg.chimes_dir, e)
         settings = dataclasses.replace(
             cfg.engine,
             click=cfg.engine.click or self.chimes.get(CLICK),
             beep=cfg.engine.beep or self.chimes.get(BEEP),
+            bell=cfg.engine.bell or self.chimes.get(BELL),
         )
         b = self.backends
 

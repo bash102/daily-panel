@@ -18,7 +18,7 @@ eng = Engine(
     soundboard,          # Soundboard: clips() -> list[Path]
     clock=time.monotonic,          # seconds, used for pauses/timeouts/rate limits
     rng=random.Random(),
-    settings=EngineSettings(click=..., beep=...),
+    settings=EngineSettings(click=..., beep=..., bell=...),
     on_parent_chord=callback,      # (ParentChord) -> Thread | None; the app decides what to do
 )
 eng.handle(event)        # buttons.Press / Hold / Release / ParentChord
@@ -34,7 +34,7 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 
 `close()` stops the loop and cancels the running experience (a reply being recorded is saved). It then waits up to `close_join_s` for helper threads that still write to the store: print jobs that kept running after a switch-away, and late reply saves. Call it before `store.close()`.
 
-`EngineSettings` holds per-install tunables: `click` and `beep` sound files (bundled assets on the box speaker), `repeat_pause_s=3`, `mood_record_s=8`, `classify_timeout_s=20`, `sleepy_interval_s=300`, `recent_clips=5`, `praise_phrases`, `record_join_s=3`, `print_timeout_s=60`, `close_join_s=15`, `click_retry_s=2`, `max_play_s=900`, `state_poll_s=1`, `led_refresh_s=5` and `tick_s=0.02`. Runtime settings (volume, `rec_cap_s`, quiet hours, day start) are read from the store.
+`EngineSettings` holds per-install tunables: `click`, `beep` and `bell` sound files (bundled assets on the box speaker), `repeat_pause_s=3`, `mood_record_s=8`, `classify_timeout_s=20`, `sleepy_interval_s=300`, `recent_clips=5`, `praise_phrases`, `record_join_s=3`, `print_timeout_s=60`, `close_join_s=15`, `click_retry_s=2`, `max_play_s=900`, `state_poll_s=1`, `led_refresh_s=5` and `tick_s=0.02`. Runtime settings (volume, `rec_cap_s`, quiet hours, day start) are read from the store.
 
 ## Model
 
