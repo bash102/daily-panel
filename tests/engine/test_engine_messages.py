@@ -1157,3 +1157,46 @@ def test_messages_from_quiet_hours_or_on_the_box_at_its_start_do_not_ring(bell_b
     box.poll_state()
     settle(box)
     assert not box.eng._quiet and rings(box) == 0 and box.led(RED) is LedState.PULSE_NEW
+
+
+def test_the_bell_does_not_come_between_a_hold_and_its_recording(bell_box):
+    box = bell_box
+    settle(box)
+    box.step_through()
+    box.set_callers("Ana", "Ben")
+    line = box.store.settings.phone_line
+    box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, "ana"))
+    box.tap(RED)
+    box.add_caller_message("b", "ben")
+    box.refresh()  # the bell is due
+    box.clock.advance(3.9)
+    box.press(RED)
+    box.clock.advance(1)
+    box.hold(RED)  # stops the message
+    assert not box.eng.busy
+    for _ in range(20):
+        box.clock.advance(0.1)
+        box.tick()
+    box.long_hold(RED)
+    assert box.eng.current.name == "record_message" and rings(box) == 1
+
+
+@pytest.mark.parametrize(("arrives", "expected"), [((2026, 3, 10, 10, 0), 0), ((2026, 3, 10, 8, 0), 1)])
+def test_a_message_approved_later_rings_unless_it_came_in_quiet_hours(bell_box, arrives, expected):
+    box = bell_box
+    settle(box)
+    box.step_through()
+    box.store.settings.set_quiet_hours("09:00", "11:00")
+    box.set_callers("Ana", "Ben")
+    box.clock.set_local(*arrives)
+    box.poll_state()
+    box.add_caller_message("b", "ben", held=True)
+    settle(box)
+    for hour in (10, 12):
+        box.clock.set_local(2026, 3, 10, hour, 30)
+        box.poll_state()
+        settle(box)
+    before = rings(box)
+    box.store.recordings.approve("b")
+    settle(box)
+    assert rings(box) - before == expected and box.led(RED) is LedState.PULSE_NEW

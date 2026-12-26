@@ -683,14 +683,18 @@ class Engine:
     def _check_bell(self) -> None:
         """Ring once for callers' messages that can now be played for the first
         time: at the next check, so that several sync brings in ring together,
-        or once the box is free. Those that came in quiet hours don't ring."""
-        unheard = {rec.id for rec, _ in builders.playable_messages(self) if rec.heard_at is None}
+        or once the box is free. Those that came in quiet hours don't
+        ring, also not when a parent approves them later."""
+        messages = {rec.id: rec for rec, _ in builders.playable_messages(self) if rec.heard_at is None}
+        unheard = set(messages)
         if self._known_messages is None or self._quiet:
             self._known_messages, self._to_ring = unheard, set()
             return
         new = unheard - self._known_messages
         self._known_messages |= new
-        self._to_ring = (self._to_ring | new) & unheard
+        by_day = {i for i in new
+                  if (came := messages[i].held_since) is None or not self.store.is_quiet(came)}
+        self._to_ring = (self._to_ring | by_day) & unheard
         if self._to_ring and not new and self.settings.bell is not None and self._idle():
             self._to_ring = set()
             self._begin(builders.build_bell(self))
