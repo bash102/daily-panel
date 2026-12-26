@@ -51,7 +51,7 @@ Remaining:
 - [ ] Measure the button LEDs' Vf and current with a multimeter, for the BRINGUP 1.3 table.
 
 **Audio**
-- [ ] dBA ceiling with a meter: handset (`max_fraction 0.84`) and speaker (taped amp knob) at most 80 dBA (BRINGUP 5). Measure with the dashboard volume at 1; it is at 0.7 now.
+- [ ] dBA ceiling with a meter: handset (`max_fraction 0.84`) and speaker (taped amp knob) at most 80 dBA (BRINGUP 5). Measure with both dashboard volumes at 1; they are at 0.7 now.
 - [ ] Mic threshold with the child's real voice (BRINGUP 6).
 
 **Phone line and sync**
@@ -81,7 +81,7 @@ class Playback:                             # handle for one sound
 class AudioOut(Protocol):
     def play(self, path: Path, output: Output = Output.BOTH) -> Playback  # non-blocking
     def stop_all(self) -> None
-    def set_volume(self, level: float) -> None   # 0..1, always under the fixed ceiling
+    def set_volume(self, handset: float, speaker: float) -> None   # 0..1 each, always under the fixed ceiling
 @dataclass class Recording: path: Path; duration_s: float; silent: bool
 class AudioIn(Protocol):
     def record(self, path: Path, max_s: float, stop: threading.Event) -> Recording  # blocking
@@ -105,7 +105,7 @@ class Printer(Protocol): def print_image(self, img: Image) -> None   # raises Pr
 ### M4 `zozobox/store/`
 ```python
 class Store:  # SQLite at <data_dir>/zozobox.db; media under <data_dir>/media/
-    settings: Settings        # quiet_hours, location, rec_cap_s (<=300), volume, spend_cap_usd, review_delay_s, ...
+    settings: Settings        # quiet_hours, location, rec_cap_s (<=300), handset_volume, speaker_volume, spend_cap_usd, review_delay_s, ...
     content: ContentRepo      # items by kind (story/letter/weather/coloring/phrase), served/approved/safety state
     daily: DailyState         # printed-today per item, rotation index, heard flags; resets at morning time
     events: EventLog          # every press, play, print (with a PNG copy), recording, mood

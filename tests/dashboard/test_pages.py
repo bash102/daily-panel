@@ -627,7 +627,7 @@ def test_reprint_missing_and_non_print(dash, client, items):
 def _form(**over):
     f = {"quiet_start": "19:30", "quiet_end": "07:00", "timezone": "America/Chicago",
          "day_start": "06:30", "location_name": "Home", "location_lat": "41.88",
-         "location_lon": "-87.63", "rec_cap_s": "45", "volume": "0.5", "spend_cap_usd": "25",
+         "location_lon": "-87.63", "rec_cap_s": "45", "handset_volume": "0.5", "speaker_volume": "0.8", "spend_cap_usd": "25",
          "review_delay_min": "90", "child_name": "Ada"}
     f.update(over)
     return f
@@ -645,7 +645,7 @@ def test_settings_save(dash, client):
     assert s.quiet_hours.start.strftime("%H:%M") == "19:30"
     assert s.timezone == "America/Chicago"
     assert s.location.name == "Home" and s.location.lat == pytest.approx(41.88)
-    assert s.rec_cap_s == 45 and s.volume == 0.5 and s.spend_cap_usd == 25
+    assert s.rec_cap_s == 45 and s.handset_volume == 0.5 and s.speaker_volume == 0.8 and s.spend_cap_usd == 25
     assert s.review_delay_s == 5400 and s.child_name == "Ada"
     ev = dash.store.events.query("settings_changed")[-1]
     assert "rec_cap_s" in ev.payload["keys"]
@@ -721,8 +721,8 @@ def test_refused_settings_keep_the_switches_as_typed(dash, client):
     ({"rec_cap_s": "301"}, "Recording cap"),
     ({"rec_cap_s": "0"}, "Recording cap"),
     ({"rec_cap_s": "abc"}, "Recording cap"),
-    ({"volume": "1.5"}, "Volume"),
-    ({"volume": "nan"}, "Volume"),
+    ({"handset_volume": "1.5"}, "Handset volume"),
+    ({"speaker_volume": "nan"}, "Speaker volume"),
     ({"spend_cap_usd": "-1"}, "Spend cap"),
     ({"timezone": "Mars/Olympus"}, "Time zone"),
     ({"quiet_start": "25:00"}, "Quiet hours"),
@@ -789,6 +789,15 @@ def test_world_lists_save_and_reload(dash, client):
     assert _textarea(t, "friends") == "Mia\nOmar"
     assert _textarea(t, "comfort_things") == "Bunny: a gray rabbit: very soft\nLovey"
     assert _textarea(t, "places") == "the big orange bridge\nthe duck pond"
+
+
+def test_volumes_stay_when_the_page_is_from_before_them(dash, client):
+    client.post("/settings", _form())
+    old = _form(volume="0.1", rec_cap_s="50")
+    del old["handset_volume"], old["speaker_volume"]
+    assert client.post("/settings", old).status_code == 303
+    s = dash.store.settings
+    assert (s.rec_cap_s, s.handset_volume, s.speaker_volume) == (50, 0.5, 0.8)
 
 
 def test_world_lists_clear_or_stay_when_absent(dash, client):

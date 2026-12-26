@@ -132,7 +132,7 @@ def run_audio(app_cfg, fake: bool, file: str | None, volume: float | None,
         from .audio import create_alsa_audio
         out, inp = create_alsa_audio(app_cfg.audio)
     if volume is not None:
-        out.set_volume(volume)
+        out.set_volume(volume, volume)
     with tempfile.TemporaryDirectory() as td:
         beep = ensure_chimes(td)["beep.wav"]
         print(f"speaker only: {beep.name}")
@@ -171,7 +171,7 @@ def main(argv=None) -> int:
     p.add_argument("--fake", action="store_true", help="no hardware")
     p.add_argument("--hold", type=float, default=2.0, help="seconds per LED state")
     p.add_argument("--file", help="audio: file to play on both outputs (calibration)")
-    p.add_argument("--volume", type=float, help="audio: dashboard volume 0..1 (default: config)")
+    p.add_argument("--volume", type=float, help="audio: volume 0..1 for both outputs (default: config)")
     p.add_argument("--seconds", type=float, default=4.0, help="audio: mic take length")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)

@@ -44,7 +44,7 @@ invert = true
 # trim = { red = 1.0, green = 1.0, blue = 1.0, yellow = 1.0 }   # per-colour balance
 
 [audio]
-# default_volume = 0.7               # until the dashboard sets one
+# default_volume = 0.7               # both outputs, until the dashboard sets them
 
 [audio.handset]
 # The POP Phone. card = the [short name] from `aplay -l`.

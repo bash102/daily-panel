@@ -819,7 +819,8 @@ def create_app(
             "location_lon": f"{loc.lon:g}" if loc else "",
             "units": s.units,
             **{f"hold_{k}": "1" if k in s.holds else "" for k in HOLD_KINDS},
-            "rec_cap_s": f"{s.rec_cap_s:g}", "volume": f"{s.volume:g}",
+            "rec_cap_s": f"{s.rec_cap_s:g}",
+            "handset_volume": f"{s.handset_volume:g}", "speaker_volume": f"{s.speaker_volume:g}",
             "spend_cap_usd": f"{s.spend_cap_usd:g}",
             "review_delay_min": f"{s.review_delay_s / 60:g}",
             "child_name": "" if s.child_name == DEFAULT_CHILD_NAME else s.child_name,
@@ -1095,7 +1096,8 @@ def reprint_event(store: Store, printer: Any, event_id: int, *, force: bool = Fa
 
 SETTINGS_LABELS = {
     "quiet_hours": "Quiet hours", "timezone": "Time zone", "day_start": "Day start",
-    "location": "Weather location", "units": "Weather units", "rec_cap_s": "Recording cap", "volume": "Volume",
+    "location": "Weather location", "units": "Weather units", "rec_cap_s": "Recording cap",
+    "handset_volume": "Handset volume", "speaker_volume": "Speaker volume",
     "spend_cap_usd": "Spend cap", "review_delay_s": "Review delay",
     "child_name": "Child's name", "child_last_name": "Child's last name",
     "holds": "Parental controls", "caregivers": "Caregivers", "friends": "Friends",
@@ -1131,10 +1133,10 @@ def parse_settings_form(form: dict[str, str]) -> tuple[dict[str, Any], list[str]
         "day_start": g("day_start"),
         "child_name": g("child_name") or (DEFAULT_CHILD_NAME if "child_name" in form else ""),
     }
-    for key, field, label in (("rec_cap_s", "rec_cap_s", "Recording cap"),
-                              ("volume", "volume", "Volume"),
-                              ("spend_cap_usd", "spend_cap_usd", "Spend cap")):
-        v = number(field, label)
+    for key in ("rec_cap_s", "handset_volume", "speaker_volume", "spend_cap_usd"):
+        if key.endswith("_volume") and key not in form:
+            continue  # a page opened before these fields existed: keep what is saved
+        v = number(key, SETTINGS_LABELS[key])
         if v is not None:
             raw[key] = v
     minutes = number("review_delay_min", "Review delay")

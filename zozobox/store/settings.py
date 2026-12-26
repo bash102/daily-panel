@@ -285,7 +285,8 @@ SPECS: dict[str, _Spec] = {
     ),
     "units": _Spec("metric", _parse_units, _ident),
     "rec_cap_s": _Spec(30.0, _range(REC_CAP_MIN_S, REC_CAP_MAX_S, "rec_cap_s"), _ident),
-    "volume": _Spec(0.7, _range(0.0, 1.0, "volume"), _ident),
+    "handset_volume": _Spec(0.7, _range(0.0, 1.0, "handset_volume"), _ident),
+    "speaker_volume": _Spec(0.7, _range(0.0, 1.0, "speaker_volume"), _ident),
     "spend_cap_usd": _Spec(30.0, _range(0.0, 10_000.0, "spend_cap_usd"), _ident),
     "review_delay_s": _Spec(3600, _parse_int_range(0, 7 * 86400, "review_delay_s"), _ident),
     "holds": _Spec(("story", "letter", "coloring", "phrase", "soundboard"), _parse_holds, list),
@@ -391,8 +392,11 @@ class Settings:
     rec_cap_s: float = property(  # type: ignore[assignment]
         lambda self: self.get("rec_cap_s"), lambda self, v: self.set("rec_cap_s", v)
     )
-    volume: float = property(  # type: ignore[assignment]
-        lambda self: self.get("volume"), lambda self, v: self.set("volume", v)
+    handset_volume: float = property(  # type: ignore[assignment]
+        lambda self: self.get("handset_volume"), lambda self, v: self.set("handset_volume", v)
+    )
+    speaker_volume: float = property(  # type: ignore[assignment]
+        lambda self: self.get("speaker_volume"), lambda self, v: self.set("speaker_volume", v)
     )
     spend_cap_usd: float = property(  # type: ignore[assignment]
         lambda self: self.get("spend_cap_usd"), lambda self, v: self.set("spend_cap_usd", v)
@@ -459,10 +463,16 @@ class Settings:
         return d
 
     def init_defaults(self) -> None:
-        """Seed `holds` once. A box that still has the old approval date keeps
-        holding the default kinds only while that date is in the future; an
-        unreadable date holds them too."""
-        with self._db.tx():  # several processes open the store at once
+        """Copy the old single volume to both outputs, and seed `holds`, once
+        each. A box that still has the old approval date keeps holding the
+        default kinds only while that date is in the future; an unreadable date
+        holds them too."""
+        with self._db.tx() as c:  # several processes open the store at once
+            for key in ("handset_volume", "speaker_volume"):
+                # The old row stays: an older version of the box still reads it.
+                c.execute(
+                    "INSERT OR IGNORE INTO settings (key, value, updated_at)"
+                    " SELECT ?, value, updated_at FROM settings WHERE key='volume'", (key,))
             if self.is_set("holds"):
                 return
             holds = SPECS["holds"].default

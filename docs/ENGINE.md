@@ -62,7 +62,7 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 | Pending `record_message` request (`store.requests`, polled every `state_poll_s`) | Dropped when it was made before the engine started or before a parent chord, is older than 5 minutes, in quiet hours or without a reply contact. Otherwise it waits until the box is idle, is marked `started`, and plays the invite and the beep, then records. Red during the invite cancels; red during the recording stops and saves. |
 | ParentChord | Cancel the experience (saving a reply being recorded), `audio_out.stop_all()`, log `parent_chord`, call `on_parent_chord`. |
 | Quiet hours | LEDs off. No click. Every press is logged as `quiet_press`. The `sleepy` phrase plays at most once per `sleepy_interval_s` (it replaces a running experience). A reply recording is stopped and saved on any press. Otherwise a running experience that started before quiet hours finishes, and its LED keeps pulsing. `PrintStep` refuses to print in quiet hours. |
-| Volume | `store.settings.volume` is applied at construction and re-checked every `state_poll_s`. |
+| Volume | `store.settings.handset_volume` and `speaker_volume` are applied at construction and re-checked every `state_poll_s`. |
 | Day rollover / quiet start-end | Checked every `state_poll_s`. LEDs are recomputed. Rotation and printed state reset by themselves (DailyState is per box day). |
 
 **Print rotation** (`daily.print_item`): letter → weather → mood → coloring.
