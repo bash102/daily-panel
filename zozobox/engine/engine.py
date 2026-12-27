@@ -57,7 +57,7 @@ class EngineSettings:
     repeat_pause_s: float = 3.0  # letter: time for the child to repeat each word
     mood_record_s: float = 8.0
     classify_timeout_s: float = 20.0  # longer = treated as offline
-    sleepy_interval_s: float = 300.0  # quiet hours: one "shh" per 5 min at most
+    sleepy_interval_s: float = 300.0  # quiet hours: one "shh" per 5 min at most, but for each long hold
     recent_clips: int = 5  # soundboard: don't repeat any of the last N clips
     praise_phrases: tuple[str, ...] = ("praise_great_job", "praise_well_done", "praise_you_did_it")
     record_join_s: float = 3.0  # wait this long for the recorder to stop

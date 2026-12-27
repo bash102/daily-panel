@@ -375,7 +375,7 @@ Start each recording with **Record a message** on the dashboard. Coordinate with
 ## 12. Quiet hours
 
 - [ ] On the dashboard, set quiet hours to start 2 minutes from now.
-- [ ] When they start, all LEDs go off. A press plays "Shh, the box is sleeping" once, and further presses within 5 minutes are silent. Nothing prints, and Story is blocked.
+- [ ] When they start, all LEDs go off. A press plays "Shh, the box is sleeping" once, and further short presses within 5 minutes are silent. Nothing prints, and Story is blocked.
 - [ ] A message from the child recorded just before quiet hours does not publish during them: its review window pauses.
 - [ ] Set the real quiet hours back.
 

@@ -34,7 +34,8 @@ class ButtonConfig:
         default_factory=lambda: {Btn.RED: 17, Btn.GREEN: 21, Btn.BLUE: 22, Btn.YELLOW: 20}
     )
     debounce_s: float = 0.020
-    # After an accepted press, all presses (any button) are dropped, not queued.
+    # After an accepted press, all presses (any button) are dropped, not queued,
+    # unless the button is then held for long_hold_s.
     lockout_s: float = 1.0
     # An accepted press still down after this long is a hold (red: stop the messages).
     hold_s: float = 1.0
