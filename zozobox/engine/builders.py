@@ -320,6 +320,8 @@ def _reply_saved(contact: "Caller", eng: "Engine", step: RecordStep, rec, error)
 def _save_reply(contact: "Caller", eng: "Engine", step: RecordStep, rec, error) -> str:
     """Store the take; returns the phrase that tells the child what happened."""
     store = eng.store
+    if error is None and rec is not None and rec.duration_s <= 0 and not step.stop_event.is_set():
+        error = "no sound from the microphone"
     if error is not None or rec is None:
         log.warning("caller reply recording failed: %r", error)
         eng.log_error("record_failed", what="caller", error=repr(error))
@@ -329,7 +331,7 @@ def _save_reply(contact: "Caller", eng: "Engine", step: RecordStep, rec, error) 
         log.info("caller reply silent (%.1fs); discarded, previous message kept",
                  rec.duration_s)
         _discard(rec.path)
-        store.events.append(EventType.RECORDING, {
+        eng.log_event(EventType.RECORDING, {
             "slot": Slot.CHILD_USER.value, "saved": False, "reason": "silent",
             "duration_s": rec.duration_s})
         return "message_silent"
@@ -344,7 +346,7 @@ def _save_reply(contact: "Caller", eng: "Engine", step: RecordStep, rec, error) 
         if r.id in store.recordings.not_for(None, line.caller(line.reply_contact)):
             r = store.recordings.withhold(r.id)
     eng.enqueue_upload(rel, rec.path)
-    store.events.append(EventType.RECORDING, {
+    eng.log_event(EventType.RECORDING, {
         "slot": Slot.CHILD_USER.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},
         media=rel)
     log.info("saved caller reply %s (%.1fs)", r.id, rec.duration_s)

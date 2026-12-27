@@ -103,7 +103,7 @@ Every take's audio is kept under `media/mood/…` and queued in the outbox. Mood
 **Record a message** (`build_record_message`, started by a `LongHold` of red or a parent's request, see the table above):
 - `send_to_<hash>` (skipped without a clip), then the beep (`Output.SPEAKER`), then a record with cap = `min(store.settings.rec_cap_s, 300)`.
 - `create_alsa_audio()` mutes the speaker while recording. The engine plays nothing until the take ends.
-- A silent or empty take is deleted, and a `recording` event is logged with `saved: false`. The previous message stays.
+- A silent or empty take is deleted, and a `recording` event is logged with `saved: false`. The previous message stays. An empty take that nothing stopped means that the microphone did not open: it counts as failed, and an `error` event is logged.
 - Otherwise the take is saved as the new `Slot.CHILD_USER` (superseding the old one), queued in the outbox, and a `recording` event is logged with `saved: true`.
 - However it ends, the box says so: `message_saved`, `message_replaced` (it took the place of the last one), `message_silent`, `message_failed`, or `message_cancelled` when red declined the invite. When another button ended the recording, the answer plays first, then what that button starts. If the recorder took longer than `record_join_s` to stop, the answer plays when the box is next free. A press during the answer cuts it off and counts as a new press. A parent chord gets no answer.
 

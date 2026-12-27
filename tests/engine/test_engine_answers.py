@@ -65,6 +65,30 @@ def test_a_failed_recording_says_so(make_box, monkeypatch, broken):
     assert "record_failed" in [e.payload["kind"] for e in box.events("error")]
 
 
+def test_a_microphone_that_does_not_open_is_a_failure_not_silence(make_box):
+    box = make_box(takes=[FakeTake(duration_s=0.0)])
+    box.record_reply()
+    box.step_through()
+    assert box.sounds()[-1] == "message_failed"
+    assert "record_failed" in [e.payload["kind"] for e in box.events("error")]
+
+
+def test_a_saved_message_is_confirmed_when_only_its_log_entry_fails(make_box, monkeypatch):
+    box = make_box(takes=[FakeTake(duration_s=5.0)])
+    append = box.store.events.append
+
+    def fail(type_, *a, **k):
+        if type_ == "recording":
+            raise OSError("broken")
+        return append(type_, *a, **k)
+
+    monkeypatch.setattr(box.store.events, "append", fail)
+    box.record_reply()
+    box.step_through()
+    assert box.store.recordings.live(Slot.CHILD_USER) is not None
+    assert box.sounds()[-1] == "message_saved"
+
+
 @pytest.mark.parametrize("clips", [True, False])
 def test_another_button_is_answered_after_the_confirmation(make_box, clips):
     box = talking(make_box, n_clips=6 if clips else 0)
