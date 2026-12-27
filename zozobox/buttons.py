@@ -15,7 +15,8 @@ Rules (SPEC section 3):
   dropped press has none of them, unless that button alone is held down for
   `long_hold_s`: nobody slaps that long, so then it counts after all.
 - Holding the chord buttons together for `chord_hold_s` emits one ParentChord.
-  Once both are down, neither press gives any of those any more.
+  Once both are down, neither press gives any of those any more. A dropped one
+  still can, when the chord is given up.
 
 Interpreting presses (skip / switch / "Print ignored mid-item") is the
 interaction engine's job, not this module's.
@@ -82,7 +83,7 @@ class ButtonArbiter:
         self._last_accepted = -math.inf
         self._pressed_at: dict[Btn, float] = {}  # accepted presses still down
         self._holds: dict[Btn, list[type[Hold] | type[LongHold]]] = {}  # still to send, in order
-        self._dropped_at: dict[Btn, float] = {}  # dropped presses still down
+        self._dropped_at: dict[Btn, float] = {}  # dropped presses still down: alone since
         self._chord_since: float | None = None
         self._chord_fired = False
 
@@ -113,6 +114,8 @@ class ButtonArbiter:
             and t - self._chord_since >= self.cfg.chord_hold_s
         ):
             self._chord_fired = True
+            for b in self.cfg.chord:
+                self._dropped_at.pop(b, None)
             events.append(ParentChord(t))
         return events
 
@@ -145,6 +148,7 @@ class ButtonArbiter:
             return []  # duplicate edge, nothing changed
         self._last_edge[button] = t
         self._down[button] = pressed
+        self._dropped_at = {b: since if b == button else t for b, since in self._dropped_at.items()}
         events: list[Event] = []
         if pressed and t - self._last_accepted >= self.cfg.lockout_s:
             events += self._accept(button, t, t)
@@ -160,7 +164,6 @@ class ButtonArbiter:
         if both:
             for b in self.cfg.chord:
                 self._pressed_at.pop(b, None)
-                self._dropped_at.pop(b, None)
         if both and self._chord_since is None:
             self._chord_since, self._chord_fired = t, False
         elif not both:

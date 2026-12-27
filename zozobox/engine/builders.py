@@ -33,6 +33,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
 log = logging.getLogger(__name__)
 
+MIC_START_S = 1.0  # a microphone that gave no sample by then is broken, not silent
+
 
 # ---------------------------------------------------------------- helpers ---
 
@@ -314,13 +316,14 @@ def _reply_saved(contact: "Caller", eng: "Engine", step: RecordStep, rec, error)
         log.exception("could not save the caller reply %s", step.path)
         eng.log_error("record_failed", what="caller", error=repr(e))
         answer = "message_failed"
-    eng.answer(answer)
+    eng.answer(answer, since=step.began)
 
 
 def _save_reply(contact: "Caller", eng: "Engine", step: RecordStep, rec, error) -> str:
     """Store the take; returns the phrase that tells the child what happened."""
     store = eng.store
-    if error is None and rec is not None and rec.duration_s <= 0 and not step.stop_event.is_set():
+    if error is None and rec is not None and rec.duration_s <= 0 and (
+            not step.stop_event.is_set() or eng.clock() - step.began >= MIC_START_S):
         error = "no sound from the microphone"
     if error is not None or rec is None:
         log.warning("caller reply recording failed: %r", error)

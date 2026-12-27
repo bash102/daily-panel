@@ -110,6 +110,7 @@ class Engine:
         self._red_waiting = False  # a red press during a message: skip or hold?
         self._may_record = False
         self._answer: str | None = None  # a phrase to say as soon as the box can
+        self._last_chord = -math.inf
         self._red_waiting_until = -math.inf  # the arbiter has told by then, if it ever does
         self._chord_thread: threading.Thread | None = None  # the app handling the chord
         self._request_write_failed = False  # logged already
@@ -166,6 +167,8 @@ class Engine:
                 self.log_error("engine_error", where="handle", event=repr(event))
                 if self.current is not None:
                     self._abort(self.current)
+                if isinstance(event, LongHold) and self._answer is None:
+                    self.answer("message_failed")
 
     def tick(self) -> None:
         with self._lock:
@@ -294,9 +297,11 @@ class Engine:
     def on_recording(self, active: bool) -> None:
         self._apply_leds()
 
-    def answer(self, phrase: str) -> None:
-        """Say `phrase` before the next experience, or by itself once the box is free."""
-        self._answer = phrase
+    def answer(self, phrase: str, *, since: float = math.inf) -> None:
+        """Say `phrase` before the next experience, or by itself once the box is
+        free. Not if a parent chord came after `since`, when what it answers began."""
+        if since > self._last_chord:
+            self._answer = phrase
 
     def pick_praise(self) -> str | None:
         names = [n for n in self.settings.praise_phrases if self.phrase_path(n) is not None]
@@ -401,14 +406,15 @@ class Engine:
         self._drive()  # the message may have ended since the last tick
         cur = self.current
         if (not self._may_record or self.roles.get(ev.button) is not Role.MESSAGES
-                or (cur is not None and cur.name != "messages")):
+                or (cur is not None and cur.name in ("record_message", "sleepy"))):
             return
-        if self._is_quiet():
-            self._say_sleepy()
-            return
-        exp = builders.build_record_message(self, ev.button)
-        if cur is not None:  # started by this press: the Hold before stopped any other
+        quiet = self._is_quiet()
+        exp = None if quiet else builders.build_record_message(self, ev.button)
+        # Started by this press: the Hold before stopped any other, unless quiet
+        # hours began in between. Then the child has not heard it all either.
+        if cur is not None:
             self._cancel(cur, "record")
+        if cur is not None and cur.name == "messages":
             cursor, heard_at = cur.data["before"]
             try:
                 self.store.daily.set_message_cursor(cursor)
@@ -416,6 +422,9 @@ class Engine:
                     self.store.recordings.mark_unheard(cur.data["message"])
             except Exception:  # the child still records
                 log.exception("could not put message %s back", cur.data["message"])
+        if quiet:
+            self._say_sleepy()
+            return
         if not self._idle():
             self.answer("message_busy")
             return
@@ -438,8 +447,9 @@ class Engine:
             cur.on_same_press(self, cur)  # red says no to the invite
         if sleepy:
             self._say_sleepy()
-        elif self.current is None and self._answer is None:
-            self._may_record = role is Role.MESSAGES  # nothing said yet: a long hold gets the answer
+        else:
+            # A long hold gets the answer, unless this press ended a recording or its invite.
+            self._may_record = role is Role.MESSAGES and (cur is None or cur.name != "record_message")
 
     def _say_sleepy(self) -> None:
         self._last_sleepy = self.clock()
@@ -450,6 +460,7 @@ class Engine:
     def _on_chord(self, ev: ParentChord) -> None:
         log.info("parent chord")
         self._red_waiting = False
+        self._last_chord = self.clock()
         if self.current is not None:
             self._cancel(self.current, "parent_chord")
         self._answer = None
@@ -550,6 +561,8 @@ class Engine:
     def _abort(self, exp: Experience) -> None:
         self.log_error("experience_failed", experience=exp.name)
         self._cancel(exp, "error")
+        if exp.name == "record_message" and self._answer is None:
+            self.answer("message_failed")  # it broke before there was a take to answer
 
     def _drive(self) -> None:
         exp = self.current

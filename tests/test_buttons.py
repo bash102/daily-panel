@@ -175,12 +175,24 @@ def test_late_press_needs_one_button_alone_and_no_chord():
     a.edge(B, True, 10.0)
     a.edge(G, True, 10.2)  # leaning on two buttons
     assert presses(a.tick(14.0)) == []
+    a.edge(B, False, 14.1)  # lifting one of them is not a press of the other
+    assert presses(a.tick(17.0)) == []
+    assert presses(a.tick(17.1)) == [Press(G, 17.1)]
     a, _ = arb()
     a.edge(R, True, 10.0)
     a.edge(Y, True, 10.2)
     a.tick(15.3)
     a.edge(R, False, 15.4)
     assert presses(a.tick(16.0)) == []  # yellow was half of the parent's chord
+
+
+def test_a_dropped_press_outlives_a_chord_that_is_given_up():
+    a, _ = arb()
+    a.edge(Y, True, 10.0)
+    a.edge(R, True, 10.4)
+    a.edge(Y, False, 11.0)
+    assert presses(a.tick(13.9)) == []
+    assert presses(a.tick(14.0)) == [Press(R, 14.0)]
 
 
 def test_bounce_on_release_gives_one_release():
