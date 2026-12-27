@@ -58,11 +58,11 @@ Each item is a multi-step audio sequence that ends in a print.
    - A **press** skips to the next message. If there is no other message, it stops.
    - A **hold** of 1s stops. The next press starts over: unheard messages first, then the newest.
 3. Playing messages never starts a recording. The box records a message from the child when the child **holds red for 3s**, or when a parent asks with "Record a message" on the dashboard:
-   - Red held for 3s stops a message that is playing. If that press had just started it, it stays unheard. The press that ends the child's recording or declines the invite doesn't start another one. In quiet hours, while the box is busy, or with nobody chosen to hear the child's messages, holding red records nothing, and the box says why.
+   - Red held for 3s stops a message that is playing. If that press had just started it, it stays unheard. The press that ends the child's recording or declines the invite doesn't start another one. In quiet hours, while the microphone or speaker is still busy, or with nobody chosen to hear the child's messages, holding red records nothing, and the box says why.
    - It says "Let's send a message to <name>! Talk after the beep.", beeps and records. Without a clip of that sentence it only beeps.
    - Red during the invite cancels. Red during the recording stops and saves. Another button cancels the invite, or saves the recording, and then does its own thing. Recording also stops at the dashboard-set cap (default 30s, max 5 min).
    - An empty or silent recording is discarded and the previous message is kept.
-   - The box always says how it went: saved, saved in place of the last one, nothing heard, failed, or cancelled.
+   - The box says how it went: saved, saved in place of the last one, nothing heard, failed, or cancelled with red.
    - If the box is busy, a parent's request waits, for at most 5 minutes. If the child holds red meanwhile, that recording is the one the parent asked for. It is dropped in quiet hours, when nobody is chosen to hear the child's messages, when the box restarts, and when the parent buttons (red and yellow) are held.
 4. The child's new message replaces the old one in the single live slot. After a **1-hour** review window, measured from recording time, it is published to the phone line and the reply contact's private page (7.2), and the reply contact gets a text if they have a number. A parent can delete it during the window. The cloud enforces the window. A message a parent approved on the box, when the child's messages wait for approval, has no window; quiet hours still apply.
 5. Callers' messages play without review, unless a parent has set that caller to **Wait for my OK**. Parents can withhold them on the dashboard.
