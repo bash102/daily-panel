@@ -12,7 +12,8 @@ Rules (SPEC section 3):
   dropped (not queued) for `lockout_s`.
 - An accepted press is followed by one Hold if the button is still down after
   `hold_s`, one LongHold after `long_hold_s`, and a Release when it comes up. A
-  dropped press has none of them.
+  dropped press has none of them, unless that button alone is held down for
+  `long_hold_s`: nobody slaps that long, so then it counts after all.
 - Holding the chord buttons together for `chord_hold_s` emits one ParentChord.
   Once both are down, neither press gives any of those any more.
 
@@ -81,6 +82,7 @@ class ButtonArbiter:
         self._last_accepted = -math.inf
         self._pressed_at: dict[Btn, float] = {}  # accepted presses still down
         self._holds: dict[Btn, list[type[Hold] | type[LongHold]]] = {}  # still to send, in order
+        self._dropped_at: dict[Btn, float] = {}  # dropped presses still down
         self._chord_since: float | None = None
         self._chord_fired = False
 
@@ -104,7 +106,7 @@ class ButtonArbiter:
                 level = bool(self._read(b))
                 if level != self._down[b]:
                     events += self._apply(b, level, t)
-            events += self._check_hold(b, t)
+            events += self._check_dropped(b, t) + self._check_hold(b, t)
         if (
             self._chord_since is not None
             and not self._chord_fired
@@ -113,6 +115,19 @@ class ButtonArbiter:
             self._chord_fired = True
             events.append(ParentChord(t))
         return events
+
+    def _check_dropped(self, button: Btn, t: float) -> list[Event]:
+        since = self._dropped_at.get(button)
+        if since is None or t - since < self.cfg.long_hold_s or sum(self._down.values()) > 1:
+            return []
+        return self._accept(button, since, t)
+
+    def _accept(self, button: Btn, since: float, t: float) -> list[Event]:
+        self._dropped_at.pop(button, None)
+        self._last_accepted = t
+        self._pressed_at[button] = since
+        self._holds[button] = [Hold, LongHold]
+        return [Press(button, t)]
 
     def _check_hold(self, button: Btn, t: float) -> list[Event]:
         since = self._pressed_at.get(button)
@@ -132,18 +147,20 @@ class ButtonArbiter:
         self._down[button] = pressed
         events: list[Event] = []
         if pressed and t - self._last_accepted >= self.cfg.lockout_s:
-            self._last_accepted = t
-            self._pressed_at[button] = t
-            self._holds[button] = [Hold, LongHold]
-            events.append(Press(button, t))
+            events += self._accept(button, t, t)
+        elif pressed:
+            self._dropped_at[button] = t
         elif button in self._pressed_at:  # only a release: a press starts from up
             events += self._check_hold(button, t)  # it may have come up between two ticks
             del self._pressed_at[button]
             events.append(Release(button, t))
+        else:
+            self._dropped_at.pop(button, None)
         both = all(self._down[b] for b in self.cfg.chord)
         if both:
             for b in self.cfg.chord:
                 self._pressed_at.pop(b, None)
+                self._dropped_at.pop(b, None)
         if both and self._chord_since is None:
             self._chord_since, self._chord_fired = t, False
         elif not both:

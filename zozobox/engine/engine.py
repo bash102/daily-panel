@@ -321,6 +321,9 @@ class Engine:
         if self._is_quiet():
             self._quiet_press(btn, role, cur)
             return
+        if cur is not None and "answer" in cur.data:  # the recording is over, only its answer plays
+            self._cancel(cur, "answered")
+            cur = None
         # The press that ends a recording or its invite must not start another.
         self._may_record = role is Role.MESSAGES and (cur is None or cur.name != "record_message")
         if cur is not None and cur.name == "messages":
@@ -346,11 +349,21 @@ class Engine:
         if cur is not None:
             self._cancel(cur, "switch")
         self._click()
-        exp = self._build(role, btn)
+        exp = self._after_answer(cur, self._build(role, btn))
         if exp is not None:
             self._begin(exp)
         else:
             self._refresh_leds()
+
+    def _after_answer(self, ended: Experience | None, exp: Experience | None) -> Experience | None:
+        """`exp`, first saying how the recording in `ended` went, if it held one."""
+        answer = None if ended is None else ended.data.get("answer")
+        if answer is None:
+            return exp
+        if exp is None:
+            return builders.build_answer(answer)
+        exp.insert_next(builders.build_answer(answer).steps)
+        return exp
 
     def _build(self, role: Role, btn: Btn) -> Experience | None:
         try:
@@ -389,15 +402,19 @@ class Engine:
         self.store.daily.set_message_cursor(None)
 
     def _on_long_hold(self, ev: LongHold) -> None:
-        """Record a message from the child, as when a parent asks for it."""
+        """Record a message from the child, as when a parent asks for it, or say why not."""
         self._drive()  # the message may have ended since the last tick
         cur = self.current
-        if (not self._may_record or self.roles.get(ev.button) is not Role.MESSAGES or self._is_quiet()
+        if (not self._may_record or self.roles.get(ev.button) is not Role.MESSAGES
                 or (cur is not None and cur.name != "messages")):
             return
-        exp = builders.build_record_message(self, ev.button)
-        if exp is None:
+        if self._is_quiet():
+            if cur is not None:
+                self._cancel(cur, "quiet")
+            self._last_sleepy = self.clock()
+            self._begin(builders.build_sleepy())
             return
+        exp = builders.build_record_message(self, ev.button) or builders.build_answer("no_one_to_send_to")
         if cur is not None:  # started by this press: the Hold before stopped any other
             self._cancel(cur, "record")
             cursor, heard_at = cur.data["before"]
@@ -408,9 +425,10 @@ class Engine:
             except Exception:  # the child still records
                 log.exception("could not put message %s back", cur.data["message"])
         if not self._idle():
-            self._refresh_leds()
-            return
+            exp = builders.build_answer("message_busy")
         self._begin(exp)
+        if exp.name != "record_message":
+            return
         # Else it would start next, and its recording would replace this one.
         req = self.store.requests.pending(RECORD_MESSAGE)
         if req is not None:
@@ -424,12 +442,17 @@ class Engine:
             self._cancel(cur, "quiet")  # a caller reply is saved, not lost
         elif cur is not None and cur.name == "record_message" and cur.button == btn:
             cur.on_same_press(self, cur)  # red says no to the invite
-        if not sleepy:
+        if not sleepy and self.current is not None:
             return
-        self._last_sleepy = now
+        exp = self._after_answer(cur, builders.build_sleepy() if sleepy else None)
+        if exp is None:
+            self._may_record = role is Role.MESSAGES  # nothing said yet: a long hold gets the answer
+            return
+        if sleepy:
+            self._last_sleepy = now
         if self.current is not None:
             self._cancel(self.current, "quiet")
-        self._begin(builders.build_sleepy())
+        self._begin(exp)
 
     def _on_chord(self, ev: ParentChord) -> None:
         log.info("parent chord")

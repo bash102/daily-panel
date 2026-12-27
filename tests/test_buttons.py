@@ -159,6 +159,30 @@ def test_press_ignored_by_the_lockout_has_no_hold_or_release():
     assert ev == []
 
 
+def test_press_ignored_by_the_lockout_counts_once_it_is_a_long_hold():
+    a, _ = arb()
+    a.edge(G, True, 10.0)
+    a.edge(G, False, 10.1)
+    ev = a.edge(R, True, 10.5) + a.tick(13.4)
+    assert ev == []
+    assert a.tick(13.5) == [Press(R, 13.5), Hold(R, 13.5), LongHold(R, 13.5)]
+    assert a.tick(20.0) == []
+    assert a.edge(R, False, 20.1) == [Release(R, 20.1)]
+
+
+def test_late_press_needs_one_button_alone_and_no_chord():
+    a, _ = arb()
+    a.edge(B, True, 10.0)
+    a.edge(G, True, 10.2)  # leaning on two buttons
+    assert presses(a.tick(14.0)) == []
+    a, _ = arb()
+    a.edge(R, True, 10.0)
+    a.edge(Y, True, 10.2)
+    a.tick(15.3)
+    a.edge(R, False, 15.4)
+    assert presses(a.tick(16.0)) == []  # yellow was half of the parent's chord
+
+
 def test_bounce_on_release_gives_one_release():
     a, pins = arb()
     a.edge(R, True, 10.0)

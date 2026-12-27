@@ -130,7 +130,8 @@ def test_quiet_press_during_reply_recording_saves_it(make_box):
     box.store.settings.set_quiet_hours("09:00", "12:00")
     box.press(Role.SOUNDBOARD)
     assert box.store.recordings.live(Slot.CHILD_USER) is not None
-    assert box.sounds()[-1] == "sleepy"
+    box.step_through()
+    assert box.sounds()[-2:] == ["message_saved", "sleepy"]
 
 
 def test_rate_limited_quiet_press_leaves_running_experience(box):
