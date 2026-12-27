@@ -310,10 +310,10 @@ Grandma-La's message is now the newest and Test phone's the next one, whoever el
 
 **Red held for 3 seconds**
 
-- [ ] Hold red until the box says the invite, then let go. It beeps and records. Press red to stop: it says that it saved the message.
+- [ ] Hold red until the box says the invite, then let go. It beeps and records. Press red to stop: it says that it saved the message, or that it replaced the last one if there was one.
 - [ ] Right after that, hold red again: the invite plays again. Record, and stop it by holding red for 5 seconds: it says that the new message replaced the last one, and no other recording starts.
 - [ ] Record again and press yellow while it records: it says the same, then plays a sound.
-- [ ] Hold red, and press red again during the invite: it says that there is no message.
+- [ ] Hold red, and press red again during the invite: it says "Okay, no message right now!"
 - [ ] With a new message waiting, hold red: the message stops and the invite plays. Afterwards red still pulses for the new message.
 
 **Nothing is recorded by surprise**

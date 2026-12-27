@@ -13,7 +13,8 @@ Rules (SPEC section 3):
 - An accepted press is followed by one Hold if the button is still down after
   `hold_s`, one LongHold after `long_hold_s`, and a Release when it comes up. A
   dropped press has none of them, unless that button alone is held down for
-  `long_hold_s`: nobody slaps that long, so then it counts after all.
+  `long_hold_s`: nobody slaps that long, so then it counts after all. When the
+  accepted press came up less than `FLICKER_S` before, it goes on instead.
 - Holding the chord buttons together for `chord_hold_s` emits one ParentChord.
   Once both are down, neither press gives any of those any more. A dropped one
   still can, when the chord is given up.
@@ -35,6 +36,8 @@ from typing import Callable, Protocol, Union
 from .config import Btn, ButtonConfig
 
 log = logging.getLogger(__name__)
+
+FLICKER_S = 0.1  # a contact that opens for less than this did not end the press
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,7 @@ class ButtonArbiter:
         self._pressed_at: dict[Btn, float] = {}  # accepted presses still down
         self._holds: dict[Btn, list[type[Hold] | type[LongHold]]] = {}  # still to send, in order
         self._dropped_at: dict[Btn, float] = {}  # dropped presses still down: alone since
+        self._ended: tuple[Btn, float, float] | None = None  # last accepted press: button, down, up
         self._chord_since: float | None = None
         self._chord_fired = False
 
@@ -152,11 +156,13 @@ class ButtonArbiter:
         events: list[Event] = []
         if pressed and t - self._last_accepted >= self.cfg.lockout_s:
             events += self._accept(button, t, t)
+        elif pressed and self._ended and self._ended[0] == button and t - self._ended[2] < FLICKER_S:
+            self._pressed_at[button] = self._ended[1]
         elif pressed:
             self._dropped_at[button] = t
         elif button in self._pressed_at:  # only a release: a press starts from up
             events += self._check_hold(button, t)  # it may have come up between two ticks
-            del self._pressed_at[button]
+            self._ended = (button, self._pressed_at.pop(button), t)
             events.append(Release(button, t))
         else:
             self._dropped_at.pop(button, None)

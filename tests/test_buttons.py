@@ -183,7 +183,7 @@ def test_late_press_needs_one_button_alone_and_no_chord():
     a.edge(Y, True, 10.2)
     a.tick(15.3)
     a.edge(R, False, 15.4)
-    assert presses(a.tick(16.0)) == []  # yellow was half of the parent's chord
+    assert presses(a.tick(18.5)) == []  # yellow was half of the parent's chord
 
 
 def test_a_dropped_press_outlives_a_chord_that_is_given_up():

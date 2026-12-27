@@ -235,6 +235,17 @@ def test_red_kept_down_after_ending_a_recording_only_confirms_it(make_box):
     assert box.sounds()[-1] == "message_saved" and len(box.audio_in.calls) == 1
 
 
+def test_a_contact_that_flickers_after_ending_a_recording_starts_no_other(make_box):
+    box = talking(make_box)
+    box.finger(RED, True)
+    box.pass_time(0.5)
+    box.finger(RED, False)
+    box.pass_time(0.05)
+    box.finger(RED, True)
+    box.pass_time(5)
+    assert box.sounds()[-1] == "message_saved" and len(box.audio_in.calls) == 1
+
+
 def test_a_press_during_the_confirmation_is_a_new_press(make_box):
     box = talking(make_box)
     box.press(RED)
