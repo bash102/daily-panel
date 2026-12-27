@@ -1069,7 +1069,7 @@ def test_requests_without_a_world_are_unchanged(store, clients, clock, media):
         "evergreen_coloring_image_review": "1f55513bc9071d29",
         "evergreen_letter_image_review": "b8a464e8366561b2",
         "image": "9d0709fa0974792c",
-        "tts": "41d9a8a6c98d4871",
+        "tts": "667a6acf0560f24e",
     }
 
 

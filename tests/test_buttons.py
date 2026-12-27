@@ -1,5 +1,7 @@
 import threading
 
+import pytest
+
 from zozobox.buttons import (ButtonArbiter, ButtonInput, FakeButtonBackend, Hold, LongHold, ParentChord, Press,
                              Release)
 from zozobox.config import Btn, ButtonConfig
@@ -92,7 +94,7 @@ def test_chord_cancelled_by_release():
     a.edge(R, True, 10.0)
     a.edge(Y, True, 10.2)
     a.edge(Y, False, 12.0)
-    assert a.tick(16.0) == []
+    assert not any(isinstance(e, ParentChord) for e in a.tick(16.0))
 
 
 def test_chord_can_fire_again_after_release():
@@ -159,6 +161,42 @@ def test_press_ignored_by_the_lockout_has_no_hold_or_release():
     assert ev == []
 
 
+def test_press_ignored_by_the_lockout_counts_once_it_is_a_long_hold():
+    a, _ = arb()
+    a.edge(G, True, 10.0)
+    a.edge(G, False, 10.1)
+    ev = a.edge(R, True, 10.5) + a.tick(13.4)
+    assert ev == []
+    assert a.tick(13.5) == [Press(R, 13.5), Hold(R, 13.5), LongHold(R, 13.5)]
+    assert a.tick(20.0) == []
+    assert a.edge(R, False, 20.1) == [Release(R, 20.1)]
+
+
+def test_late_press_needs_one_button_alone_and_no_chord():
+    a, _ = arb()
+    a.edge(B, True, 10.0)
+    a.edge(G, True, 10.2)
+    assert presses(a.tick(14.0)) == []
+    a.edge(B, False, 14.1)
+    assert presses(a.tick(17.0)) == []
+    assert presses(a.tick(17.1)) == [Press(G, 17.1)]
+    a, _ = arb()
+    a.edge(R, True, 10.0)
+    a.edge(Y, True, 10.2)
+    a.tick(15.3)
+    a.edge(R, False, 15.4)
+    assert presses(a.tick(18.5)) == []
+
+
+def test_a_dropped_press_outlives_a_chord_that_is_given_up():
+    a, _ = arb()
+    a.edge(Y, True, 10.0)
+    a.edge(R, True, 10.4)
+    a.edge(Y, False, 11.0)
+    assert presses(a.tick(13.9)) == []
+    assert presses(a.tick(14.0)) == [Press(R, 14.0)]
+
+
 def test_bounce_on_release_gives_one_release():
     a, pins = arb()
     a.edge(R, True, 10.0)
@@ -174,10 +212,18 @@ def test_chord_drops_hold_and_release_of_its_buttons():
     assert ev == [Press(R, 10.0), ParentChord(15.2)]
 
 
-def test_chord_given_up_early_still_drops_them():
+@pytest.mark.parametrize("yellow, extra", [(10.2, []), (11.5, [Press(Y, 11.5)])])
+def test_chord_given_up_early_lets_a_long_hold_count_again(yellow, extra):
+    a, _ = arb()
+    ev = a.edge(R, True, 10.0) + a.edge(Y, True, yellow) + a.edge(Y, False, 12.0)
+    assert ev + a.tick(14.9) == [Press(R, 10.0), *extra]
+    assert a.tick(15.0) == [Press(R, 15.0), Hold(R, 15.0), LongHold(R, 15.0)]
+
+
+def test_chord_given_up_early_drops_a_short_hold():
     a, _ = arb()
     ev = a.edge(R, True, 10.0) + a.edge(Y, True, 10.2) + a.edge(Y, False, 10.6)
-    assert ev + a.tick(13.5) + a.edge(R, False, 13.6) == [Press(R, 10.0)]
+    assert ev + a.tick(13.5) + a.edge(R, False, 13.55) == [Press(R, 10.0)]
     # the next press is a normal one again
     assert a.edge(R, True, 14.0) + a.edge(R, False, 14.2) == [Press(R, 14.0), Release(R, 14.2)]
 

@@ -250,6 +250,11 @@ class RecordStep(WorkerStep):
         self.started_at = None  # store time when recording began
         self._cancelled = False
 
+    @property
+    def began(self) -> float:
+        """When the recording began, on the engine clock."""
+        return self._t0
+
     def start(self, eng):
         self.started_at = eng.store.now()
         self.path.parent.mkdir(parents=True, exist_ok=True)

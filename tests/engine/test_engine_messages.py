@@ -5,9 +5,8 @@ import threading
 import pytest
 
 from zozobox.audio import AlsaAudioOut, AudioConfig, CardConfig, FakeProc, FakeTake, Output
-from zozobox.buttons import ButtonArbiter
-from zozobox.config import ButtonConfig, Role
-from zozobox.engine import EngineSettings, RecordStep
+from zozobox.config import Role
+from zozobox.engine import EngineSettings
 from zozobox.leds import LedState
 from zozobox.phone_line import announce_key, Caller, dump_phone_line, invite_key, PhoneLine
 from zozobox.store import RecStatus, Slot
@@ -16,7 +15,7 @@ RED = Role.MESSAGES
 
 
 def recording(box):
-    return lambda: box.eng.current is not None and isinstance(box.eng.current.step, RecordStep)
+    return box.is_recording
 
 
 def heard(box, rec_id):
@@ -265,22 +264,12 @@ def test_another_buttons_release_and_hold_do_not_count(quiet_names):
 
 
 def test_real_button_edges_skip_hold_and_chord(quiet_names):
-    """Through the arbiter, ticked as the input thread does."""
     box = quiet_names
-    down = dict.fromkeys(box.btn.values(), False)
-    arb = ButtonArbiter(ButtonConfig(), down.get)
 
     def run(seconds, **levels):
         for role, level in levels.items():
-            btn = box.btn[Role(role)]
-            down[btn] = level
-            for ev in arb.edge(btn, level, box.clock.mono()):
-                box.eng.handle(ev)
-        for _ in range(round(seconds / 0.05)):
-            box.clock.advance(0.05)
-            for ev in arb.tick(box.clock.mono()):
-                box.eng.handle(ev)
-            box.tick()
+            box.finger(Role(role), level)
+        box.pass_time(seconds)
 
     run(1.5, messages=True)  # a long first press only starts it
     run(0.5, messages=False)
@@ -422,7 +411,7 @@ def test_led_fast_pulse_while_recording_and_no_speaker_audio(make_box):
     assert len(box.audio.plays) == n  # the engine plays nothing while recording
     box.press(Role.MESSAGES)  # stop and save
     assert box.audio.muted_plays == []  # the stop click came after unmuting
-    assert box.audio.plays[-1].path.name == "click.wav"
+    assert [p.path.stem for p in box.audio.plays[-2:]] == ["click", "message_saved"]
     box.step_through()
     assert box.led(Role.MESSAGES) is LedState.DIM
 
@@ -433,7 +422,7 @@ def test_same_press_during_recording_stops_and_saves(make_box):
     box.step_through(until=recording(box))
     box.press(Role.MESSAGES)
     box.tick()
-    assert not box.eng.busy  # red itself just stops and saves
+    assert box.playing() == ["message_saved"]
     assert box.store.recordings.live(Slot.CHILD_USER).duration_s == 6.0
 
 
@@ -445,6 +434,8 @@ def test_other_button_during_recording_saves_then_starts_it(make_box):
     box.press(Role.STORY)
     assert box.store.recordings.live(Slot.CHILD_USER) is not None  # saved first
     assert box.eng.current.name == "story"
+    assert box.playing() == ["message_saved"]
+    box.finish_audio()
     assert box.playing() == ["chunk_0"]
 
 
@@ -555,7 +546,7 @@ def test_request_plays_invite_beep_and_records(make_box):
     assert box.led(RED) is LedState.PULSE_SLOW
     assert box.audio_in.calls == []
     box.step_through()
-    assert box.sounds() == [INVITE, "beep"] and box.clicks() == 0
+    assert box.sounds() == [INVITE, "beep", "message_saved"] and box.clicks() == 0
     assert any(i.remote_key == saved(box).media for i in box.store.outbox.pending())
     assert status(box) == "started"
     box.poll_state()
@@ -720,10 +711,11 @@ def test_red_during_the_invite_cancels_without_recording(box):
     box.press(RED)
     box.hold(RED)
     box.release(RED)
-    assert not box.eng.busy and box.playing() == [] and box.clicks() == 1
+    assert box.playing() == ["message_cancelled"] and box.clicks() == 1
+    box.finish_audio()
     box.poll_state()
     assert not box.eng.busy and status(box) == "started"
-    assert box.audio_in.calls == [] and box.sounds() == [INVITE]
+    assert box.audio_in.calls == [] and box.sounds() == [INVITE, "message_cancelled"]
 
 
 def test_red_during_the_invite_cancels_it_in_quiet_hours_too(box):
@@ -742,8 +734,8 @@ def test_red_during_the_invite_cancels_it_in_quiet_hours_too(box):
     assert box.playing() == [INVITE]  # only red says no
     box.press(RED)
     box.tick()
-    assert not box.eng.busy and box.playing() == []
-    assert box.audio_in.calls == [] and box.sounds() == ["sleepy", INVITE]
+    box.step_through()
+    assert box.audio_in.calls == [] and box.sounds() == ["sleepy", INVITE, "message_cancelled"]
 
 
 def test_red_during_the_beep_changes_nothing(box):
@@ -763,7 +755,8 @@ def test_red_while_recording_only_saves(make_box):
     assert saved(box).duration_s == 6.0  # at once
     box.hold(RED)
     box.release(RED)
-    assert not box.eng.busy and box.sounds() == [INVITE, "beep"]
+    box.step_through()
+    assert box.sounds() == [INVITE, "beep", "message_saved"]
 
 
 @pytest.mark.parametrize("pressed", ["during the beep", "as it ends"])
@@ -790,7 +783,8 @@ def test_red_held_while_the_recording_reaches_its_maximum(make_box, pressed):
     box.tick(3)
     assert saved(box).duration_s == 15.0
     assert len(box.store.recordings.history(Slot.CHILD_USER)) == 1
-    assert not box.eng.busy and box.sounds() == [INVITE, "beep"]
+    box.step_through()
+    assert box.sounds() == [INVITE, "beep", "message_saved"]
 
 
 def test_other_button_during_the_invite_takes_over(box):
@@ -923,7 +917,7 @@ def test_long_hold_records_without_a_parents_request(make_box):
     assert box.playing() == [INVITE] and box.eng.current.name == "record_message"
     box.release(RED)
     box.step_through()
-    assert box.sounds() == [INVITE, "beep"] and saved(box).duration_s == 4.0
+    assert box.sounds() == [INVITE, "beep", "message_saved"] and saved(box).duration_s == 4.0
     assert saved(box).meta == {"to": "Grandma-La", "to_id": "default"}
 
 
@@ -979,14 +973,17 @@ def test_long_hold_records_when_the_message_was_purged_meanwhile(quiet_names):
     assert box.eng.current is not None and box.eng.current.name == "record_message"
 
 
-def test_long_hold_while_the_speaker_is_still_muted_only_puts_the_message_back(quiet_names):
+def test_long_hold_while_the_speaker_is_still_muted_puts_the_message_back(quiet_names):
     box = quiet_names
     line = box.store.settings.phone_line
     box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, "ben"))
     box.press(RED)
     with box.audio.speaker_muted():
         box.long_hold(RED)
-        assert not box.eng.busy and box.audio_in.calls == []
+        assert box.playing() == [] and box.audio_in.calls == []
+    box.tick()
+    assert box.playing() == ["message_busy"]
+    box.finish_audio()
     assert not heard(box, "c") and box.led(RED) is LedState.PULSE_NEW
 
 
@@ -998,7 +995,7 @@ def test_the_press_that_ends_a_recording_does_not_start_another(make_box):
     box.tick()
     box.hold(RED)
     box.long_hold(RED)
-    assert not box.eng.busy and len(box.audio_in.calls) == 1
+    assert box.playing() == ["message_saved"] and len(box.audio_in.calls) == 1
 
 
 def test_the_press_that_declines_the_invite_does_not_start_another(box):
@@ -1006,7 +1003,7 @@ def test_the_press_that_declines_the_invite_does_not_start_another(box):
     box.press(RED)
     box.tick()
     box.long_hold(RED)
-    assert not box.eng.busy and box.audio_in.calls == []
+    assert box.playing() == ["message_cancelled"] and box.audio_in.calls == []
 
 
 def test_long_hold_of_another_button_or_after_one_records_nothing(box):
@@ -1035,13 +1032,13 @@ def test_long_hold_in_quiet_hours_records_nothing(box):
     assert box.audio_in.calls == [] and INVITE not in box.sounds()
 
 
-def test_long_hold_without_a_listener_lets_the_message_play(quiet_names):
+def test_long_hold_without_a_listener_puts_the_message_back(quiet_names):
     box = quiet_names
     line = box.store.settings.phone_line
     box.store.settings.phone_line = dump_phone_line(PhoneLine(line.callers, None))
     box.press(RED)
     box.long_hold(RED)
-    assert box.playing() == ["c"] and heard(box, "c")
+    assert box.playing() == ["no_one_to_send_to"] and not heard(box, "c")
 
 
 def test_listener_changed_while_the_child_talks(make_box):

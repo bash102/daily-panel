@@ -33,6 +33,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
 log = logging.getLogger(__name__)
 
+MIC_START_S = 1.0
+
 
 # ---------------------------------------------------------------- helpers ---
 
@@ -298,6 +300,7 @@ def build_record_message(eng: "Engine", btn: Btn | None) -> Experience | None:
         """Red says no during the invite, and "done" during the recording."""
         if exp.step is invite:
             del exp.steps[exp.index + 1:]
+            eng.answer("message_cancelled")
             exp.skip_current(eng)
         elif isinstance(exp.step, RecordStep):
             exp.step.stop_and_wait(eng)  # saved; the experience ends on the next drive
@@ -307,34 +310,50 @@ def build_record_message(eng: "Engine", btn: Btn | None) -> Experience | None:
 
 
 def _reply_saved(contact: "Caller", eng: "Engine", step: RecordStep, rec, error) -> None:
+    try:
+        answer = _save_reply(contact, eng, step, rec, error)
+    except Exception as e:
+        log.exception("could not save the caller reply %s", step.path)
+        eng.log_error("record_failed", what="caller", error=repr(e))
+        answer = "message_failed"
+    eng.answer(answer, since=step.began)
+
+
+def _save_reply(contact: "Caller", eng: "Engine", step: RecordStep, rec, error) -> str:
+    """Store the take; returns the phrase that tells the child what happened."""
     store = eng.store
+    if error is None and rec is not None and rec.duration_s <= 0 and (
+            not step.stop_event.is_set() or eng.clock() - step.began >= MIC_START_S):
+        error = "no sound from the microphone"
     if error is not None or rec is None:
         log.warning("caller reply recording failed: %r", error)
         eng.log_error("record_failed", what="caller", error=repr(error))
         _discard(step.path)
-        return
+        return "message_failed"
     if rec.silent or rec.duration_s <= 0:
         log.info("caller reply silent (%.1fs); discarded, previous message kept",
                  rec.duration_s)
         _discard(rec.path)
-        store.events.append(EventType.RECORDING, {
+        eng.log_event(EventType.RECORDING, {
             "slot": Slot.CHILD_USER.value, "saved": False, "reason": "silent",
             "duration_s": rec.duration_s})
-        return
+        return "message_silent"
     rel = store.rel_media(rec.path)
     with store.db.tx():
+        before = store.recordings.live(Slot.CHILD_USER)
         r = store.recordings.put(Slot.CHILD_USER, rel, duration_s=rec.duration_s,
                                  created_at=step.started_at,
                                  held="child" in store.settings.holds,
                                  meta={"to": contact.name, "to_id": contact.id})
         line = effective(store.settings.phone_line)
         if r.id in store.recordings.not_for(None, line.caller(line.reply_contact)):
-            store.recordings.withhold(r.id)
+            r = store.recordings.withhold(r.id)
     eng.enqueue_upload(rel, rec.path)
-    store.events.append(EventType.RECORDING, {
+    eng.log_event(EventType.RECORDING, {
         "slot": Slot.CHILD_USER.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},
         media=rel)
     log.info("saved caller reply %s (%.1fs)", r.id, rec.duration_s)
+    return "message_replaced" if before is not None and r.live else "message_saved"
 
 
 def _discard(path) -> None:
