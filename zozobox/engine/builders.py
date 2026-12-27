@@ -298,20 +298,13 @@ def build_record_message(eng: "Engine", btn: Btn | None) -> Experience | None:
         """Red says no during the invite, and "done" during the recording."""
         if exp.step is invite:
             del exp.steps[exp.index + 1:]
-            _answer(exp, "message_cancelled")
+            eng.answer("message_cancelled")
             exp.skip_current(eng)
         elif isinstance(exp.step, RecordStep):
             exp.step.stop_and_wait(eng)  # saved; the experience ends on the next drive
 
     return Experience("record_message", steps, button=btn, role=Role.MESSAGES,
                       on_same_press=same_press)
-
-
-def _answer(exp: Experience, phrase: str) -> None:
-    """Say how the recording ended. When a press cuts `exp` off first, the
-    engine says it before what that press starts."""
-    exp.data["answer"] = phrase
-    exp.insert_next([PlayStep(phrase=phrase)])
 
 
 def _reply_saved(contact: "Caller", eng: "Engine", step: RecordStep, rec, error) -> None:
@@ -321,7 +314,7 @@ def _reply_saved(contact: "Caller", eng: "Engine", step: RecordStep, rec, error)
         log.exception("could not save the caller reply %s", step.path)
         eng.log_error("record_failed", what="caller", error=repr(e))
         answer = "message_failed"
-    _answer(step.exp, answer)
+    eng.answer(answer)
 
 
 def _save_reply(contact: "Caller", eng: "Engine", step: RecordStep, rec, error) -> str:
@@ -349,15 +342,13 @@ def _save_reply(contact: "Caller", eng: "Engine", step: RecordStep, rec, error) 
                                  meta={"to": contact.name, "to_id": contact.id})
         line = effective(store.settings.phone_line)
         if r.id in store.recordings.not_for(None, line.caller(line.reply_contact)):
-            store.recordings.withhold(r.id)
-        after = store.recordings.live(Slot.CHILD_USER)
+            r = store.recordings.withhold(r.id)
     eng.enqueue_upload(rel, rec.path)
     store.events.append(EventType.RECORDING, {
         "slot": Slot.CHILD_USER.value, "saved": True, "rec_id": r.id, "duration_s": rec.duration_s},
         media=rel)
     log.info("saved caller reply %s (%.1fs)", r.id, rec.duration_s)
-    replaced = before is not None and after is not None and after.id == r.id
-    return "message_replaced" if replaced else "message_saved"
+    return "message_replaced" if before is not None and r.live else "message_saved"
 
 
 def _discard(path) -> None:
@@ -424,10 +415,6 @@ def build_story(eng: "Engine", btn: Btn) -> Experience:
 
 def build_bell(eng: "Engine") -> Experience:
     return Experience("bell", [PlayStep(eng.settings.bell, output=Output.SPEAKER, label="bell")])
-
-
-def build_answer(phrase: str) -> Experience:
-    return Experience("answer", [PlayStep(phrase=phrase)])
 
 
 def build_sleepy() -> Experience:

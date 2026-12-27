@@ -41,6 +41,7 @@ from ..store.events import EventType
 from . import builders
 from .experience import Experience
 from .sources import MoodClassifier, PhraseBook, Soundboard, phrase_variants
+from .steps import PlayStep
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +109,7 @@ class Engine:
         self._recent_clips: collections.deque[Path] = collections.deque(maxlen=max(self.settings.recent_clips, 1))
         self._red_waiting = False  # a red press during a message: skip or hold?
         self._may_record = False
+        self._answer: str | None = None  # a phrase to say as soon as the box can
         self._red_waiting_until = -math.inf  # the arbiter has told by then, if it ever does
         self._chord_thread: threading.Thread | None = None  # the app handling the chord
         self._request_write_failed = False  # logged already
@@ -158,6 +160,7 @@ class Engine:
                     self._on_chord(event)
                 else:
                     log.warning("engine: unknown event %r", event)
+                self._say_answer()
             except Exception:
                 log.exception("engine: handling %r failed", event)
                 self.log_error("engine_error", where="handle", event=repr(event))
@@ -168,6 +171,7 @@ class Engine:
         with self._lock:
             self._retry_click()
             self._drive()
+            self._say_answer()
             try:
                 self._periodic()
             except Exception:
@@ -290,6 +294,10 @@ class Engine:
     def on_recording(self, active: bool) -> None:
         self._apply_leds()
 
+    def answer(self, phrase: str) -> None:
+        """Say `phrase` before the next experience, or by itself once the box is free."""
+        self._answer = phrase
+
     def pick_praise(self) -> str | None:
         names = [n for n in self.settings.praise_phrases if self.phrase_path(n) is not None]
         return self.rng.choice(names) if names else None
@@ -321,9 +329,6 @@ class Engine:
         if self._is_quiet():
             self._quiet_press(btn, role, cur)
             return
-        if cur is not None and "answer" in cur.data:  # the recording is over, only its answer plays
-            self._cancel(cur, "answered")
-            cur = None
         # The press that ends a recording or its invite must not start another.
         self._may_record = role is Role.MESSAGES and (cur is None or cur.name != "record_message")
         if cur is not None and cur.name == "messages":
@@ -349,21 +354,11 @@ class Engine:
         if cur is not None:
             self._cancel(cur, "switch")
         self._click()
-        exp = self._after_answer(cur, self._build(role, btn))
+        exp = self._build(role, btn)
         if exp is not None:
             self._begin(exp)
         else:
             self._refresh_leds()
-
-    def _after_answer(self, ended: Experience | None, exp: Experience | None) -> Experience | None:
-        """`exp`, first saying how the recording in `ended` went, if it held one."""
-        answer = None if ended is None else ended.data.get("answer")
-        if answer is None:
-            return exp
-        if exp is None:
-            return builders.build_answer(answer)
-        exp.insert_next(builders.build_answer(answer).steps)
-        return exp
 
     def _build(self, role: Role, btn: Btn) -> Experience | None:
         try:
@@ -409,12 +404,9 @@ class Engine:
                 or (cur is not None and cur.name != "messages")):
             return
         if self._is_quiet():
-            if cur is not None:
-                self._cancel(cur, "quiet")
-            self._last_sleepy = self.clock()
-            self._begin(builders.build_sleepy())
+            self._say_sleepy()
             return
-        exp = builders.build_record_message(self, ev.button) or builders.build_answer("no_one_to_send_to")
+        exp = builders.build_record_message(self, ev.button)
         if cur is not None:  # started by this press: the Hold before stopped any other
             self._cancel(cur, "record")
             cursor, heard_at = cur.data["before"]
@@ -425,10 +417,12 @@ class Engine:
             except Exception:  # the child still records
                 log.exception("could not put message %s back", cur.data["message"])
         if not self._idle():
-            exp = builders.build_answer("message_busy")
-        self._begin(exp)
-        if exp.name != "record_message":
+            self.answer("message_busy")
             return
+        if exp is None:
+            self.answer("no_one_to_send_to")
+            return
+        self._begin(exp)
         # Else it would start next, and its recording would replace this one.
         req = self.store.requests.pending(RECORD_MESSAGE)
         if req is not None:
@@ -442,23 +436,23 @@ class Engine:
             self._cancel(cur, "quiet")  # a caller reply is saved, not lost
         elif cur is not None and cur.name == "record_message" and cur.button == btn:
             cur.on_same_press(self, cur)  # red says no to the invite
-        if not sleepy and self.current is not None:
-            return
-        exp = self._after_answer(cur, builders.build_sleepy() if sleepy else None)
-        if exp is None:
-            self._may_record = role is Role.MESSAGES  # nothing said yet: a long hold gets the answer
-            return
         if sleepy:
-            self._last_sleepy = now
+            self._say_sleepy()
+        elif self.current is None and self._answer is None:
+            self._may_record = role is Role.MESSAGES  # nothing said yet: a long hold gets the answer
+
+    def _say_sleepy(self) -> None:
+        self._last_sleepy = self.clock()
         if self.current is not None:
             self._cancel(self.current, "quiet")
-        self._begin(exp)
+        self._begin(builders.build_sleepy())
 
     def _on_chord(self, ev: ParentChord) -> None:
         log.info("parent chord")
         self._red_waiting = False
         if self.current is not None:
             self._cancel(self.current, "parent_chord")
+        self._answer = None
         try:
             self.audio_out.stop_all()
         except Exception:
@@ -508,8 +502,15 @@ class Engine:
             self._click_retry_until = None
 
     # -------------------------------------------------------- experiences ---
+    def _say_answer(self) -> None:
+        if self._answer is not None and self._idle():
+            self._begin(Experience("answer", []))
+
     def _begin(self, exp: Experience) -> None:
         log.info("start %s", exp.name)
+        answer, self._answer = self._answer, None
+        if answer is not None:
+            exp.insert_next([PlayStep(phrase=answer)])
         self._red_waiting = False
         self.current = exp
         self._refresh_leds()

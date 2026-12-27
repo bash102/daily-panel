@@ -5,9 +5,8 @@ import threading
 import pytest
 
 from zozobox.audio import AlsaAudioOut, AudioConfig, CardConfig, FakeProc, FakeTake, Output
-from zozobox.buttons import ButtonArbiter
-from zozobox.config import ButtonConfig, Role
-from zozobox.engine import EngineSettings, RecordStep
+from zozobox.config import Role
+from zozobox.engine import EngineSettings
 from zozobox.leds import LedState
 from zozobox.phone_line import announce_key, Caller, dump_phone_line, invite_key, PhoneLine
 from zozobox.store import RecStatus, Slot
@@ -16,7 +15,7 @@ RED = Role.MESSAGES
 
 
 def recording(box):
-    return lambda: box.eng.current is not None and isinstance(box.eng.current.step, RecordStep)
+    return box.is_recording
 
 
 def heard(box, rec_id):
@@ -265,22 +264,12 @@ def test_another_buttons_release_and_hold_do_not_count(quiet_names):
 
 
 def test_real_button_edges_skip_hold_and_chord(quiet_names):
-    """Through the arbiter, ticked as the input thread does."""
     box = quiet_names
-    down = dict.fromkeys(box.btn.values(), False)
-    arb = ButtonArbiter(ButtonConfig(), down.get)
 
     def run(seconds, **levels):
         for role, level in levels.items():
-            btn = box.btn[Role(role)]
-            down[btn] = level
-            for ev in arb.edge(btn, level, box.clock.mono()):
-                box.eng.handle(ev)
-        for _ in range(round(seconds / 0.05)):
-            box.clock.advance(0.05)
-            for ev in arb.tick(box.clock.mono()):
-                box.eng.handle(ev)
-            box.tick()
+            box.finger(Role(role), level)
+        box.pass_time(seconds)
 
     run(1.5, messages=True)  # a long first press only starts it
     run(0.5, messages=False)
@@ -991,8 +980,10 @@ def test_long_hold_while_the_speaker_is_still_muted_puts_the_message_back(quiet_
     box.press(RED)
     with box.audio.speaker_muted():
         box.long_hold(RED)
-        assert box.playing() == ["message_busy"] and box.audio_in.calls == []
-        box.finish_audio()
+        assert box.playing() == [] and box.audio_in.calls == []
+    box.tick()
+    assert box.playing() == ["message_busy"]
+    box.finish_audio()
     assert not heard(box, "c") and box.led(RED) is LedState.PULSE_NEW
 
 

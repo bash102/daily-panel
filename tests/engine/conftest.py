@@ -14,8 +14,8 @@ import pytest
 from PIL import Image, ImageDraw
 
 from zozobox.audio import FakeAudioIn, FakeAudioOut, FakeTake, Output
-from zozobox.buttons import Hold, LongHold, ParentChord, Press, Release
-from zozobox.config import BoxConfig, LedConfig, Role
+from zozobox.buttons import ButtonArbiter, Hold, LongHold, ParentChord, Press, Release
+from zozobox.config import BoxConfig, ButtonConfig, LedConfig, Role
 from zozobox.engine.sources import phrase_base
 from zozobox.engine import (
     Engine,
@@ -24,6 +24,7 @@ from zozobox.engine import (
     FakePhraseBook,
     FakeSoundboard,
     PauseStep,
+    RecordStep,
 )
 from zozobox.leds import FakeLedBackend, LedController
 from zozobox.phone_line import Caller, PhoneLine, dump_phone_line
@@ -86,6 +87,8 @@ class Box:
         self.chords = []
         self.cfg = BoxConfig()
         self.btn = {role: btn for btn, role in self.cfg.roles.items()}
+        self._down = dict.fromkeys(self.btn.values(), False)
+        self._arbiter = ButtonArbiter(ButtonConfig(), self._down.get)
         self.eng = Engine(
             self.cfg, self.store, self.audio, self.audio_in, self.printer, self.leds,
             self.phrases, self.classifier, self.soundboard, clock=self.clock.mono,
@@ -105,6 +108,23 @@ class Box:
 
     def long_hold(self, role: Role) -> None:
         self.eng.handle(LongHold(self.btn[role], self.clock.mono()))
+
+    def finger(self, role: Role, down: bool) -> None:
+        """Press or let go of a real button: the arbiter decides what counts."""
+        btn = self.btn[role]
+        self._down[btn] = down
+        self._send(self._arbiter.edge(btn, down, self.clock.mono()))
+
+    def pass_time(self, seconds: float) -> None:
+        """Tick the arbiter and the engine, as their threads do."""
+        for _ in range(round(seconds / 0.05)):
+            self.clock.advance(0.05)
+            self._send(self._arbiter.tick(self.clock.mono()))
+            self.tick()
+
+    def _send(self, events) -> None:
+        for ev in events:
+            self.eng.handle(ev)
 
     def tap(self, role: Role) -> None:
         self.press(role)
@@ -179,6 +199,9 @@ class Box:
                     p.proc.finish()
             self.tick()
             time.sleep(0.001)
+
+    def is_recording(self) -> bool:
+        return self.eng.current is not None and isinstance(self.eng.current.step, RecordStep)
 
     def until_playing(self, stem: str) -> None:
         self.wait(lambda: stem in self.playing())
