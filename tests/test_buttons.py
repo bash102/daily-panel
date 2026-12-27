@@ -1,5 +1,7 @@
 import threading
 
+import pytest
+
 from zozobox.buttons import (ButtonArbiter, ButtonInput, FakeButtonBackend, Hold, LongHold, ParentChord, Press,
                              Release)
 from zozobox.config import Btn, ButtonConfig
@@ -92,7 +94,7 @@ def test_chord_cancelled_by_release():
     a.edge(R, True, 10.0)
     a.edge(Y, True, 10.2)
     a.edge(Y, False, 12.0)
-    assert a.tick(16.0) == []
+    assert not any(isinstance(e, ParentChord) for e in a.tick(16.0))
 
 
 def test_chord_can_fire_again_after_release():
@@ -210,10 +212,18 @@ def test_chord_drops_hold_and_release_of_its_buttons():
     assert ev == [Press(R, 10.0), ParentChord(15.2)]
 
 
-def test_chord_given_up_early_still_drops_them():
+@pytest.mark.parametrize("yellow, extra", [(10.2, []), (11.5, [Press(Y, 11.5)])])
+def test_chord_given_up_early_lets_a_long_hold_count_again(yellow, extra):
+    a, _ = arb()
+    ev = a.edge(R, True, 10.0) + a.edge(Y, True, yellow) + a.edge(Y, False, 12.0)
+    assert ev + a.tick(14.9) == [Press(R, 10.0), *extra]
+    assert a.tick(15.0) == [Press(R, 15.0), Hold(R, 15.0), LongHold(R, 15.0)]
+
+
+def test_chord_given_up_early_drops_a_short_hold():
     a, _ = arb()
     ev = a.edge(R, True, 10.0) + a.edge(Y, True, 10.2) + a.edge(Y, False, 10.6)
-    assert ev + a.tick(13.5) + a.edge(R, False, 13.6) == [Press(R, 10.0)]
+    assert ev + a.tick(13.5) + a.edge(R, False, 13.55) == [Press(R, 10.0)]
     # the next press is a normal one again
     assert a.edge(R, True, 14.0) + a.edge(R, False, 14.2) == [Press(R, 14.0), Release(R, 14.2)]
 

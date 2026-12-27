@@ -16,8 +16,8 @@ Rules (SPEC section 3):
   `long_hold_s`: nobody slaps that long, so then it counts after all. When the
   accepted press came up less than `FLICKER_S` before, it goes on instead.
 - Holding the chord buttons together for `chord_hold_s` emits one ParentChord.
-  Once both are down, neither press gives any of those any more. A dropped one
-  still can, when the chord is given up.
+  Once both are down, both presses count as dropped: when the chord is given up,
+  the one still held alone for `long_hold_s` counts again.
 
 Interpreting presses (skip / switch / "Print ignored mid-item") is the
 interaction engine's job, not this module's.
@@ -170,7 +170,8 @@ class ButtonArbiter:
         both = all(self._down[b] for b in self.cfg.chord)
         if both:
             for b in self.cfg.chord:
-                self._pressed_at.pop(b, None)
+                if self._pressed_at.pop(b, None) is not None:
+                    self._dropped_at[b] = t
         if both and self._chord_since is None:
             self._chord_since, self._chord_fired = t, False
         elif not both:
