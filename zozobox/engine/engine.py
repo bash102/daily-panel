@@ -109,7 +109,7 @@ class Engine:
         self._recent_clips: collections.deque[Path] = collections.deque(maxlen=max(self.settings.recent_clips, 1))
         self._red_waiting = False  # a red press during a message: skip or hold?
         self._may_record = False
-        self._answer: str | None = None  # a phrase to say as soon as the box can
+        self._answer: str | None = None
         self._last_chord = -math.inf
         self._red_waiting_until = -math.inf  # the arbiter has told by then, if it ever does
         self._chord_thread: threading.Thread | None = None  # the app handling the chord
@@ -410,8 +410,6 @@ class Engine:
             return
         quiet = self._is_quiet()
         exp = None if quiet else builders.build_record_message(self, ev.button)
-        # Started by this press: the Hold before stopped any other, unless quiet
-        # hours began in between. Then the child has not heard it all either.
         if cur is not None:
             self._cancel(cur, "record")
         if cur is not None and cur.name == "messages":
@@ -448,7 +446,6 @@ class Engine:
         if sleepy:
             self._say_sleepy()
         else:
-            # A long hold gets the answer, unless this press ended a recording or its invite.
             self._may_record = role is Role.MESSAGES and (cur is None or cur.name != "record_message")
 
     def _say_sleepy(self) -> None:
@@ -562,7 +559,7 @@ class Engine:
         self.log_error("experience_failed", experience=exp.name)
         self._cancel(exp, "error")
         if exp.name == "record_message" and self._answer is None:
-            self.answer("message_failed")  # it broke before there was a take to answer
+            self.answer("message_failed")
 
     def _drive(self) -> None:
         exp = self.current

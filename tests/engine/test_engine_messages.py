@@ -422,7 +422,7 @@ def test_same_press_during_recording_stops_and_saves(make_box):
     box.step_through(until=recording(box))
     box.press(Role.MESSAGES)
     box.tick()
-    assert box.playing() == ["message_saved"]  # red itself just stops and saves
+    assert box.playing() == ["message_saved"]
     assert box.store.recordings.live(Slot.CHILD_USER).duration_s == 6.0
 
 

@@ -33,7 +33,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 log = logging.getLogger(__name__)
 
-MIC_START_S = 1.0  # a microphone that gave no sample by then is broken, not silent
+MIC_START_S = 1.0
 
 
 # ---------------------------------------------------------------- helpers ---

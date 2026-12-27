@@ -173,9 +173,9 @@ def test_press_ignored_by_the_lockout_counts_once_it_is_a_long_hold():
 def test_late_press_needs_one_button_alone_and_no_chord():
     a, _ = arb()
     a.edge(B, True, 10.0)
-    a.edge(G, True, 10.2)  # leaning on two buttons
+    a.edge(G, True, 10.2)
     assert presses(a.tick(14.0)) == []
-    a.edge(B, False, 14.1)  # lifting one of them is not a press of the other
+    a.edge(B, False, 14.1)
     assert presses(a.tick(17.0)) == []
     assert presses(a.tick(17.1)) == [Press(G, 17.1)]
     a, _ = arb()
@@ -183,7 +183,7 @@ def test_late_press_needs_one_button_alone_and_no_chord():
     a.edge(Y, True, 10.2)
     a.tick(15.3)
     a.edge(R, False, 15.4)
-    assert presses(a.tick(18.5)) == []  # yellow was half of the parent's chord
+    assert presses(a.tick(18.5)) == []
 
 
 def test_a_dropped_press_outlives_a_chord_that_is_given_up():

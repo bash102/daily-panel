@@ -22,9 +22,6 @@ def talking(make_box, **kw):
     return box
 
 
-# ------------------------------------------------- how a recording ends ---
-
-
 def test_a_recording_is_confirmed_and_the_next_one_says_it_replaces_it(make_box):
     box = make_box(takes=[FakeTake(duration_s=3.0), FakeTake(duration_s=4.0)])
     box.record_reply()
@@ -178,9 +175,6 @@ def test_a_recording_stopped_in_quiet_hours_is_confirmed(make_box):
     assert box.playing() == ["sleepy"]
 
 
-# --------------------------------------------- a red hold right afterwards ---
-
-
 @pytest.mark.parametrize("ender", [RED, YELLOW])
 @pytest.mark.parametrize("gap", [0.3, 1.5])
 def test_red_held_again_after_a_recording_records_again(make_box, ender, gap):
@@ -256,9 +250,6 @@ def test_a_press_during_the_confirmation_is_a_new_press(make_box):
     assert box.playing() == [INVITE]
 
 
-# --------------------------------------------- a hold that cannot record ---
-
-
 def test_a_hold_without_a_listener_says_so(box):
     box.set_callers("Ana")
     box.press(RED)
@@ -271,7 +262,7 @@ def test_a_hold_while_the_microphone_is_busy_says_so(box):
     with box.audio.speaker_muted():
         box.long_hold(RED)
         box.tick()
-        assert box.sounds() == []  # the speaker would not play it
+        assert box.sounds() == []
     box.tick()
     assert box.sounds() == ["message_busy"]
     assert box.audio_in.calls == []
@@ -283,7 +274,7 @@ def test_a_hold_in_quiet_hours_is_answered_each_time(box):
         box.press(RED)
         box.long_hold(RED)
         box.finish_audio()
-    assert box.sounds() == ["sleepy", "sleepy"]  # the first by its press, the second by its hold
+    assert box.sounds() == ["sleepy", "sleepy"]
     assert box.audio_in.calls == [] and box.store.recordings.live(Slot.CHILD_USER) is None
 
 
@@ -296,7 +287,7 @@ def test_a_hold_in_quiet_hours_is_answered_over_a_running_story(box):
     box.press(Role.STORY)
     box.store.settings.set_quiet_hours("09:00", "12:00")
     box.press(RED)
-    assert box.playing() == ["chunk_0"]  # sleepy was said just now
+    assert box.playing() == ["chunk_0"]
     box.long_hold(RED)
     assert box.playing() == ["sleepy"]
 
