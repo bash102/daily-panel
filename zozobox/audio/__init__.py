@@ -15,7 +15,7 @@ Real backends: `AlsaAudioOut` / `AlsaAudioIn` (alsa-utils). Test doubles:
 """
 
 from .alsa import AlsaAudioIn, AlsaAudioOut, ArecordSource, create_alsa_audio, volume_percent
-from .base import AudioIn, AudioOut, Output, Playback, Recording, SpeakerMuter
+from .base import AudioIn, AudioOut, Endpoint, Output, Playback, Recording, SpeakerMuter
 from .config import AudioConfig, CardConfig, MicConfig
 from .fake import FakeAudioIn, FakeAudioOut, FakeProc, FakeTake
 from .loudness import NormalizeError, normalize
@@ -23,7 +23,7 @@ from .recording import PcmSource, record_pcm, rms_dbfs
 
 __all__ = [
     "AlsaAudioIn", "AlsaAudioOut", "ArecordSource", "AudioConfig", "AudioIn", "AudioOut",
-    "CardConfig", "FakeAudioIn", "FakeAudioOut", "FakeProc", "FakeTake", "MicConfig",
+    "CardConfig", "Endpoint", "FakeAudioIn", "FakeAudioOut", "FakeProc", "FakeTake", "MicConfig",
     "NormalizeError", "Output", "PcmSource", "Playback", "Recording", "SpeakerMuter",
     "create_alsa_audio", "normalize", "record_pcm", "rms_dbfs", "volume_percent",
 ]

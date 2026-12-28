@@ -125,7 +125,7 @@ def test_a_recorder_that_stops_late_is_still_answered(make_box, monkeypatch):
     let_go = threading.Event()
     record = box.audio_in.record
 
-    def slow(path, max_s, stop):
+    def slow(path, max_s, stop, **kw):
         let_go.wait(5)
         return record(path, max_s, threading.Event())
 
@@ -144,7 +144,7 @@ def test_a_recorder_that_stops_after_a_parent_chord_is_not_answered(make_box, mo
     let_go = threading.Event()
     record = box.audio_in.record
 
-    def slow(path, max_s, stop):
+    def slow(path, max_s, stop, **kw):
         let_go.wait(5)
         return record(path, max_s, threading.Event())
 

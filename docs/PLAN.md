@@ -84,7 +84,7 @@ class AudioOut(Protocol):
     def set_volume(self, handset: float, speaker: float) -> None   # 0..1 each, always under the fixed ceiling
 @dataclass class Recording: path: Path; duration_s: float; silent: bool
 class AudioIn(Protocol):
-    def record(self, path: Path, max_s: float, stop: threading.Event) -> Recording  # blocking
+    def record(self, path: Path, max_s: float, stop: threading.Event, *, endpoint: Endpoint | None = None) -> Recording  # blocking
 ```
 - While `record` runs, the box speaker is muted (echo and feedback).
 - `silent` = no speech above the threshold, so the caller discards the recording (SPEC §2.2).

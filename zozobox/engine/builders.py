@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from ..audio import Output
+from ..audio import Endpoint, Output
 from ..config import Btn, Role
 from ..phone_line import announce_key, effective, invite_key
 from ..printer import render_mood_card
@@ -81,8 +81,9 @@ def build_print(eng: "Engine", btn: Btn) -> Experience:
     already = store.daily.printed_today(item) or eng.print_in_flight(item)
     will_print = not already
     steps: list[Step]
-    if item == "mood":
-        steps = mood_steps(eng, will_print)
+    mood = MoodFlow(eng, will_print) if item == "mood" else None
+    if mood is not None:
+        steps = [PlayStep(phrase="ask_mood"), *mood.record_steps(eng)]
     else:
         store.content.mark_served(content.id)
         steps = {"letter": letter_steps, "weather": weather_steps,
@@ -106,7 +107,8 @@ def build_print(eng: "Engine", btn: Btn) -> Experience:
         else:
             log.info("print: %s finished after day rollover; rotation not advanced", item)
 
-    exp = Experience(f"print:{item}", steps, button=btn, role=Role.PRINT, on_complete=complete)
+    exp = Experience(f"print:{item}", steps, button=btn, role=Role.PRINT, on_complete=complete,
+                     on_same_press=mood.skip if mood is not None else None)
     exp.data.update(item=item, will_print=will_print, day=day)
     return exp
 
@@ -157,17 +159,29 @@ def coloring_steps(eng: "Engine", c: "ContentItem", will_print: bool) -> list[St
 
 
 class MoodFlow:
-    """ask -> record -> classify -> (ask again once) -> say + print."""
+    """ask -> record -> classify -> (ask again once) -> say + print.
+    Print while it listens or classifies goes straight to the card."""
 
     def __init__(self, eng: "Engine", will_print: bool):
         self.will_print = will_print
         self.attempt = 0
+        self.skipped = False
 
     def record_steps(self, eng: "Engine") -> list[Step]:
         self.attempt += 1
         rel = new_media_rel(eng, "mood")
-        return [RecordStep(eng.store.media_path(rel), eng.settings.mood_record_s,
-                           self.on_recorded, name=f"mood-record-{self.attempt}")]
+        s = eng.settings
+        return [RecordStep(eng.store.media_path(rel), s.mood_record_s, self.on_recorded,
+                           endpoint=Endpoint(s.mood_start_s, s.mood_end_s),
+                           name=f"mood-record-{self.attempt}")]
+
+    def skip(self, eng: "Engine", exp: Experience) -> None:
+        self.skipped = True
+        if isinstance(exp.step, RecordStep):
+            exp.step.stop_and_wait(eng)  # on_recorded() goes on to the card
+        else:
+            exp.skip_current(eng)
+            self.conclude(eng, exp, None)
 
     def on_recorded(self, eng: "Engine", step: RecordStep, rec, error) -> None:
         exp = step.exp
@@ -188,10 +202,15 @@ class MoodFlow:
             self.conclude(eng, exp, None)
             return
         attempt = self.attempt
+        if self.skipped:
+            self.log_pending(eng, rel, ts, attempt, reason="skipped")
+            self.conclude(eng, exp, None)
+            return
         exp.insert_next([ClassifyStep(
             rec.path, lambda e, s, r: self.on_classified(e, s, r, rel, ts),
             timeout_s=eng.settings.classify_timeout_s,
-            on_abandon=lambda e, s: self.log_pending(e, rel, ts, attempt, reason="abandoned"),
+            on_abandon=lambda e, s: self.log_pending(
+                e, rel, ts, attempt, reason="skipped" if self.skipped else "abandoned"),
         )])
 
     @staticmethod
@@ -230,11 +249,6 @@ class MoodFlow:
             steps += _print_tail("mood", lambda: render_mood_card(label),
                                  extra={"mood": label or "all"})
         exp.insert_next(steps)
-
-
-def mood_steps(eng: "Engine", will_print: bool) -> list[Step]:
-    flow = MoodFlow(eng, will_print)
-    return [PlayStep(phrase="ask_mood"), *flow.record_steps(eng)]
 
 
 # --------------------------------------------------------------- messages ---

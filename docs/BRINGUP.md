@@ -246,7 +246,7 @@ Checked on the Pi (formula vs. `amixer` after `sset -M`; the handset differs onl
 - [ ] Refresh **Home → Box processes** twice a minute apart. Confirm engine and sync are running with stable restart counts and the expected nightly schedule. Check **Sync** for a fresh successful pass. A green `/healthz` only proves the web app responds. Investigate missing reports, retries or growing counts in `journalctl -u app-zozobox --since "10 minutes ago"`.
 - [ ] Every accepted press clicks on the box speaker.
 - [ ] Print goes through the rotation letter → weather → mood → coloring, and each prints once. A fifth press replays the audio with no card. The Print LED pulses gently until all four have printed.
-- [ ] **Mood:** answer "happy", and you hear "You feel happy!" and get the happy face. Stay silent, and you get four faces. Unplug the network and answer: you get four faces, and within the hour the supervisor's mood reprocess job labels the take (`journalctl -u app-zozobox -g '^mood:'`).
+- [ ] **Mood:** answer "happy", and you hear "You feel happy!" and get the happy face. The box stops listening about a second after you do. Stay silent, and you get four faces after about 5 s; press Print while it listens, and you get them right away. Unplug the network and answer: you get four faces, and within the hour the supervisor's mood reprocess job labels the take (`journalctl -u app-zozobox -g '^mood:'`).
 - [ ] Story plays. Pressing again skips a chunk. Once the story is heard, the Story LED goes dim.
 - [ ] Soundboard plays a different clip each press.
 

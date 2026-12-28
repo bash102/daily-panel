@@ -35,16 +35,17 @@ Design principle: every interaction is a single press, and the box must survive 
 Each item is a multi-step audio sequence that ends in a print.
 - **Letter of the day:** announce the letter → repeat-after-me vocabulary ("B… ball! Can you say ball?"; prompt + pause, no speech recognition) → print a letter card with a drawing to color.
 - **Weather:** spoken summary ("Sunny and cold, wear your jacket") → print a weather icon. The location is set on the dashboard.
-- **Mood:** "How are you feeling?" → record → cloud speech-to-text matches the answer to one of **happy, mad, sad, neutral**.
+- **Mood:** "How are you feeling?" → record until the child stops talking (or for 5 s if they say nothing) → cloud speech-to-text matches the answer to one of **happy, mad, sad, neutral**.
   - Recognized: "You feel happy!" → print that face.
   - Spoke but not recognized: ask once more → print all four faces, log `unknown`.
   - Silent: print all four faces.
+  - Print pressed while the box listens or works out the answer: print all four faces right away. Anything said is recognized later.
   - Offline: queue the audio, recognize it later, keep the original timestamp.
   - Every run is logged with its audio, transcript, label and source. The first mood of the day counts as "today's mood".
 - **Coloring page:** a generated line-art page.
 
 **Print rules**
-- Pressing Print while an item is playing does nothing. The next press after the item finishes moves to the next item. An item prints only if its sequence completed.
+- Pressing Print while an item is playing does nothing, except to skip the wait for a mood answer. The next press after the item finishes moves to the next item. An item prints only if its sequence completed.
 - Each item prints at most **once per day**. After that the item still plays its audio, as often as he likes, and skips the print.
 - The rotation restarts at Letter each morning.
 - Reprints from the parent dashboard are unlimited, don't count toward the daily limit, and are archived as separate print events.

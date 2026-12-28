@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Callable, Iterator, Sequence
 
-from .base import Output, Playback, Proc, Recording, SpeakerMuter, muted, reap
+from .base import Endpoint, Output, Playback, Proc, Recording, SpeakerMuter, muted, reap
 from .config import AudioConfig, CardConfig, MicConfig
 from .recording import record_pcm
 
@@ -414,7 +414,8 @@ class AlsaAudioIn:
     def muter(self) -> SpeakerMuter | None:
         return self._muter
 
-    def record(self, path: Path, max_s: float, stop: threading.Event) -> Recording:
+    def record(self, path: Path, max_s: float, stop: threading.Event, *,
+               endpoint: Endpoint | None = None) -> Recording:
         mic = self.cfg.mic
         with self._lock, muted(self._muter):
             try:
@@ -452,6 +453,7 @@ class AlsaAudioIn:
                     source, path, max_s, stop,
                     rate=mic.rate, channels=mic.channels, chunk_s=mic.chunk_s,
                     speech_dbfs=mic.speech_dbfs, min_speech_s=mic.min_speech_s,
+                    endpoint=endpoint,
                 )
             finally:
                 done.set()

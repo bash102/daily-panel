@@ -85,7 +85,9 @@ mixer_control = "Mic"
 # Engine tunables (docs/ENGINE.md). click/beep default to the generated
 # chimes in <data_dir>/chimes/.
 # repeat_pause_s = 3.0
-# mood_record_s = 8.0
+# mood_record_s = 8.0                # longest mood answer
+# mood_start_s = 5.0                 # give up when the child says nothing for this long
+# mood_end_s = 1.2                   # quiet after speech that ends the answer
 # recent_clips = 5
 
 [app]

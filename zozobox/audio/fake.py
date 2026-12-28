@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Iterator
 
 from .alsa import clamp01
-from .base import Output, Playback, Recording, SpeakerMuter, muted
+from .base import Endpoint, Output, Playback, Recording, SpeakerMuter, muted
 
 
 class FakeProc:
@@ -169,11 +169,14 @@ class FakeAudioIn:
         self.muter = muter
         self.min_speech_s = min_speech_s
         self.calls: list[tuple[Path, float]] = []
+        self.endpoints: list[Endpoint | None] = []
         self.muted_during: list[bool] = []
 
-    def record(self, path: Path, max_s: float, stop: threading.Event) -> Recording:
+    def record(self, path: Path, max_s: float, stop: threading.Event, *,
+               endpoint: Endpoint | None = None) -> Recording:
         path = Path(path)
         self.calls.append((path, max_s))
+        self.endpoints.append(endpoint)
         take = self.takes.pop(0) if self.takes else self.default
         with muted(self.muter):
             self.muted_during.append(bool(getattr(self.muter, "speaker_is_muted", False)))

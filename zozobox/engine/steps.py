@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from ..audio import Output, Playback
+from ..audio import Endpoint, Output, Playback
 
 if TYPE_CHECKING:  # pragma: no cover
     from .engine import Engine
@@ -225,7 +225,7 @@ class WorkerStep(Step):
 
 
 class RecordStep(WorkerStep):
-    """Record from the mic into `path` for up to `max_s`.
+    """Record from the mic into `path` for up to `max_s`, or until `endpoint`.
 
     on_result(eng, step, recording_or_None, error) runs once with the take.
     - `request_stop()` ends the take early; it is still delivered.
@@ -240,12 +240,14 @@ class RecordStep(WorkerStep):
     recording = True
 
     def __init__(self, path: Path, max_s: float, on_result: Callable, *,
-                 save_on_cancel: bool = False, name: str = "record"):
+                 save_on_cancel: bool = False, endpoint: Endpoint | None = None,
+                 name: str = "record"):
         super().__init__()
         self.path = Path(path)
         self.max_s = max_s
         self.on_result = on_result
         self.save_on_cancel = save_on_cancel
+        self.endpoint = endpoint
         self.name = name
         self.started_at = None  # store time when recording began
         self._cancelled = False
@@ -262,7 +264,7 @@ class RecordStep(WorkerStep):
         super().start(eng)
 
     def work(self, eng, stop):
-        rec = eng.audio_in.record(self.path, self.max_s, stop)
+        rec = eng.audio_in.record(self.path, self.max_s, stop, endpoint=self.endpoint)
         if self._cancelled and not self.save_on_cancel:
             _unlink(self.path)
         return rec

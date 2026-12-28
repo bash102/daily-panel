@@ -157,8 +157,18 @@ class Recording:
     silent: bool
 
 
+@dataclass(frozen=True)
+class Endpoint:
+    """End a take by itself: `end_s` of quiet after speech, or `start_s` with
+    no speech at all."""
+
+    start_s: float
+    end_s: float
+
+
 class AudioIn(Protocol):
-    def record(self, path: Path, max_s: float, stop: threading.Event) -> Recording: ...  # blocking
+    def record(self, path: Path, max_s: float, stop: threading.Event, *,
+               endpoint: Endpoint | None = None) -> Recording: ...  # blocking
 
 
 def muted(muter: SpeakerMuter | None) -> ContextManager[None]:
