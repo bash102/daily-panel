@@ -170,7 +170,7 @@ def test_print_skips_the_wait_for_an_answer(make_box):
     assert box.store.daily.print_item != "mood"  # done: the next press moves on
 
 
-def test_skipping_after_she_spoke_keeps_the_answer_for_later(make_box):
+def test_skipping_after_the_child_spoke_keeps_the_answer_for_later(make_box):
     box = make_box(takes=[FakeTake(duration_s=2.0, wait_for_stop=True)])
     start_mood(box)
     box.step_through(until=box.is_recording)
