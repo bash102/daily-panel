@@ -7,7 +7,8 @@
  *   POST /twilio/voice             turn away | <Gather> 4-digit PIN | greeting + menu or <Record>
  *   POST /twilio/pin               check PIN -> menu or <Record> | retry | hang up
  *   POST /twilio/menu              reply contact: menu prompt; Digits=1 play, Digits=2 record
- *   POST /twilio/recorded          <Record> action: thank you + goodbye
+ *   POST /twilio/recorded          <Record> action: listen, send or delete?
+ *   POST /twilio/review            Digits=1 listen, 2 send, 3 delete; no key sends it
  *   POST /twilio/recording-status  recordingStatusCallback: archive to R2, delete from Twilio
  *
  * Every request has already passed X-Twilio-Signature validation (app.ts).
@@ -24,6 +25,12 @@ import { gather, hangup, pause, play, record, redirect, say, twiml, twimlRespons
 export const MAX_RECORD_S = 120;
 export const CALL_AUTH_TTL_MS = 2 * 3600_000;
 export const MAX_INGEST_ATTEMPTS = 12;
+/** A caller who hung up while choosing: their message is sent this long after the last key. Longer than listening back takes. */
+export const REVIEW_MS = 3 * 60_000;
+/** Listening back waits this often, 2 s each, for Twilio to have the audio. */
+const MAX_AUDIO_WAITS = 5;
+/** Media tokens for Twilio's own copy of a recording: this, then its sid. */
+export const TWILIO_MEDIA_PREFIX = "twilio/";
 
 const LIMIT_REACHED = "You've already left your messages for today. Please call again tomorrow!";
 /** Longer than any local day, the 25 hour one included. */
@@ -252,11 +259,91 @@ export async function handleRecorded(d: Deps, p: URLSearchParams): Promise<Respo
         : twiml(say(HEARD_NOTHING_GOODBYE, v), hangup()),
     );
   }
-  return twimlResponse(twiml(say("Thank you! Your message is saved. Goodbye!", v), hangup()));
+  const sid = p.get("RecordingSid") ?? "";
+  if (!RECORDING_SID_RE.test(sid)) return saved(d);
+  if (p.get("Digits") === "hangup") {
+    await keepRecording(d, sid, p.get("CallSid") ?? "");
+    return saved(d);
+  }
+  await d.repo.setReview(sid, p.get("CallSid") ?? "", "open", iso(d.now()));
+  return twimlResponse(reviewTwiml(d, sid));
+}
+
+function saved(d: Deps): Response {
+  return twimlResponse(twiml(say("Thank you! Your message is saved. Goodbye!", d.settings.voice), hangup()));
+}
+
+/** `before` plays inside the <Gather>, so a key works at any time. */
+function reviewTwiml(d: Deps, sid: string, before = ""): string {
+  const action = `/twilio/review?sid=${sid}`;
+  return twiml(
+    gather(
+      { input: "dtmf", numDigits: 1, timeout: 10, action, method: "POST" },
+      before,
+      say("To listen to your message, press 1. To send it, press 2, or just hang up. To delete it, press 3.", d.settings.voice),
+    ),
+    redirect(action),
+  );
+}
+
+async function keepRecording(d: Deps, sid: string, callSid: string): Promise<void> {
+  await d.repo.setReview(sid, callSid, "keep", iso(d.now()));
+  const row = await d.repo.getIngest(sid);
+  if (row) await settleRecording(d, row);
+}
+
+/** Only deleting loses the message: silence and hanging up keep it. */
+export async function handleReview(d: Deps, p: URLSearchParams, url: URL): Promise<Response> {
+  const v = d.settings.voice;
+  const line = await requireListed(d, p);
+  if (line instanceof Response) return line;
+  const sid = url.searchParams.get("sid") ?? "";
+  const callSid = p.get("CallSid") ?? "";
+  const review = await d.repo.getReview(sid);
+  if (!review || review.call_sid !== callSid) return twimlResponse(twiml(hangup()));
+  const waits = Number(url.searchParams.get("wait") ?? "0");
+  const digit = p.get("Digits") || (waits > 0 ? "1" : "");
+  if (digit === "" || digit === "2") {
+    if (review.choice === "open") await keepRecording(d, sid, callSid);
+    return saved(d);
+  }
+  const row = await d.repo.getIngest(sid);
+  if (review.choice === "keep" || row?.status === "stored" || (row?.status === "done" && review.choice !== "delete")) {
+    return twimlResponse(twiml(say("Your message has already been sent. Goodbye!", v), hangup()));
+  }
+  if (digit === "3" || review.choice === "delete") {
+    await d.repo.setReview(sid, callSid, "delete", iso(d.now()));
+    if (row) await settleRecording(d, row);
+    const deleted = "Your message is deleted.";
+    if (line.isReplyContact) return twimlResponse(menuTwiml(d, line.child, deleted));
+    return twimlResponse(
+      twiml(
+        gather(
+          { input: "dtmf", numDigits: 1, timeout: 8, action: "/twilio/menu", method: "POST" },
+          say(`${deleted} To record a new one, press 1.`, v),
+        ),
+        say("Thank you for calling. Goodbye!", v),
+        hangup(),
+      ),
+    );
+  }
+  await d.repo.setReview(sid, callSid, "open", iso(d.now()));
+  if (digit !== "1") return twimlResponse(reviewTwiml(d, sid, say("Sorry, I didn't get that.", v)));
+  if (!row) {
+    // The status callback, which says that the audio is ready, has not come yet.
+    if (waits >= MAX_AUDIO_WAITS) return twimlResponse(reviewTwiml(d, sid, say("Sorry, I can't play it right now.", v)));
+    return twimlResponse(twiml(pause(2), redirect(`/twilio/review?sid=${sid}&wait=${waits + 1}`)));
+  }
+  const token = await signMediaToken(
+    TWILIO_MEDIA_PREFIX + sid,
+    d.now().getTime() + MEDIA_TOKEN_TTL_MS,
+    d.settings.mediaSigningKey,
+  );
+  return twimlResponse(reviewTwiml(d, sid, play(`${d.settings.publicBaseUrl}/media/${token}`)));
 }
 
 /**
- * recordingStatusCallback: queue the ingest, then try it right away. It has no
+ * recordingStatusCallback: queue the ingest, then settle it right away. It has no
  * From, so the caller comes from the call as it was let in. The list is not
  * checked again: <Record> is only sent to a listed caller, and the one message
  * it takes is kept under their id even if they are removed meanwhile. Calls the
@@ -289,8 +376,27 @@ export async function handleRecordingStatus(d: Deps, p: URLSearchParams): Promis
     iso(now),
   );
   const row = await d.repo.getIngest(sid);
-  if (row) await ingestRecording(d, row);
+  if (row) await settleRecording(d, row);
   return new Response("ok", { status: 200 });
+}
+
+/**
+ * Do what the caller chose. While they are still choosing, or before the call
+ * has got that far, the recording waits here; the cron sends it once REVIEW_MS
+ * have passed.
+ */
+export async function settleRecording(d: Deps, row: IngestRow): Promise<void> {
+  if (row.status === "pending") {
+    const review = await d.repo.getReview(row.recording_sid);
+    if (review?.choice === "delete") {
+      row = { ...row, status: "rejected" };
+      await d.repo.updateIngest(row.recording_sid, "rejected", iso(d.now()));
+    } else if (review?.choice !== "keep") {
+      const since = parseIso(review?.updated_at ?? row.updated_at);
+      if (since && d.now().getTime() - since.getTime() < REVIEW_MS) return;
+    }
+  }
+  await ingestRecording(d, row);
 }
 
 /**
@@ -325,7 +431,7 @@ export async function ingestRecording(d: Deps, row: IngestRow): Promise<void> {
     if (row.status === "pending" && row.caller_id === null) row = await identifyOldCall(d, row);
     if (row.status === "rejected") {
       await d.twilio.deleteRecording(sid);
-      await d.repo.updateIngest(sid, "done", iso(d.now()), { error: "rejected: call not let in" });
+      await d.repo.updateIngest(sid, "done", iso(d.now()), { error: "rejected: call not let in, or deleted by the caller" });
       return;
     }
     if (row.status === "pending") {

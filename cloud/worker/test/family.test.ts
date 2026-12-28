@@ -235,6 +235,7 @@ describe("PUT /family/messages/<id>", () => {
     };
     for (const c of ["1", "2"]) {
       await callIn();
+      await w.deps.repo.setReview("RE" + c.repeat(32), CALL.CallSid, "keep", w.clock.now().toISOString());
       await handleRequest(
         w.deps,
         await twilioPost("/twilio/recording-status", {

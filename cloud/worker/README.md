@@ -2,7 +2,7 @@
 
 Cloudflare Worker for the button box (SPEC 7.0, 7.2, 7.3; PLAN M8):
 
-- **The caller line**: a Twilio voice webhook. Only callers on the parents' list get in; anyone else hears one sentence and the call ends. Listed callers record a message for the child (up to 120 s). The reply contact first gets a menu: press 1 to hear the child's latest published message, or press 2 to record.
+- **The caller line**: a Twilio voice webhook. Only callers on the parents' list get in; anyone else hears one sentence and the call ends. Listed callers record a message for the child (up to 120 s), and can listen back, send it or delete it. The reply contact first gets a menu: press 1 to hear the child's latest published message, or press 2 to record.
 - **The message page**: a listed caller with a private link records a message in their phone's browser, without calling. The reply contact also hears the child's latest published message there.
 - **Review timer**: The child's replies publish `review_delay_s` (default 1 hour) after recording. The review clock pauses during quiet hours. A message a parent approved on the box has no delay. A cron every 5 minutes publishes due messages and texts the reply contact, if they have a number, once for each one.
 - **Archive**: R2 bucket `ARCHIVE` is the primary copy. Callers' recordings are copied from Twilio into R2, then deleted from Twilio.
@@ -66,7 +66,7 @@ Needs Node 22 or later. The tests use `node:sqlite`, which may print an Experime
 8. In the Twilio console, under Phone Numbers, open the number and set:
    - **A call comes in**: Webhook, `POST https://<PUBLIC_BASE_URL host>/twilio/voice`.
    - Leave the SMS webhook empty. The worker only sends texts.
-   - The other URLs (`/twilio/pin`, `/twilio/menu`, `/twilio/recorded`, `/twilio/recording-status`) are set by the TwiML itself.
+   - The other URLs (`/twilio/pin`, `/twilio/menu`, `/twilio/recorded`, `/twilio/review`, `/twilio/recording-status`) are set by the TwiML itself.
 9. On the Pi, set `ZOZOBOX_CLOUD_URL=<PUBLIC_BASE_URL>` and `ZOZOBOX_BOX_TOKEN`, then run `python -m zozobox.sync run`.
 10. Smoke test: `curl -H "Authorization: Bearer $BOX_TOKEN" $PUBLIC_BASE_URL/api/health`. Then call the number.
 
@@ -100,6 +100,10 @@ For the rest (box backup, checks, order and the way back), follow [docs/DEPLOY.m
 
 No migration: deploy it, before the box gets the new version. See [docs/DEPLOY.md, "Updating the phone line for private links"](../../docs/DEPLOY.md#updating-the-phone-line-for-private-links), which also says what to do before going back.
 
+## Upgrading a worker from before listening back
+
+`migrations/0007` only adds a table, so the old worker keeps working on the migrated database. The new worker needs it: apply it first, then deploy. See [docs/DEPLOY.md, "Updating the phone line for listening back"](../../docs/DEPLOY.md#updating-the-phone-line-for-listening-back).
+
 ## Behavior notes
 
 **Who can call**
@@ -121,7 +125,12 @@ No migration: deploy it, before the box gets the new version. See [docs/DEPLOY.m
 - The line-wide limit locks the line for every number except `REPLY_CONTACT_NUMBER`, and also sends one text.
 
 **Daily limit**
-- A caller with `per_day` in the list can leave that many messages between midnights in the configured timezone, by phone and from the message page together. Empty, rejected and failed recordings don't count. Only messages stored within moments of each other, or a call that was already recording, can go over. The page has its own limit for a caller without `per_day` ([docs/SYNC.md, "The message page"](../../docs/SYNC.md#the-message-page)).
+- A caller with `per_day` in the list can leave that many messages between midnights in the configured timezone, by phone and from the message page together. Empty, rejected, failed and deleted recordings don't count. Only messages stored within moments of each other, or a call that was already recording, can go over. The page has its own limit for a caller without `per_day` ([docs/SYNC.md, "The message page"](../../docs/SYNC.md#the-message-page)).
+
+**Listening back**
+- After recording, a caller presses 1 to listen, 2 to send or 3 to delete. No key sends it, and so does hanging up. The choice is in `recording_reviews`.
+- The recording stays at Twilio until then: it is not in R2, and the box does not see it. A deleted one is only deleted from Twilio.
+- Twilio does not say when someone hangs up while choosing. The cron sends their message 3 minutes after their last key (`REVIEW_MS`), so it can take up to 8 minutes. Hanging up while still recording, or pressing 2, sends it at once.
 
 **Message page**
 - Each `/family/*` request needs the secret from a private link. It is checked against the hashes in the list, read at that moment. Turning a link off takes effect when the box's config arrives. The routes are in [docs/SYNC.md, "The message page"](../../docs/SYNC.md#the-message-page).
@@ -129,7 +138,7 @@ No migration: deploy it, before the box gets the new version. See [docs/DEPLOY.m
 
 **Playback**
 - Only the reply contact can hear the child's messages, by phone or on their message page: the newest published one that has not been withheld. Someone newly chosen as the reply contact hears it too.
-- `<Play>` uses `/media/<token>`. The token is HMAC-SHA256 signed and expires after 10 minutes, and only keys under `recordings/` can be played.
+- `<Play>` uses `/media/<token>`. The token is HMAC-SHA256 signed and expires after 10 minutes, and only keys under `recordings/`, and a caller's own new recording at Twilio (`twilio/<sid>`), can be played.
 
 **Publishing**
 - The review clock runs only outside quiet hours. Quiet hours are local wall-clock times in the configured timezone and may span midnight.

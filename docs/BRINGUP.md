@@ -277,11 +277,13 @@ Every message in this part should last about 10 seconds, or the red button check
 - [ ] Run `zbox zozobox.content bootstrap` (DEPLOY.md, "Run content by hand"): "A message from Test phone!" is in **Approvals**, or already approved if spoken phrases don't wait for approval.
 - [ ] Approve it, if it is waiting: it leaves **Approvals**.
 - [ ] Call 3, phone B: the line says "Hi Test phone!" and asks for a message, without a PIN or a menu.
-- [ ] Say "First message", count to ten and press `#`: the line thanks you.
+- [ ] Say "Wrong message", count to ten and press `#`: the line offers to listen, send or delete.
+- [ ] Press 1: you hear it, and the choice again. Press 3: it says that the message is deleted, and offers a new one.
+- [ ] Press 1, say "First message", count to ten, press `#` and then 2: the line thanks you.
 - [ ] Wait a minute and look at the red button: it pulses gently.
-- [ ] Call 4, phone B: say "Second message", count to ten and press `#`. After a minute, open **Recordings**. Under **Messages for <name>** there is one message from Test phone, and playing it there gives "Second message". (**History** also lists the one it replaced.)
+- [ ] Call 4, phone B: say "Second message", count to ten and hang up. After a minute, open **Recordings**. Under **Messages for <name>** there is one message from Test phone, and playing it there gives "Second message". (**History** also lists the one it replaced.)
 - [ ] Call 5, phone A: the line says "Hi Grandma-La! Welcome." and offers the menu, without a PIN.
-- [ ] Press 2, say "Grandma-La's message", count to ten and press `#`: after a minute it is on **Recordings** too.
+- [ ] Press 2, say "Grandma-La's message", count to ten, press `#` and then 2: after a minute it is on **Recordings** too.
 
 **Red button**
 
@@ -332,7 +334,7 @@ The second half restarts only this box. Don't pull the plug: other apps run on t
 
 **A held message and the daily limit**
 - [ ] Set Test phone's **Their messages** to **Wait for my OK** and save. Press red until every message has played: the red light is dim.
-- [ ] Call 7, phone B: say "Held message" and press `#`: the line says "Thank you! Your message is saved. Goodbye!"
+- [ ] Call 7, phone B: say "Held message", press `#` and then 2: the line says "Thank you! Your message is saved. Goodbye!"
 - [ ] After a minute, the red light is still dim and **Approvals** shows the message.
 - [ ] Approve it: the red button pulses. Press red: you hear "Held message".
 - [ ] Set Test phone's **Messages per day** to 1, save, and wait a minute.
