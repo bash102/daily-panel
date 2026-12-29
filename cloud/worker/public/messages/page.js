@@ -15,15 +15,16 @@ const TEXT = {
     loading: "One moment...",
     ready: (child) => `Press Record and talk to ${child}, for up to 2 minutes. Nothing is sent until you press Send.`,
     recording: "Recording. Press Stop when you're done.",
-    review: (child) => `Not sent yet! Press Send so ${child} gets your message.`,
+    unsent: (text) => `Not sent yet! ${text}`,
+    review: (child) => `Press Send so ${child} gets your message.`,
     sending: "Sending. Please keep this page open.",
     sent: (child) => `Sent! It's on its way to ${child}'s box. If you send another one, it replaces this one.`,
     sentLast: (child) => `Sent! It's on its way to ${child}'s box. That was your last message for today. Please come back tomorrow!`,
     refused: "This link isn't working. If you just got it, wait a few minutes and press Try again. Otherwise, ask for a new one.",
     dead: "This link doesn't work any more. Please ask for a new one.",
     limit: "You've already sent your messages for today. Please come back tomorrow!",
-    offline: "Not sent yet! Check your connection and press Send again.",
-    notSent: "Not sent yet! Please wait a moment and press Send again.",
+    offline: "Check your connection and press Send again.",
+    notSent: "Please wait a moment and press Send again.",
     notLoaded: "This didn't load. Please wait a moment and press Try again.",
     silent: "That recording is silent. Check that nothing covers the microphone, then press Record.",
     blocked: "The microphone is blocked. Allow it when asked, or open this link in Safari or Chrome.",
@@ -45,15 +46,16 @@ const TEXT = {
     loading: "Un momento...",
     ready: (child) => `Premi Registra e lascia un messaggio per ${child}, fino a 2 minuti. Il messaggio parte solo quando premi Invia.`,
     recording: "Registrazione in corso. Premi Ferma quando hai finito.",
-    review: (child) => `Non ancora inviato! Premi Invia per far arrivare il messaggio a ${child}.`,
+    unsent: (text) => `Non ancora inviato! ${text}`,
+    review: (child) => `Premi Invia per far arrivare il messaggio a ${child}.`,
     sending: "Invio in corso. Tieni aperta questa pagina.",
     sent: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Se ne mandi un altro, sostituisce questo.`,
     sentLast: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Per oggi hai già inviato i tuoi messaggi. Torna domani!`,
     refused: "Questo link non funziona. Se l'hai appena ricevuto, aspetta qualche minuto e premi Riprova. Altrimenti, chiedine uno nuovo.",
     dead: "Questo link non funziona più. Chiedine uno nuovo.",
     limit: "Per oggi hai già inviato i tuoi messaggi. Torna domani!",
-    offline: "Non ancora inviato! Controlla la connessione e premi di nuovo Invia.",
-    notSent: "Non ancora inviato! Aspetta un momento e premi di nuovo Invia.",
+    offline: "Controlla la connessione e premi di nuovo Invia.",
+    notSent: "Aspetta un momento e premi di nuovo Invia.",
     notLoaded: "Caricamento non riuscito. Aspetta un momento e premi Riprova.",
     silent: "Nella registrazione non si sente nulla. Controlla che niente copra il microfono, poi premi Registra.",
     blocked: "Il microfono è bloccato. Consentilo quando richiesto, oppure apri il link in Safari o Chrome.",
@@ -62,8 +64,6 @@ const TEXT = {
     failed: "Non ha funzionato. Riprova.",
   },
 };
-
-const STATUS_BOX = { review: "unsent", offline: "unsent", notSent: "unsent", sent: "sent", sentLast: "sent" };
 
 const $ = (id) => document.getElementById(id);
 const secret = location.hash.slice(1);
@@ -101,8 +101,9 @@ function render() {
   document.title = t.title;
   setText("title", open ? t.hello(me.name) : t.title);
   const shown = refused ? "refused" : statusKey;
-  setText("status", say(shown));
-  $("status").className = STATUS_BOX[shown] ?? "";
+  const waiting = unsent && shown !== "loading" && shown !== "sending";
+  setText("status", waiting ? t.unsent(say(shown)) : say(shown));
+  $("status").className = waiting ? "unsent" : shown === "sent" || shown === "sentLast" ? "sent" : "";
   $("reload").hidden = !refused && statusKey !== "notLoaded";
   setText("reload", t.reload);
 
