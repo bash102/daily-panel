@@ -616,6 +616,18 @@ Before going back to an older box version, or to an older worker, give every cal
 - **An older box** can't read a list with a caller who has no number. It acts as if no list were saved: only `REPLY_CONTACT_NUMBER` can call, and holds and daily limits are gone. With or without numbers, it sends the list without the links, so every link stops working. The links work again after you update, unless the phone line was saved on the older version.
 - **An older worker** has no message page, so every link stops working. If its stored list has a caller without a number, nobody can call, and nothing is published or texted, until the box sends a list it accepts. If that happened, give every caller a number or remove them, and save.
 
+## Updating the phone line for listening back
+
+Callers can listen to their message, send it or delete it before it goes to the box. Only the worker changes, and the box needs no update, so do this at any time before or after the merge. From `cloud/worker` on the computer you deploy from:
+
+```bash
+npm ci
+npm run migrate:remote
+npm run deploy
+```
+
+**Migrate first:** the new worker needs the table that `0007` adds, and saves no messages without it. The old worker keeps working on the migrated database, so going back needs only a deploy of the older version. Then call the line, leave a message and press 1 to hear it.
+
 ## Changing over to the Azure voice
 
 This applies once, to a box that already runs with the OpenAI voice. **Merging deploys the Pi, so add the Azure values before the merge.** Without them the box makes no new content, and the story button soon says only that the story is still being made.

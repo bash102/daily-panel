@@ -35,16 +35,17 @@ Design principle: every interaction is a single press, and the box must survive 
 Each item is a multi-step audio sequence that ends in a print.
 - **Letter of the day:** announce the letter → repeat-after-me vocabulary ("B… ball! Can you say ball?"; prompt + pause, no speech recognition) → print a letter card with a drawing to color.
 - **Weather:** spoken summary ("Sunny and cold, wear your jacket") → print a weather icon. The location is set on the dashboard.
-- **Mood:** "How are you feeling?" → record → cloud speech-to-text matches the answer to one of **happy, mad, sad, neutral**.
+- **Mood:** "How are you feeling?" → record until the child stops talking (or for 5 s if they say nothing) → cloud speech-to-text matches the answer to one of **happy, mad, sad, neutral**.
   - Recognized: "You feel happy!" → print that face.
   - Spoke but not recognized: ask once more → print all four faces, log `unknown`.
   - Silent: print all four faces.
+  - Print pressed while the box listens or works out the answer: print all four faces right away. Anything said is recognized later.
   - Offline: queue the audio, recognize it later, keep the original timestamp.
   - Every run is logged with its audio, transcript, label and source. The first mood of the day counts as "today's mood".
 - **Coloring page:** a generated line-art page.
 
 **Print rules**
-- Pressing Print while an item is playing does nothing. The next press after the item finishes moves to the next item. An item prints only if its sequence completed.
+- Pressing Print while an item is playing does nothing, except to skip the wait for a mood answer. The next press after the item finishes moves to the next item. An item prints only if its sequence completed.
 - Each item prints at most **once per day**. After that the item still plays its audio, as often as he likes, and skips the print.
 - The rotation restarts at Letter each morning.
 - Reprints from the parent dashboard are unlimited, don't count toward the daily limit, and are archived as separate print events.
@@ -159,8 +160,8 @@ Total about $8–12/month, under the $30 cap.
 - **Only people on the list can leave a message**, by phone from a listed number or with their private link (below). Parents keep the list on the dashboard: up to 20 callers, each with a name (1 to 30 characters) and a phone number, which someone who only uses a link doesn't need. On a call, the number is checked before anything else.
 - Anyone else, hidden numbers included, hears "This line is only for family and friends. Contact the child's caretakers for access." and the call ends. Nothing is recorded. The attempt shows on the dashboard.
 - Until a parent saves a list, and again when the list is emptied, only the number set up with the worker (`REPLY_CONTACT_NUMBER`) can call. It counts as Grandma-La.
-- Callers are greeted by name and leave a message of up to 120s, then hear "Thank you! Your message is saved. Goodbye!"
-- Parents can give a caller a daily limit of 1 to 20 messages, counted from midnight to midnight in the box's time zone. Hanging up without a message doesn't count. Calls and messages from a private link both count. A caller at the limit who calls hears "You've already left your messages for today. Please call again tomorrow!" The reply contact still gets the menu and can hear the child's message.
+- Callers are greeted by name and leave a message of up to 120s. Then they can listen to it (1), send it (2) or delete it (3) and record a new one. Only deleting loses it: hanging up at any point, or pressing nothing, sends it. It ends with "Thank you! Your message is saved. Goodbye!" The box gets nothing while the caller is choosing.
+- Parents can give a caller a daily limit of 1 to 20 messages, counted from midnight to midnight in the box's time zone. Hanging up without a message, or deleting it, doesn't count. Calls and messages from a private link both count. A caller at the limit who calls hears "You've already left your messages for today. Please call again tomorrow!" The reply contact still gets the menu and can hear the child's message.
 - A caller is known by name: a new name is a new person. Recordings stay with the old name in the archive, and stop playing on the box and on the phone line. A new number for the same name changes nothing else. The same goes for what the child recorded: only the person it was recorded for can hear it.
 - One listed caller, or nobody, is the **reply contact**. Only they get the menu (press 1 to hear the child's latest published message, press 2 to record a new one) and the text when a message is published, if they have a number. With nobody chosen, messages are still published but nobody is texted, then or later.
 - **No PIN by default.** With the worker's `REQUIRE_PIN` on, listed callers must also enter a 4-digit PIN; after 3 wrong tries the line hangs up, locks that number out and texts the parents. The PIN code stays until the owner signs off the testing cycle (docs/BRINGUP.md, step 9).

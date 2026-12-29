@@ -35,9 +35,9 @@ class SlowStopAudioIn(FakeAudioIn):
         super().__init__(*a, **kw)
         self.hold_s = hold_s
 
-    def record(self, path, max_s, stop):
+    def record(self, path, max_s, stop, **kw):
         with muted(self.muter):
-            rec = super().record(path, max_s, stop)
+            rec = super().record(path, max_s, stop, **kw)
             time.sleep(self.hold_s)
         return rec
 
@@ -118,7 +118,7 @@ def test_click_lost_to_stuck_recorder_is_replayed(make_box):
     release = threading.Event()
     inner = box.audio_in
 
-    def stuck(path, max_s, stop):
+    def stuck(path, max_s, stop, **kw):
         with muted(box.audio):
             release.wait(5)
             return inner.record(path, max_s, threading.Event())
@@ -303,7 +303,7 @@ def test_close_waits_for_late_reply_save(make_box):
     release = threading.Event()
     real = box.audio_in.record
 
-    def slow(path, max_s, stop):
+    def slow(path, max_s, stop, **kw):
         release.wait(5)
         return real(path, max_s, threading.Event())
 

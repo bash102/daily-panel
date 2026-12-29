@@ -2,7 +2,7 @@
 
 import threading
 
-from zozobox.audio import FakeTake
+from zozobox.audio import Endpoint, FakeTake
 from zozobox.config import Role
 from zozobox.engine import ClassifyStep, MoodResult, RecordStep
 from zozobox.leds import LedState
@@ -140,15 +140,81 @@ def test_switching_mid_mood_recording_discards(make_box):
     assert box.classifier.calls == []
 
 
-def test_print_press_during_mood_recording_is_ignored(make_box):
+def test_mood_listens_until_the_answer_ends(make_box):
+    box = make_box(results=[MoodResult("happy")])
+    start_mood(box)
+    box.step_through()
+    assert box.audio_in.endpoints == [Endpoint(box.settings.mood_start_s, box.settings.mood_end_s)]
+
+
+def test_engine_clock_caps_a_mood_recording(make_box):
     box = make_box(takes=[FakeTake(duration_s=8.0, wait_for_stop=True)], results=[MoodResult("happy")])
     start_mood(box)
-    box.step_through(until=lambda: isinstance(box.eng.current.step, RecordStep))
-    step = box.eng.current.step
-    box.press(Role.PRINT)
-    assert not step.stop_event.is_set()
-    # the 8 s cap still ends the take (engine clock)
+    box.step_through(until=box.is_recording)
     box.clock.advance(8.0)
+    box.step_through()
+    assert mood_events(box) == [("happy", "online", 1)]
+
+
+def test_print_skips_the_wait_for_an_answer(make_box):
+    box = make_box(takes=[FakeTake(duration_s=2.0, silent=True, wait_for_stop=True)])
+    start_mood(box)
+    box.step_through(until=box.is_recording)
+    clicks = box.clicks()
+    box.press(Role.PRINT)
+    assert box.playing() == ["here_is_your_card"] and box.clicks() == clicks + 1
+    box.step_through()
+    assert box.classifier.calls == [] and mood_events(box) == [("silent", "box", 1)]
+    assert box.events("print")[0].payload["mood"] == "all"
+    assert box.events("press")[-1].payload["action"] == "skip"
+    assert box.store.daily.print_item != "mood"  # done: the next press moves on
+
+
+def test_skipping_after_the_child_spoke_keeps_the_answer_for_later(make_box):
+    box = make_box(takes=[FakeTake(duration_s=2.0, wait_for_stop=True)])
+    start_mood(box)
+    box.step_through(until=box.is_recording)
+    box.press(Role.PRINT)
+    assert box.playing() == ["here_is_your_card"]
+    box.step_through()
+    assert box.classifier.calls == [] and box.events("mood") == []
+    pend = box.events("mood_pending")
+    assert [e.payload["reason"] for e in pend] == ["skipped"] and box.store.media_exists(pend[0].media)
+    assert box.events("print")[0].payload["mood"] == "all"
+
+
+def test_print_skips_a_slow_classifier(make_box):
+    box = make_box()
+    gate = box.classifier.gate = threading.Event()
+    try:
+        start_mood(box)
+        box.step_through(until=lambda: isinstance(box.eng.current.step, ClassifyStep))
+        box.press(Role.PRINT)
+        assert box.playing() == ["here_is_your_card"]
+        box.step_through()
+        assert [e.payload["reason"] for e in box.events("mood_pending")] == ["skipped"]
+        assert box.events("print")[0].payload["mood"] == "all" and box.printer.count == 1
+    finally:
+        gate.set()
+
+
+def test_print_skips_the_second_question_too(make_box):
+    box = make_box(takes=[FakeTake(), FakeTake(silent=True, wait_for_stop=True)],
+                   results=[MoodResult("unknown", "blah")])
+    start_mood(box)
+    box.step_through(until=lambda: len(box.audio_in.calls) == 2)
+    box.press(Role.PRINT)
+    assert box.playing() == ["here_is_your_card"]
+    box.step_through()
+    assert box.printer.count == 1
+
+
+def test_print_press_during_the_question_is_ignored(make_box):
+    box = make_box(results=[MoodResult("happy")])
+    start_mood(box)
+    box.press(Role.PRINT)
+    assert box.playing() == ["ask_mood"] and box.clicks() == 1
+    assert box.events("press")[-1].payload["action"] == "ignored"
     box.step_through()
     assert mood_events(box) == [("happy", "online", 1)]
 

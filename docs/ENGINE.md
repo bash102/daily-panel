@@ -34,7 +34,7 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 
 `close()` stops the loop and cancels the running experience (a reply being recorded is saved). It then waits up to `close_join_s` for helper threads that still write to the store: print jobs that kept running after a switch-away, and late reply saves. Call it before `store.close()`.
 
-`EngineSettings` holds per-install tunables: `click`, `beep` and `bell` sound files (bundled assets on the box speaker), `repeat_pause_s=3`, `mood_record_s=8`, `classify_timeout_s=20`, `sleepy_interval_s=300`, `recent_clips=5`, `praise_phrases`, `record_join_s=3`, `print_timeout_s=60`, `close_join_s=15`, `click_retry_s=2`, `max_play_s=900`, `state_poll_s=1`, `led_refresh_s=5` and `tick_s=0.02`. Runtime settings (volume, `rec_cap_s`, quiet hours, day start) are read from the store.
+`EngineSettings` holds per-install tunables: `click`, `beep` and `bell` sound files (bundled assets on the box speaker), `repeat_pause_s=3`, `mood_record_s=8`, `mood_start_s=5`, `mood_end_s=1.2`, `classify_timeout_s=10`, `sleepy_interval_s=300`, `recent_clips=5`, `praise_phrases`, `record_join_s=3`, `print_timeout_s=60`, `close_join_s=15`, `click_retry_s=2`, `max_play_s=900`, `state_poll_s=1`, `led_refresh_s=5` and `tick_s=0.02`. Runtime settings (volume, `rec_cap_s`, quiet hours, day start) are read from the store.
 
 ## Model
 
@@ -44,7 +44,7 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
   - `PauseStep`: waits on the engine clock.
   - `CallStep`: runs a function on the engine thread.
   - `WorkerStep`: runs blocking work in a helper thread. The result is delivered on the engine thread by `poll`, with an optional timeout on the engine clock.
-    - `RecordStep`: `AudioIn.record` with a `threading.Event` stop. The cap is also enforced on the engine clock. `cancel()` always stops the take and waits (up to `record_join_s`) for the recorder to return, so the speaker mute is released before anything else plays. Then the take is saved (`save_on_cancel`, the reply) or deleted (mood).
+    - `RecordStep`: `AudioIn.record` with a `threading.Event` stop. The cap is also enforced on the engine clock. With an `Endpoint` (mood only) the recorder ends the take by itself, after `end_s` of quiet following speech or `start_s` without any. `cancel()` always stops the take and waits (up to `record_join_s`) for the recorder to return, so the speaker mute is released before anything else plays. Then the take is saved (`save_on_cancel`, the reply) or deleted (mood).
     - `ClassifyStep`: an error, a timeout or a bad label counts as offline or unknown. Cancelled (switch-away) before the answer: `on_abandon` logs the take as `mood_pending` (reason `abandoned`), and the late answer is dropped.
     - `PrintStep`: renders, prints, then `daily.mark_printed`, then `events.record_print`, all inside the worker. A print in progress is never interrupted: once paper is moving, switching away cannot lose the bookkeeping. A failure is logged (`print_failed`) from the worker, so it is recorded even after a switch-away. While the job runs the item is in flight on the engine (`print_in_flight`), so no other run prints it, and jobs are serialized on `eng.printer_lock`. After `print_timeout_s` the step stops waiting (`print_failed`, reason `timeout`, then `printer_sleepy`); the job may still finish and record the print. It refuses to print (reason in `exp.data["print_skipped"]`) in quiet hours (`quiet`), after a box-day rollover since the sequence was built (`day_rolled_over`), when already printed (`already_printed`) or while the same item's job is in flight (`in_progress`).
 - **Builders** (`builders.py`): one per role. They read the store and return the experience.
@@ -59,7 +59,7 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 | `LongHold` | Used only for red. Sent when the press is still down after `[buttons].long_hold_s` (3.0 s, 1.0 to 10.0), and never before the `Hold`. It stops a caller's message, puts back the cursor and the unheard mark if this press had started it, and records as for a parent's request. When it cannot record it says why: `sleepy` in quiet hours (unless the press itself was answered), `no_one_to_send_to` without a reply contact, `message_busy` when the speaker is still muted or a parent chord is being handled (said once that is over, so that the speaker plays it). It does nothing while an invite, a recording or `sleepy` runs, or when the press ended the child's recording or declined its invite: that press already got its answer (see **Record a message**). If it fails with an error, the box says `message_failed`. |
 | `Hold`, `Release` | Used only for red, and only for a press made while a caller's message played. `ButtonArbiter` sends one `Hold` when an accepted press is still down after `[buttons].hold_s` (1.0 s, 0.3 to 5.0) and a `Release` when it comes up. Once both chord buttons are down, both presses count as dropped. When the chord is given up, the one still held alone for `long_hold_s` counts again (see `LongHold`); after a `ParentChord` it does not. |
 | Press of another button | Cancel the current experience (no print, no completion hooks). A reply being recorded is stopped and **saved** first; a mood take being recorded is stopped and discarded; a mood take being classified is logged as `mood_pending`. Then the new button's experience starts. |
-| Press of the same button | Print: ignored entirely (no click, no skip; logged `action=ignored`). Messages (red): see **Messages** below; the press only clicks, and its release or hold acts. Soundboard: stop the clip and play another. Story: next chunk (skipping the last chunk finishes the story). |
+| Press of the same button | Print: ignored entirely (no click, no skip; logged `action=ignored`), except while a mood answer is recorded or classified: that wait is skipped. Messages (red): see **Messages** below; the press only clicks, and its release or hold acts. Soundboard: stop the clip and play another. Story: next chunk (skipping the last chunk finishes the story). |
 | Pending `record_message` request (`store.requests`, polled every `state_poll_s`) | Dropped when it was made before the engine started or before a parent chord, is older than 5 minutes, in quiet hours or without a reply contact. Otherwise it waits until the box is idle, is marked `started`, and plays the invite and the beep, then records. Red during the invite cancels; red during the recording stops and saves. |
 | ParentChord | Cancel the experience (saving a reply being recorded), `audio_out.stop_all()`, log `parent_chord`, call `on_parent_chord`. |
 | Quiet hours | LEDs off. No click. Every press is logged as `quiet_press`. The `sleepy` phrase plays at most once per `sleepy_interval_s`, and for every `LongHold` of red (it replaces a running experience). A reply recording is stopped and saved on any press, and its answer plays. Otherwise a running experience that started before quiet hours finishes, and its LED keeps pulsing. `PrintStep` refuses to print in quiet hours. |
@@ -80,13 +80,14 @@ Production wiring is `zozobox/app.py` (`python -m zozobox.app`, PLAN M10). It bu
 - Letter: intro → for each word, its prompt + `repeat_pause_s` pause → a random available `praise_*` → `here_is_your_card` → `render_letter_card(letter, words, drawings)`: the first `LETTER_CARD_WORDS` (2) words, each under its own `drawing_<i>` (an item with only the older single `drawing` uses it for the first word).
 - Weather: summary audio → `here_is_your_card` → `render_weather_card(...)`.
 - Coloring: intro → `here_is_your_card` → `render_coloring_page(art, title)`.
-- Mood: `ask_mood` → record (≤ `mood_record_s`), then branch on the result:
+- Mood: `ask_mood` → record (until `mood_end_s` of quiet after speech, `mood_start_s` without speech, or `mood_record_s`), then branch on the result:
 
 | Result | Logged | Then |
 |---|---|---|
 | silent | `mood` label `silent`, source `box`, not classified | print all four faces |
 | offline (or error, or timeout) | `mood_pending` event | print all four faces |
 | switched away while classifying | `mood_pending` event, payload `reason: "abandoned"` | (experience gone) |
+| Print pressed while recording or classifying | `mood` `silent` when nothing was said, else `mood_pending`, payload `reason: "skipped"` | print all four faces |
 | recognized | `mood` label, source `online` | `you_feel_<mood>` + print that face |
 | unknown, 1st attempt | `mood` `unknown`, source `online` | `ask_mood_again` + record + classify once more |
 | unknown, 2nd attempt | `mood` `unknown`, source `online` | print all four faces |
@@ -133,7 +134,7 @@ Every take's audio is kept under `media/mood/…` and queued in the outbox. Mood
 | `print` | via `record_print(item, img, content_id=…, extra=…)`; `extra` has `letter` for letter and `mood` (`happy`… or `all`) for mood | the PNG copy |
 | `recording` | `slot: child_user`, `saved`, `rec_id` or `reason`, `duration_s` | the take, if saved |
 | `mood` | via `record_mood(label, transcript, source, audio, ts=take start, extra={attempt})` | the take |
-| `mood_pending` | `attempt`, `audio`, `transcript`, optional `reason` (`abandoned`) (ts = take start) | the take |
+| `mood_pending` | `attempt`, `audio`, `transcript`, optional `reason` (`abandoned`, `skipped`) (ts = take start) | the take |
 | `error` | `kind` (`play_failed`, `print_failed`, `record_failed`, `experience_failed`, `build_failed`, `complete_failed` or `engine_error`) + details; `print_failed` has `item`, `error` and, for a hung printer, `reason: "timeout"` | |
 | `parent_chord` | | |
 
@@ -170,9 +171,9 @@ class MoodClassifier(Protocol):
     def classify(self, path: Path) -> MoodResult: ...   # blocking, WAV in
 ```
 
-- It is called in a worker thread. It may block. After `classify_timeout_s` (default 20 s) the engine gives up and treats the answer as offline. It may raise, which also counts as offline.
+- It is called in a worker thread. It may block. After `classify_timeout_s` (default 10 s) the engine gives up and treats the answer as offline. It may raise, which also counts as offline.
 - `offline=True` means "couldn't get an answer now". The engine logs a `mood_pending` event (ts = when the take started, `media` = the audio's relative path, payload `attempt`) and prints all four faces.
-- A take whose classification was abandoned (the child pressed another button) is also logged as `mood_pending`, with payload `reason: "abandoned"`. M7 treats it like any other pending take.
+- A take whose classification was abandoned (the child pressed another button) is also logged as `mood_pending`, with payload `reason: "abandoned"`; one skipped with Print has `reason: "skipped"`. M7 treats it like any other pending take.
 - M7 later re-processes each `mood_pending` event that has no matching `mood` event (match on `media`). It calls `store.events.record_mood(label, transcript=…, source="offline", audio=ev.media, ts=ev.ts)`, so the result lands on the original day and order.
 - The audio is already queued for upload.
 - Any label outside the five is treated as `unknown`. `transcript` is logged.

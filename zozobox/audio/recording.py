@@ -15,7 +15,7 @@ from array import array
 from pathlib import Path
 from typing import Protocol
 
-from .base import Recording
+from .base import Endpoint, Recording
 
 log = logging.getLogger(__name__)
 
@@ -56,8 +56,10 @@ def record_pcm(
     chunk_s: float = 0.05,
     speech_dbfs: float = -40.0,
     min_speech_s: float = 0.3,
+    endpoint: Endpoint | None = None,
 ) -> Recording:
-    """Copy PCM from `source` into a WAV at `path` until stop, max_s or EOF.
+    """Copy PCM from `source` into a WAV at `path` until stop, max_s, EOF or
+    the `endpoint`.
 
     Duration is measured in samples written, not wall time. Source errors end
     the take early; whatever was captured is kept. The source is always closed.
@@ -67,6 +69,7 @@ def record_pcm(
     chunk_bytes = max(frame_bytes, int(rate * chunk_s) * frame_bytes)
     frames = 0
     speech_frames = 0
+    quiet_frames = 0  # since the last speech
     carry = b""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -94,6 +97,12 @@ def record_pcm(
                 frames += n
                 if rms_dbfs(data) > speech_dbfs:
                     speech_frames += n
+                    quiet_frames = 0
+                else:
+                    quiet_frames += n
+                if endpoint is not None and quiet_frames >= endpoint.end_s * rate and (
+                        speech_frames >= min_speech_s * rate or frames >= endpoint.start_s * rate):
+                    break
     finally:
         try:
             source.close()

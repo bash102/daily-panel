@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Callable, Iterable
 
 from ..config import Btn, Role
-from .steps import Step
+from .steps import ClassifyStep, RecordStep, Step
 
 if TYPE_CHECKING:  # pragma: no cover
     from .engine import Engine
@@ -69,6 +69,11 @@ class Experience:
     @property
     def recording(self) -> bool:
         return self.step is not None and self.step.recording
+
+    @property
+    def waiting(self) -> bool:
+        """Listening to the child, or working out what they said."""
+        return isinstance(self.step, (RecordStep, ClassifyStep))
 
     def skip_current(self, eng: "Engine") -> None:
         """Abandon the running step and move on to the next one."""

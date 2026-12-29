@@ -63,6 +63,16 @@ export interface CallRow {
   caller_name: string | null;
 }
 
+export type ReviewChoice = "open" | "keep" | "delete";
+
+/** What the caller chose for a recording they just made. */
+export interface ReviewRow {
+  recording_sid: string;
+  call_sid: string;
+  choice: ReviewChoice;
+  updated_at: string;
+}
+
 export interface RejectedCall {
   id: string; // CallSid
   caller: string | null; // null: hidden
@@ -391,19 +401,55 @@ export class Repo {
 
   /**
    * When this caller's messages since `since` were recorded: phone calls, except
-   * empty, rejected or failed ones, and messages from the page.
+   * empty, rejected, failed or deleted ones, and messages from the page.
    */
   async messageTimesSince(callerId: string, since: string): Promise<string[]> {
     const r = await this.db
       .prepare(
         "SELECT recorded_at FROM twilio_ingest WHERE caller_id = ? AND recorded_at >= ? " +
           "AND duration_s > 0 AND status NOT IN ('rejected', 'failed') " +
+          "AND recording_sid NOT IN (SELECT recording_sid FROM recording_reviews WHERE choice = 'delete') " +
           "UNION ALL SELECT recorded_at FROM caller_messages WHERE caller_id = ? AND recorded_at >= ? " +
           "AND +id GLOB 'web_*'", // without +, SQLite reads every web message ever stored
       )
       .bind(callerId, since, callerId, since)
       .all<{ recorded_at: string }>();
     return r.results.map((row) => row.recorded_at);
+  }
+
+  // -- callers reviewing what they recorded -------------------------------------
+  async getReview(sid: string): Promise<ReviewRow | null> {
+    return this.db.prepare("SELECT * FROM recording_reviews WHERE recording_sid = ?").bind(sid).first<ReviewRow>();
+  }
+
+  /** "keep" and "delete" are final: false when the other one came first. */
+  async setReview(sid: string, callSid: string, choice: ReviewChoice, now: string): Promise<boolean> {
+    const r = await this.db
+      .prepare(
+        "INSERT INTO recording_reviews(recording_sid, call_sid, choice, updated_at) VALUES (?, ?, ?, ?) " +
+          "ON CONFLICT(recording_sid) DO UPDATE SET choice = excluded.choice, updated_at = excluded.updated_at " +
+          "WHERE recording_reviews.choice IN ('open', excluded.choice)",
+      )
+      .bind(sid, callSid, choice, now)
+      .run();
+    return (r.meta.changes ?? 0) > 0;
+  }
+
+  /** "keep" for a caller who has not pressed a key since `before`; false when they have. */
+  async keepUnanswered(sid: string, callSid: string, before: string, now: string): Promise<boolean> {
+    const r = await this.db
+      .prepare(
+        "INSERT INTO recording_reviews(recording_sid, call_sid, choice, updated_at) VALUES (?, ?, 'keep', ?) " +
+          "ON CONFLICT(recording_sid) DO UPDATE SET choice = 'keep', updated_at = excluded.updated_at " +
+          "WHERE recording_reviews.choice = 'open' AND recording_reviews.updated_at <= ?",
+      )
+      .bind(sid, callSid, now, before)
+      .run();
+    return (r.meta.changes ?? 0) > 0;
+  }
+
+  async pruneReviews(before: string): Promise<void> {
+    await this.db.prepare("DELETE FROM recording_reviews WHERE updated_at < ?").bind(before).run();
   }
 
   // -- PIN lockouts -----------------------------------------------------------

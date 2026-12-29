@@ -6,7 +6,7 @@
  */
 
 import type { Deps } from "./deps";
-import { MAX_INGEST_ATTEMPTS, ingestRecording } from "./ivr";
+import { MAX_INGEST_ATTEMPTS, settleRecording } from "./ivr";
 import { effectiveLine, replyContact } from "./phoneLine";
 import { computePublishAt, iso, isQuiet, parseIso } from "./time";
 
@@ -80,11 +80,13 @@ export async function runCron(d: Deps): Promise<CronReport> {
       async () => {
         for (const row of await d.repo.ingestsToRetry(MAX_INGEST_ATTEMPTS)) {
           report.ingestsRetried++;
-          await ingestRecording(d, row);
+          await settleRecording(d, row);
         }
       },
     ],
     ["prune", () => d.repo.pruneCalls(iso(new Date(d.now().getTime() - DAY_MS)))],
+    // Two days: a deleted message must not count for the daily limit (ivr.ts, DAY_LOOKBACK_MS).
+    ["prune reviews", () => d.repo.pruneReviews(iso(new Date(d.now().getTime() - 2 * DAY_MS)))],
     ["prune rejected", () => d.repo.pruneRejected(iso(new Date(d.now().getTime() - REJECTED_CALLS_KEPT_MS)))],
   ];
   for (const [name, step] of steps) {

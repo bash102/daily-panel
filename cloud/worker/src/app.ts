@@ -8,7 +8,9 @@ import {
   handlePin,
   handleRecorded,
   handleRecordingStatus,
+  handleReview,
   handleVoice,
+  TWILIO_MEDIA_PREFIX,
 } from "./ivr";
 import { verifyMediaToken } from "./mediaToken";
 import { validateTwilioRequest } from "./twilioSignature";
@@ -18,6 +20,7 @@ const TWILIO_ROUTES: Record<string, (d: Deps, p: URLSearchParams, url: URL) => P
   "/twilio/pin": (d, p) => handlePin(d, p),
   "/twilio/menu": (d, p, u) => handleMenu(d, p, u),
   "/twilio/recorded": (d, p) => handleRecorded(d, p),
+  "/twilio/review": (d, p, u) => handleReview(d, p, u),
   "/twilio/recording-status": (d, p) => handleRecordingStatus(d, p),
 };
 
@@ -41,6 +44,18 @@ export async function handleRequest(d: Deps, req: Request): Promise<Response> {
     if (path.startsWith("/media/")) {
       if (req.method !== "GET" && req.method !== "HEAD") return new Response("method not allowed", { status: 405 });
       const key = await verifyMediaToken(path.slice("/media/".length), d.settings.mediaSigningKey, d.now().getTime());
+      if (key?.startsWith(TWILIO_MEDIA_PREFIX)) {
+        const row = await d.repo.getIngest(key.slice(TWILIO_MEDIA_PREFIX.length));
+        if (!row) return new Response("not found", { status: 404 });
+        const { data } = await d.twilio.fetchRecording(row.recording_url);
+        return new Response(req.method === "HEAD" ? null : data, {
+          headers: {
+            "content-type": "audio/wav",
+            "content-length": String(data.byteLength),
+            "cache-control": "private, no-store",
+          },
+        });
+      }
       if (!key || !key.startsWith("recordings/")) return new Response("forbidden", { status: 403 });
       const obj = await d.archive.get(key);
       if (!obj) return new Response("not found", { status: 404 });

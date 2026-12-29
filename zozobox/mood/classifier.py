@@ -89,15 +89,15 @@ class CloudMoodClassifier:
         stt_timeout_s: float = 8.0,
         claude_timeout_s: float = 10.0,
         purpose_suffix: str = "",
-        deadline_s: float | None = 18.0,
+        deadline_s: float | None = 9.0,
     ) -> "CloudMoodClassifier":
         """Production wiring. Needs ANTHROPIC_API_KEY, ZOZOBOX_CLOUD_URL
         and ZOZOBOX_BOX_TOKEN; ZOZOBOX_CLAUDE_MODEL is optional.
 
         No retries. The timeouts apply per phase
         (connect/read/write), not to the whole call, so they alone can't bound
-        a call; deadline_s (default 18 s, under the engine's
-        classify_timeout_s=20) bounds the Claude step by the time left after
+        a call; deadline_s (default 9 s, under the engine's
+        classify_timeout_s=10) bounds the Claude step by the time left after
         speech-to-text. A speech-to-text call that itself overruns can still
         outlast the engine: the engine then logs mood_pending without a
         transcript and the reprocessor transcribes that take again (speech-to-

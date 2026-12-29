@@ -277,7 +277,7 @@ def test_late_recorder_stop_is_delivered_later(make_box):
     release = threading.Event()
     real = box.audio_in.record
 
-    def slow(path, max_s, stop):
+    def slow(path, max_s, stop, **kw):
         release.wait(5)
         return real(path, max_s, threading.Event())
 

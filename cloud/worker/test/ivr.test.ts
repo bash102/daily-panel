@@ -173,11 +173,10 @@ describe("call flow with the PIN on", () => {
     expect(xml).toContain("<Hangup/>");
   });
 
-  it("after recording thanks the caller and hangs up", async () => {
+  it("after recording asks what to do with it, unless nothing was recorded", async () => {
     await login();
     const xml = await text("/twilio/recorded", { ...CALL, RecordingDuration: "12", RecordingSid: SID });
-    expect(xml).toContain("Thank you");
-    expect(xml).toContain("<Hangup/>");
+    expect(xml).toContain("To listen to your message, press 1.");
     const empty = await text("/twilio/recorded", { ...CALL, RecordingDuration: "0", RecordingSid: SID });
     expect(empty).toContain("didn't hear anything");
   });
@@ -537,6 +536,11 @@ describe("who may call", () => {
 });
 
 describe("recording ingest", () => {
+  // Every caller here keeps what they recorded; review.test.ts has the choice.
+  beforeEach(async () => {
+    await w.deps.repo.setReview(SID, CALL.CallSid, "keep", w.clock.now().toISOString());
+  });
+
   const status = (extra: Record<string, string> = {}) => ({
     ...CALL,
     RecordingSid: SID,

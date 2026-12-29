@@ -55,8 +55,10 @@ class EngineSettings:
     beep: Path | None = None  # "start talking" beep before the caller reply
     bell: Path | None = None  # a caller's new message arrived (box speaker)
     repeat_pause_s: float = 3.0  # letter: time for the child to repeat each word
-    mood_record_s: float = 8.0
-    classify_timeout_s: float = 20.0  # longer = treated as offline
+    mood_record_s: float = 8.0  # longest answer
+    mood_start_s: float = 5.0  # wait this long for the child to start answering
+    mood_end_s: float = 1.2  # quiet for this long after speech = the answer is over
+    classify_timeout_s: float = 10.0  # longer = treated as offline
     sleepy_interval_s: float = 300.0  # quiet hours: one "shh" per 5 min at most, but for each long hold
     recent_clips: int = 5  # soundboard: don't repeat any of the last N clips
     praise_phrases: tuple[str, ...] = ("praise_great_job", "praise_well_done", "praise_you_did_it")
@@ -340,7 +342,7 @@ class Engine:
             self._drive()  # it may have ended since the last tick
             cur = self.current
         if cur is not None and cur.button == btn:
-            if role is Role.PRINT:
+            if role is Role.PRINT and not cur.waiting:
                 self._log_press(btn, role, "ignored")  # SPEC 2.1: does nothing
                 return
             self._log_press(btn, role, "skip")

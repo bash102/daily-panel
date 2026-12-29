@@ -8,7 +8,7 @@ import wave
 import pytest
 
 from zozobox.audio import (
-    AlsaAudioIn, AudioConfig, FakeAudioOut, MicConfig, Recording, record_pcm, rms_dbfs,
+    AlsaAudioIn, AudioConfig, Endpoint, FakeAudioOut, MicConfig, Recording, record_pcm, rms_dbfs,
 )
 from zozobox.audio.alsa import ArecordSource, arecord_cmd
 
@@ -128,6 +128,49 @@ def test_stop_already_set_gives_empty_silent_wav(tmp_path):
     assert wav_frames(r.path)[0] == 0
 
 
+ANSWER = Endpoint(start_s=5.0, end_s=1.2)
+
+
+def test_endpoint_ends_soon_after_the_answer(tmp_path):
+    src = ListSource(silence(1.0) + tone(0.6) + silence(8.0))
+    r = rec(src, tmp_path, max_s=8, endpoint=ANSWER)
+    assert r.duration_s == pytest.approx(1.0 + 0.6 + 1.2, abs=0.06)
+    assert not r.silent and src.closed
+
+
+def test_endpoint_gives_up_when_nobody_speaks(tmp_path):
+    r = rec(ListSource(silence(10.0)), tmp_path, max_s=8, endpoint=ANSWER)
+    assert r.duration_s == pytest.approx(5.0, abs=0.06) and r.silent
+
+
+def test_endpoint_keeps_a_short_pause_in_the_answer(tmp_path):
+    src = ListSource(tone(0.4) + silence(1.0) + tone(0.4) + silence(8.0))
+    r = rec(src, tmp_path, max_s=8, endpoint=ANSWER)
+    assert r.duration_s == pytest.approx(0.4 + 1.0 + 0.4 + 1.2, abs=0.06)
+
+
+def test_endpoint_does_not_cut_off_a_late_answer(tmp_path):
+    src = ListSource(silence(4.9) + tone(0.6) + silence(8.0))
+    r = rec(src, tmp_path, max_s=8, endpoint=ANSWER)
+    assert r.duration_s == pytest.approx(4.9 + 0.6 + 1.2, abs=0.06) and not r.silent
+
+
+def test_endpoint_is_not_ended_by_a_blip(tmp_path):
+    src = ListSource(tone(0.1) + silence(2.0) + tone(0.6) + silence(8.0))
+    r = rec(src, tmp_path, max_s=8, endpoint=ANSWER)
+    assert r.duration_s == pytest.approx(0.1 + 2.0 + 0.6 + 1.2, abs=0.06) and not r.silent
+
+
+def test_endpoint_never_outlasts_the_cap(tmp_path):
+    r = rec(ListSource(tone(20.0)), tmp_path, max_s=8, endpoint=ANSWER)
+    assert r.duration_s == pytest.approx(8.0)
+
+
+def test_without_an_endpoint_silence_does_not_end_the_take(tmp_path):
+    r = rec(ListSource(tone(0.6) + silence(8.0)), tmp_path, max_s=30)
+    assert r.duration_s == pytest.approx(8.6)
+
+
 def test_odd_sized_reads_are_reassembled(tmp_path):
     data = tone(1.0)
     r = rec(ListSource(data, piece=333), tmp_path)
@@ -193,6 +236,13 @@ def test_alsa_in_records_and_mutes_speaker(tmp_path):
     assert r.duration_s == pytest.approx(1.0) and not r.silent
     assert seen and all(seen)
     assert not out.speaker_is_muted
+
+
+def test_alsa_in_ends_at_the_endpoint(tmp_path):
+    src = ListSource(tone(0.5) + silence(8.0))
+    ain = AlsaAudioIn(CFG, muter=FakeAudioOut(), source_factory=lambda m: src, run=Runner())
+    r = ain.record(tmp_path / "x.wav", 8, threading.Event(), endpoint=ANSWER)
+    assert r.duration_s == pytest.approx(0.5 + 1.2, abs=0.06) and not r.silent
 
 
 def test_alsa_in_unmutes_on_error(tmp_path):
