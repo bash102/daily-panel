@@ -63,6 +63,8 @@ const TEXT = {
   },
 };
 
+const STATUS_BOX = { review: "unsent", offline: "unsent", notSent: "unsent", sent: "sent", sentLast: "sent" };
+
 const $ = (id) => document.getElementById(id);
 const secret = location.hash.slice(1);
 const wellFormed = /^[A-Za-z0-9_-]{43}$/.test(secret);
@@ -98,8 +100,9 @@ function render() {
   document.documentElement.lang = lang;
   document.title = t.title;
   setText("title", open ? t.hello(me.name) : t.title);
-  setText("status", say(refused ? "refused" : statusKey));
-  $("status").className = refused ? "" : ["review", "offline", "notSent"].includes(statusKey) ? "unsent" : statusKey.startsWith("sent") ? "sent" : "";
+  const shown = refused ? "refused" : statusKey;
+  setText("status", say(shown));
+  $("status").className = STATUS_BOX[shown] ?? "";
   $("reload").hidden = !refused && statusKey !== "notLoaded";
   setText("reload", t.reload);
 
