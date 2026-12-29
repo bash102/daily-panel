@@ -6,6 +6,7 @@
  *   GET /family/me              who the link belongs to and what they can do
  *   PUT /family/messages/<id>   store a WAV message; safe to repeat with the same id
  *   GET /family/child-message   the child's latest published message (reply contact only)
+ *   POST /family/log            how a recording went on the caller's phone, for the worker's log
  */
 
 import { err, json, readBody } from "./api";
@@ -22,6 +23,7 @@ const WAV_HEADER_BYTES = 44;
 const WAV_BYTES_PER_S = 32000;
 export const MAX_WAV_BYTES = WAV_HEADER_BYTES + MAX_RECORD_S * WAV_BYTES_PER_S;
 
+const MAX_REPORT_BYTES = 2000;
 const MESSAGE_PATH = "/family/messages/";
 const MESSAGE_ID_RE = /^web_[0-9a-f]{32}$/;
 
@@ -65,6 +67,13 @@ export async function handleFamily(d: Deps, req: Request, path: string): Promise
   if (path.startsWith(MESSAGE_PATH)) {
     if (req.method !== "PUT") return err(405, "method not allowed");
     return putMessage(d, req, path.slice(MESSAGE_PATH.length), caller, cfg.timezone);
+  }
+  if (path === "/family/log") {
+    if (req.method !== "POST") return err(405, "method not allowed");
+    const report = await readBody(req, MAX_REPORT_BYTES);
+    if (!report) return err(413, "too large");
+    console.log({ message_page: caller.id, browser: req.headers.get("user-agent"), report: new TextDecoder().decode(report) });
+    return json({ ok: true });
   }
   if (path !== "/family/me" && path !== "/family/child-message") return err(404, "not found");
   if (req.method !== "GET") return err(405, "method not allowed");
