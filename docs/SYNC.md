@@ -152,6 +152,7 @@ A missing or unknown secret gets `401 {"error":"link"}` on every route. A stored
 | `GET /family/me` | `{"name", "child", "can_send", "can_listen", "child_message_at"}`. `can_send` is false at the daily limit. `can_listen` is true for the reply contact. `child_message_at` is when the child's latest published message was recorded, and `null` when there is none or `can_listen` is false. |
 | `PUT /family/messages/<id>` | `201` when the message is stored, `200` when this caller already stored that id. |
 | `GET /family/child-message` | The child's latest published message as `audio/wav`. `403` for anyone but the reply contact, `404` when there is none. |
+| `POST /family/log` | How a recording went on the caller's phone, up to 2,000 bytes of JSON: its result, times in seconds and how loud it was. Never its sound. It goes only to the worker's log, with the caller's id and browser. |
 
 An upload:
 - The id is `web_` and 32 lowercase hex characters, else `400`. The page makes one for each recording, so sending again can't store it twice. An id another caller used gets `409`.

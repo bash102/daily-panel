@@ -21,6 +21,13 @@ describe("wavBytes", () => {
     expect(isMessageWav(bytes)).toBe(true);
   });
 
+  it("takes another rate, for sound still to be lowered to 16 kHz", () => {
+    const { bytes } = wavBytes(new Float32Array(121 * 48000), 48000);
+    const v = new DataView(bytes);
+    expect([v.getUint32(24, true), v.getUint32(28, true)]).toEqual([48000, 96000]);
+    expect(bytes.byteLength).toBe(44 + 120 * 96000);
+  });
+
   it("clips samples beyond 1 and -1", () => {
     const { bytes, peak } = wavBytes(new Float32Array([2, -2, 0]));
     expect([...new Int16Array(bytes, 44)]).toEqual([32767, -32767, 0]);

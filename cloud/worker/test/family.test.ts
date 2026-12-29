@@ -43,6 +43,7 @@ const saveLine = (callers: Caller[], reply_contact: string | null = "nana") =>
 const get = (path: string, token: string | null = NANA_SECRET) => handleRequest(w.deps, apiRequest("GET", path, undefined, { token }));
 const put = (id: string, body: Uint8Array = wav(), token: string | null = NANA_SECRET) =>
   handleRequest(w.deps, apiRequest("PUT", `/family/messages/${id}`, new Uint8Array(body), { token, contentType: "audio/wav" }));
+const report = (body: string, token: string | null = NANA_SECRET) => handleRequest(w.deps, apiRequest("POST", "/family/log", body, { token }));
 const rows = () => w.deps.repo.callerMessagesSince(null, 200);
 
 async function publishChildMessage() {
@@ -56,11 +57,23 @@ beforeEach(async () => {
   await saveLine([NANA, BO]);
 });
 
+describe("a report from the page", () => {
+  it("goes to the log with the caller's id, and never their link", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect((await report('{"result":"silent"}')).status).toBe(200);
+    expect((await report("x".repeat(2001))).status).toBe(413);
+    expect((await get("/family/log")).status).toBe(405);
+    expect(log.mock.calls).toEqual([[{ message_page: "nana", browser: null, report: '{"result":"silent"}' }]]);
+    log.mockRestore();
+  });
+});
+
 describe("the link", () => {
   const everyRoute = async (token: string | null) => [
     await get("/family/me", token),
     await get("/family/child-message", token),
     await put(newId(), wav(), token),
+    await report("{}", token),
   ];
   const expectRefused = async (token: string | null) => {
     for (const r of await everyRoute(token)) {

@@ -2,13 +2,14 @@ export const RATE = 16000;
 export const MAX_S = 120;
 
 /**
- * Mono 16 kHz samples as a 16-bit WAV file, cut to 120 seconds, and how loud
- * the loudest sample is, from 0 to 1.
+ * Mono samples as a 16-bit WAV file, cut to 120 seconds, and how loud the
+ * loudest sample is, from 0 to 1.
  * @param {Float32Array} samples
+ * @param {number} [rate] samples per second
  * @returns {{ bytes: ArrayBuffer, peak: number }}
  */
-export function wavBytes(samples) {
-  const length = Math.min(samples.length, MAX_S * RATE);
+export function wavBytes(samples, rate = RATE) {
+  const length = Math.min(samples.length, MAX_S * rate);
   const bytes = new ArrayBuffer(44 + length * 2);
   const view = new DataView(bytes);
   /** @type {(at: number, s: string) => void} */
@@ -19,8 +20,8 @@ export function wavBytes(samples) {
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, 1, true);
-  view.setUint32(24, RATE, true);
-  view.setUint32(28, RATE * 2, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
   view.setUint16(32, 2, true);
   view.setUint16(34, 16, true);
   text(36, "data");
