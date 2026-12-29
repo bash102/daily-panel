@@ -104,7 +104,7 @@ function render() {
   document.documentElement.lang = lang;
   document.title = t.title;
   setText("title", open ? t.hello(me.name) : t.title);
-  const shown = refused ? "refused" : statusKey;
+  const shown = refused ? "refused" : statusKey === "review" && unsent?.cutShort ? "cutShort" : statusKey;
   const waiting = unsent && shown !== "loading" && shown !== "sending";
   setText("status", waiting ? t.unsent(say(shown)) : say(shown));
   $("status").className = waiting ? "unsent" : shown === "sent" || shown === "sentLast" ? "sent" : "";
@@ -280,18 +280,20 @@ async function start() {
       sleep();
       release(stream);
       recorder = null;
-      step(() => finish(new Blob(chunks, { type: r.mimeType }), (Date.now() - began) / 1000));
+      step(() => finish(new Blob(chunks, { type: r.mimeType }), clock));
     };
-    // In 1-second pieces: some iPhones lose the sound still waiting when a recording in one piece ends (WebKit bug 299164).
+    // In 1-second pieces: iPhones can lose sound from a recording made in one piece (WebKit bugs 299164 and 315091).
     r.start(1000);
     const began = Date.now();
+    let clock = 0;
     sleep = stayAwake();
     recorder = r;
     keep(null);
     const tick = () => {
-      const s = Math.min(MAX_S, Math.floor((Date.now() - began) / 1000));
-      setText("timer", `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} / ${MAX_S / 60}:00`);
-      if (s >= MAX_S) stop();
+      if (r.state !== "recording") return;
+      clock = Math.min(MAX_S, Math.floor((Date.now() - began) / 1000));
+      setText("timer", `${Math.floor(clock / 60)}:${String(clock % 60).padStart(2, "0")} / ${MAX_S / 60}:00`);
+      if (clock >= MAX_S) stop();
     };
     tick();
     timer = setInterval(tick, 500);
@@ -306,8 +308,8 @@ function stop() {
   if (recorder?.state === "recording") recorder.stop();
 }
 
-/** `seconds` is how long the person saw it record. */
-async function finish(recorded, seconds) {
+/** `clock` is the seconds the person saw on the clock. */
+async function finish(recorded, clock) {
   show("loading");
   try {
     const audio = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await recorded.arrayBuffer());
@@ -315,7 +317,8 @@ async function finish(recorded, seconds) {
     const { bytes, peak } = wavBytes(channels[0].map((_, i) => channels.reduce((sum, c) => sum + c[i], 0) / channels.length));
     if (peak < 0.01) return show("silent");
     keep(bytes);
-    show(audio.duration < seconds - 2 ? "cutShort" : "review");
+    unsent.cutShort = audio.duration < clock - 1;
+    show("review");
   } catch {
     show("failed");
   }
