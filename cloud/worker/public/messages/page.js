@@ -19,6 +19,7 @@ const TEXT = {
     recording: "Recording. Press Stop when you're done.",
     unsent: (text) => `Not sent yet! ${text}`,
     review: (child) => `Press Send so ${child} gets your message.`,
+    cutShort: "Your phone didn't save all of it. Please press Record again, or play it to hear what's there.",
     sending: "Sending. Please keep this page open.",
     sent: (child) => `Sent! It's on its way to ${child}'s box. If you send another one, it replaces this one.`,
     sentLast: (child) => `Sent! It's on its way to ${child}'s box. That was your last message for today. Please come back tomorrow!`,
@@ -50,6 +51,7 @@ const TEXT = {
     recording: "Registrazione in corso. Premi Ferma quando hai finito.",
     unsent: (text) => `Non ancora inviato! ${text}`,
     review: (child) => `Premi Invia per far arrivare il messaggio ${italianTo(child)}.`,
+    cutShort: "Il telefono non l'ha salvato tutto. Premi Registra di nuovo, oppure ascolta quello che c'è.",
     sending: "Invio in corso. Tieni aperta questa pagina.",
     sent: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Se ne mandi un altro, sostituisce questo.`,
     sentLast: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Per oggi hai già inviato i tuoi messaggi. Torna domani!`,
@@ -278,13 +280,14 @@ async function start() {
       sleep();
       release(stream);
       recorder = null;
-      step(() => finish(new Blob(chunks, { type: r.mimeType })));
+      step(() => finish(new Blob(chunks, { type: r.mimeType }), (Date.now() - began) / 1000));
     };
-    r.start();
+    // In 1-second pieces: some iPhones lose the sound still waiting when a recording in one piece ends (WebKit bug 299164).
+    r.start(1000);
+    const began = Date.now();
     sleep = stayAwake();
     recorder = r;
     keep(null);
-    const began = Date.now();
     const tick = () => {
       const s = Math.min(MAX_S, Math.floor((Date.now() - began) / 1000));
       setText("timer", `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} / ${MAX_S / 60}:00`);
@@ -303,7 +306,8 @@ function stop() {
   if (recorder?.state === "recording") recorder.stop();
 }
 
-async function finish(recorded) {
+/** `seconds` is how long the person saw it record. */
+async function finish(recorded, seconds) {
   show("loading");
   try {
     const audio = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await recorded.arrayBuffer());
@@ -311,7 +315,7 @@ async function finish(recorded) {
     const { bytes, peak } = wavBytes(channels[0].map((_, i) => channels.reduce((sum, c) => sum + c[i], 0) / channels.length));
     if (peak < 0.01) return show("silent");
     keep(bytes);
-    show("review");
+    show(audio.duration < seconds - 2 ? "cutShort" : "review");
   } catch {
     show("failed");
   }
