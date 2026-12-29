@@ -422,14 +422,30 @@ export class Repo {
     return this.db.prepare("SELECT * FROM recording_reviews WHERE recording_sid = ?").bind(sid).first<ReviewRow>();
   }
 
-  async setReview(sid: string, callSid: string, choice: ReviewChoice, now: string): Promise<void> {
-    await this.db
+  /** "keep" and "delete" are final: false when the other one came first. */
+  async setReview(sid: string, callSid: string, choice: ReviewChoice, now: string): Promise<boolean> {
+    const r = await this.db
       .prepare(
         "INSERT INTO recording_reviews(recording_sid, call_sid, choice, updated_at) VALUES (?, ?, ?, ?) " +
-          "ON CONFLICT(recording_sid) DO UPDATE SET choice = excluded.choice, updated_at = excluded.updated_at",
+          "ON CONFLICT(recording_sid) DO UPDATE SET choice = excluded.choice, updated_at = excluded.updated_at " +
+          "WHERE recording_reviews.choice IN ('open', excluded.choice)",
       )
       .bind(sid, callSid, choice, now)
       .run();
+    return (r.meta.changes ?? 0) > 0;
+  }
+
+  /** "keep" for a caller who has not pressed a key since `before`; false when they have. */
+  async keepUnanswered(sid: string, callSid: string, before: string, now: string): Promise<boolean> {
+    const r = await this.db
+      .prepare(
+        "INSERT INTO recording_reviews(recording_sid, call_sid, choice, updated_at) VALUES (?, ?, 'keep', ?) " +
+          "ON CONFLICT(recording_sid) DO UPDATE SET choice = 'keep', updated_at = excluded.updated_at " +
+          "WHERE recording_reviews.choice = 'open' AND recording_reviews.updated_at <= ?",
+      )
+      .bind(sid, callSid, now, before)
+      .run();
+    return (r.meta.changes ?? 0) > 0;
   }
 
   async pruneReviews(before: string): Promise<void> {

@@ -215,6 +215,43 @@ describe("deleting", () => {
   });
 });
 
+describe("a key at the moment the time runs out", () => {
+  beforeEach(async () => {
+    await recorded();
+    await ready();
+    w.clock.advance(REVIEW_MS);
+  });
+
+  it("deletes nothing, and says so, when the message is already being sent", async () => {
+    const real = w.twilio.fetchRecording.bind(w.twilio);
+    let xml = "";
+    w.twilio.fetchRecording = async (url) => {
+      xml = await press("3");
+      return real(url);
+    };
+    await runCron(w.deps);
+    expect(xml).toContain("already been sent");
+    expect(xml).not.toContain("deleted");
+    expect(await kept()).toEqual([SID]);
+  });
+
+  for (const [what, digit] of [["deletes it", "3"], ["holds it back", "1"]] as const) {
+    it(`${what} when the key came first`, async () => {
+      // The cron has read the old choice, and the key arrives before it acts on it.
+      const real = w.deps.repo.getReview.bind(w.deps.repo);
+      w.deps.repo.getReview = async (sid) => {
+        w.deps.repo.getReview = real;
+        const stale = await real(sid);
+        await press(digit);
+        return stale;
+      };
+      await runCron(w.deps);
+      expect(await kept()).toEqual([]);
+      expect(w.r2.objects.size).toBe(0);
+    });
+  }
+});
+
 describe("who may review", () => {
   it("nobody from a call that was not let in, or a caller removed meanwhile, whose message is kept", async () => {
     await recorded();

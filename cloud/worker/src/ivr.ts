@@ -261,12 +261,11 @@ export async function handleRecorded(d: Deps, p: URLSearchParams): Promise<Respo
   }
   const sid = p.get("RecordingSid") ?? "";
   if (!RECORDING_SID_RE.test(sid)) return saved(d);
-  if (p.get("Digits") === "hangup") {
-    await keepRecording(d, sid, p.get("CallSid") ?? "");
-    return saved(d);
-  }
-  await d.repo.setReview(sid, p.get("CallSid") ?? "", "open", iso(d.now()));
-  return twimlResponse(reviewTwiml(d, sid));
+  const hungUp = p.get("Digits") === "hangup";
+  const open = await d.repo.setReview(sid, p.get("CallSid") ?? "", hungUp ? "keep" : "open", iso(d.now()));
+  if (open && !hungUp) return twimlResponse(reviewTwiml(d, sid));
+  await settleQueued(d, sid);
+  return saved(d);
 }
 
 function saved(d: Deps): Response {
@@ -286,10 +285,24 @@ function reviewTwiml(d: Deps, sid: string, before = ""): string {
   );
 }
 
-async function keepRecording(d: Deps, sid: string, callSid: string): Promise<void> {
-  await d.repo.setReview(sid, callSid, "keep", iso(d.now()));
+/** Before the status callback there is nothing to settle; it does so itself. */
+async function settleQueued(d: Deps, sid: string): Promise<void> {
   const row = await d.repo.getIngest(sid);
   if (row) await settleRecording(d, row);
+}
+
+function deletedTwiml(d: Deps, line: Line): string {
+  const v = d.settings.voice;
+  const deleted = "Your message is deleted.";
+  if (line.isReplyContact) return menuTwiml(d, line.child, deleted);
+  return twiml(
+    gather(
+      { input: "dtmf", numDigits: 1, timeout: 8, action: "/twilio/menu", method: "POST" },
+      say(`${deleted} To record a new one, press 1.`, v),
+    ),
+    say("Thank you for calling. Goodbye!", v),
+    hangup(),
+  );
 }
 
 /** Only deleting loses the message: silence and hanging up keep it. */
@@ -303,32 +316,18 @@ export async function handleReview(d: Deps, p: URLSearchParams, url: URL): Promi
   if (!review || review.call_sid !== callSid) return twimlResponse(twiml(hangup()));
   const waits = Number(url.searchParams.get("wait") ?? "0");
   const digit = p.get("Digits") || (waits > 0 ? "1" : "");
-  if (digit === "" || digit === "2") {
-    if (review.choice === "open") await keepRecording(d, sid, callSid);
-    return saved(d);
-  }
-  const row = await d.repo.getIngest(sid);
-  if (review.choice === "keep" || row?.status === "stored" || (row?.status === "done" && review.choice !== "delete")) {
+  const choice = digit === "" || digit === "2" ? "keep" : digit === "3" ? "delete" : "open";
+  if (!(await d.repo.setReview(sid, callSid, choice, iso(d.now())))) {
+    // Sent or deleted before this key came.
+    if ((await d.repo.getReview(sid))?.choice === "delete") return twimlResponse(deletedTwiml(d, line));
     return twimlResponse(twiml(say("Your message has already been sent. Goodbye!", v), hangup()));
   }
-  if (digit === "3" || review.choice === "delete") {
-    await d.repo.setReview(sid, callSid, "delete", iso(d.now()));
-    if (row) await settleRecording(d, row);
-    const deleted = "Your message is deleted.";
-    if (line.isReplyContact) return twimlResponse(menuTwiml(d, line.child, deleted));
-    return twimlResponse(
-      twiml(
-        gather(
-          { input: "dtmf", numDigits: 1, timeout: 8, action: "/twilio/menu", method: "POST" },
-          say(`${deleted} To record a new one, press 1.`, v),
-        ),
-        say("Thank you for calling. Goodbye!", v),
-        hangup(),
-      ),
-    );
+  if (choice !== "open") {
+    await settleQueued(d, sid);
+    return choice === "keep" ? saved(d) : twimlResponse(deletedTwiml(d, line));
   }
-  await d.repo.setReview(sid, callSid, "open", iso(d.now()));
   if (digit !== "1") return twimlResponse(reviewTwiml(d, sid, say("Sorry, I didn't get that.", v)));
+  const row = await d.repo.getIngest(sid);
   if (!row) {
     // The status callback, which says that the audio is ready, has not come yet.
     if (waits >= MAX_AUDIO_WAITS) return twimlResponse(reviewTwiml(d, sid, say("Sorry, I can't play it right now.", v)));
@@ -392,8 +391,12 @@ export async function settleRecording(d: Deps, row: IngestRow): Promise<void> {
       row = { ...row, status: "rejected" };
       await d.repo.updateIngest(row.recording_sid, "rejected", iso(d.now()));
     } else if (review?.choice !== "keep") {
+      const now = d.now();
+      const before = new Date(now.getTime() - REVIEW_MS);
       const since = parseIso(review?.updated_at ?? row.updated_at);
-      if (since && d.now().getTime() - since.getTime() < REVIEW_MS) return;
+      if (since && since > before) return;
+      // Claimed before the download: a key pressed from here on comes too late to delete it.
+      if (!(await d.repo.keepUnanswered(row.recording_sid, row.call_sid ?? "", iso(before), iso(now)))) return;
     }
   }
   await ingestRecording(d, row);
