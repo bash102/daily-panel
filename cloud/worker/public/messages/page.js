@@ -1,5 +1,7 @@
 import { MAX_S, RATE, wavBytes } from "./wav.js";
 
+const italianTo = (name) => `${/^a/i.test(name) ? "ad" : "a"} ${name}`;
+
 const TEXT = {
   en: {
     title: "Voice messages",
@@ -22,7 +24,7 @@ const TEXT = {
     sentLast: (child) => `Sent! It's on its way to ${child}'s box. That was your last message for today. Please come back tomorrow!`,
     refused: "This link isn't working. If you just got it, wait a few minutes and press Try again. Otherwise, ask for a new one.",
     dead: "This link doesn't work any more. Please ask for a new one.",
-    limit: "You've already sent your messages for today. Please come back tomorrow!",
+    limit: "You've reached today's limit. Please come back tomorrow!",
     offline: "Check your connection and press Send again.",
     notSent: "Please wait a moment and press Send again.",
     notLoaded: "This didn't load. Please wait a moment and press Try again.",
@@ -38,7 +40,7 @@ const TEXT = {
     record: "Registra",
     stop: "Ferma",
     again: "Registra di nuovo",
-    send: (child) => `Invia a ${child}`,
+    send: (child) => `Invia ${italianTo(child)}`,
     reload: "Riprova",
     mine: "Il tuo messaggio",
     latest: (child) => `L'ultimo messaggio di ${child}`,
@@ -47,13 +49,13 @@ const TEXT = {
     ready: (child) => `Premi Registra e lascia un messaggio per ${child}, fino a 2 minuti. Il messaggio parte solo quando premi Invia.`,
     recording: "Registrazione in corso. Premi Ferma quando hai finito.",
     unsent: (text) => `Non ancora inviato! ${text}`,
-    review: (child) => `Premi Invia per far arrivare il messaggio a ${child}.`,
+    review: (child) => `Premi Invia per far arrivare il messaggio ${italianTo(child)}.`,
     sending: "Invio in corso. Tieni aperta questa pagina.",
     sent: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Se ne mandi un altro, sostituisce questo.`,
     sentLast: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Per oggi hai già inviato i tuoi messaggi. Torna domani!`,
     refused: "Questo link non funziona. Se l'hai appena ricevuto, aspetta qualche minuto e premi Riprova. Altrimenti, chiedine uno nuovo.",
     dead: "Questo link non funziona più. Chiedine uno nuovo.",
-    limit: "Per oggi hai già inviato i tuoi messaggi. Torna domani!",
+    limit: "Hai raggiunto il limite di oggi. Torna domani!",
     offline: "Controlla la connessione e premi di nuovo Invia.",
     notSent: "Aspetta un momento e premi di nuovo Invia.",
     notLoaded: "Caricamento non riuscito. Aspetta un momento e premi Riprova.",
