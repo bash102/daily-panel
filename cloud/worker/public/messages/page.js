@@ -19,7 +19,7 @@ const TEXT = {
     recording: "Recording. The bar moves when the phone hears you. Press Stop when you're done.",
     unsent: (text) => `Not sent yet! ${text}`,
     review: (child) => `Press Send so ${child} gets your message.`,
-    cutShort: "Your phone didn't save all of it. Please press Record again, or play it to hear what's there.",
+    cutShort: "Part of it may be missing. Please play it to check, or press Record again.",
     sending: "Sending. Please keep this page open.",
     sent: (child) => `Sent! It's on its way to ${child}'s box. If you send another one, it replaces this one.`,
     sentLast: (child) => `Sent! It's on its way to ${child}'s box. That was your last message for today. Please come back tomorrow!`,
@@ -51,7 +51,7 @@ const TEXT = {
     recording: "Registrazione in corso. La barra si muove quando il telefono ti sente. Premi Ferma quando hai finito.",
     unsent: (text) => `Non ancora inviato! ${text}`,
     review: (child) => `Premi Invia per far arrivare il messaggio ${italianTo(child)}.`,
-    cutShort: "Il telefono non l'ha salvato tutto. Premi Registra di nuovo, oppure ascolta quello che c'è.",
+    cutShort: "Potrebbe mancarne una parte. Ascoltalo per controllare, oppure premi Registra di nuovo.",
     sending: "Invio in corso. Tieni aperta questa pagina.",
     sent: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Se ne mandi un altro, sostituisce questo.`,
     sentLast: (child) => `Inviato! È in viaggio verso la scatola dei messaggi di ${child}. Per oggi hai già inviato i tuoi messaggi. Torna domani!`,
@@ -269,19 +269,22 @@ const report = (facts) =>
 async function start() {
   pauseAll();
   // Not MediaRecorder: on iOS 27 the microphone goes silent when one starts after the tap (WebKit bug 325916).
-  // Made before any await, so that the tap still counts: without it, iPhones keep the context suspended.
-  const context = new AudioContext();
+  let context;
   let stream;
   const release = () => {
     stream?.getTracks().forEach((track) => track.stop());
-    context.close();
+    context?.close();
   };
   try {
+    // Made before any await, so that the tap still counts: without it, iPhones keep the context suspended.
+    context = new AudioContext();
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    await context.audioWorklet.addModule("recorder.js");
-    await context.resume();
+    // A call or another app can hold the phone's sound, and then resume() never answers.
+    const late = new Promise((_, fail) => setTimeout(() => fail(new Error(`not ready: ${context.state}`)), 8000));
+    await Promise.race([Promise.all([context.audioWorklet.addModule("recorder.js"), context.resume()]), late]);
     if (!me) return release();
     const [track] = stream.getAudioTracks();
+    if (track.readyState === "ended") throw new Error("the microphone ended");
     const rate = context.sampleRate;
     const slices = [];
     let length = 0;
@@ -319,7 +322,11 @@ async function start() {
         step(() => finish(slices, length, facts));
       },
     };
+    // A call, Siri or an alarm takes the microphone away. What was said before it is kept.
     track.onended = stop;
+    context.onstatechange = () => {
+      if (context.state !== "running" && context.state !== "closed") stop();
+    };
     keep(null);
     tick();
     show("recording");
@@ -341,22 +348,20 @@ async function finish(slices, length, facts) {
   let error;
   try {
     if (!facts.heard) return show("silent");
-    const offline = new OfflineAudioContext(1, Math.ceil((length / facts.rate) * RATE), RATE);
-    const source = offline.createBufferSource();
-    source.buffer = offline.createBuffer(1, length, facts.rate);
+    const whole = new Float32Array(length);
     let at = 0;
     for (const slice of slices) {
-      source.buffer.copyToChannel(slice, 0, at);
+      whole.set(slice, at);
       at += slice.length;
     }
-    source.connect(offline.destination);
-    source.start();
-    const wav = wavBytes((await offline.startRendering()).getChannelData(0));
+    // decodeAudioData filters as it lowers the rate. Playing the sound into a 16 kHz context doesn't, and makes an "s" harsh.
+    const lowered = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(wavBytes(whole, facts.rate).bytes);
+    const wav = wavBytes(lowered.getChannelData(0));
     peak = wav.peak;
     if (peak < 0.01) return show("silent");
     keep(wav.bytes);
-    // Pure silence at the end is a microphone that stopped, not a person who paused.
-    unsent.cutShort = facts.heard < facts.clock - 3;
+    // Pure silence at the end is most likely a microphone that stopped, but some headsets send it in a pause.
+    unsent.cutShort = facts.saved < facts.clock - 1 || facts.heard < Math.max(facts.clock - 3, facts.clock / 2);
     show("review");
   } catch (e) {
     error = String(e);
@@ -425,5 +430,7 @@ addEventListener("beforeunload", (e) => {
   e.returnValue = true; // still needed by browsers from before 2024
 });
 
+// Kept by the browser, so that Record works without a connection too.
+if (canRecord) fetch("recorder.js").catch(() => {});
 if (wellFormed) load();
 else render();
